@@ -56,6 +56,10 @@ function loadGoogleIdentity(): Promise<GoogleIdentity> {
   return sdkPromise;
 }
 
+// Google refuses sign-in inside apps' embedded browsers, and the button there
+// fails without any message of its own.
+const IN_APP_BROWSER = /KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\/|DaumApps|; wv\)/i;
+
 function errorMessage(error: unknown, linking = false): string {
   if (axios.isAxiosError(error)) {
     const status = error.response?.status;
@@ -212,6 +216,9 @@ export default function GoogleSignIn({ onLoginSuccess }: { onLoginSuccess: () =>
       <p>{linking ? '기존 계정을 한 번 확인한 뒤 Google 계정을 연결합니다. 저장한 데이터와 권한은 그대로 유지됩니다.'
         : '처음 이용하면 Google 계정으로 가입됩니다. 기존 아이디가 있다면 먼저 아래의 계정 연결을 선택해주세요.'}</p>
     </div>
+    {IN_APP_BROWSER.test(navigator.userAgent) && <p className="login-error" role="note">
+      앱 안의 브라우저에서는 Google 로그인이 차단될 수 있습니다. 로그인이 되지 않으면 Safari나 Chrome에서 jiphyeonjeon.kr을 열어주세요.
+    </p>}
     {error && <p className="login-error" role="alert">{error}</p>}
     {linking && !challenge ? <form className="login-form" onSubmit={proveAccount}>
       <div className="login-input-group">

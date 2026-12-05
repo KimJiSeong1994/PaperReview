@@ -233,8 +233,12 @@ def _verify_google_credential(credential: str, client_id: str) -> dict:
                 kwargs["timeout"] = 10
                 return transport(url, method=method, **kwargs)
 
+            # A token is exchanged within a second of being issued, so any
+            # backwards drift of this host's clock would reject every login
+            # as "used too early" without this allowance.
             claims = google_id_token.verify_oauth2_token(
-                credential, bounded_request, audience=client_id
+                credential, bounded_request, audience=client_id,
+                clock_skew_in_seconds=10,
             )
     except (google_errors.TransportError, requests.RequestException):
         raise HTTPException(status_code=503, detail="google_verification_unavailable") from None

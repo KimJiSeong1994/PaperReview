@@ -170,12 +170,13 @@ async def test_partial_link_credentials_and_google_password_hash_are_safe(client
 def test_provider_verification_uses_configured_audience_and_checks_claims(monkeypatch):
     calls = []
     good = {'iss': 'https://accounts.google.com', 'sub': 'subject', 'email_verified': True}
-    def verify(token, request, audience):
-        calls.append((token, audience))
+    def verify(token, request, audience, clock_skew_in_seconds=0):
+        calls.append((token, audience, clock_skew_in_seconds))
         return good
     monkeypatch.setattr(auth.google_id_token, 'verify_oauth2_token', verify)
     assert auth._verify_google_credential('signed', CLIENT_ID)['sub'] == 'subject'
-    assert calls == [('signed', CLIENT_ID)]
+    # A fresh token must survive a host clock that runs a few seconds behind.
+    assert calls == [('signed', CLIENT_ID, 10)]
     for invalid in ({**good, 'sub': ''}, {**good, 'iss': 'https://evil.example'}, {**good, 'email_verified': False}):
         monkeypatch.setattr(auth.google_id_token, 'verify_oauth2_token', lambda *a, **kw: invalid)
         with pytest.raises(HTTPException) as err:

@@ -65,6 +65,18 @@ describe('GoogleSignIn', () => {
     expect(screen.getByText(/기존 아이디가 있다면 먼저/)).toBeInTheDocument();
   });
 
+  it('tells in-app browser users to open a real browser, and nobody else', async () => {
+    const view = render(<GoogleSignIn onLoginSuccess={onLoginSuccess} />);
+    await screen.findByRole('button', { name: 'Google 계정으로 계속하기' });
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+    view.unmount();
+
+    const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone) Mobile/15E148 KAKAOTALK/25.1.0 (INAPP)');
+    render(<GoogleSignIn onLoginSuccess={onLoginSuccess} />);
+    expect(await screen.findByRole('note')).toHaveTextContent('Safari나 Chrome');
+    agent.mockRestore();
+  });
+
   it('starts only one cookie challenge under StrictMode effect replay', async () => {
     render(<StrictMode><GoogleSignIn onLoginSuccess={onLoginSuccess} /></StrictMode>);
     await screen.findByText('Google 계정으로 계속하기');
