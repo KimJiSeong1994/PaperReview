@@ -69,9 +69,15 @@ function errorMessage(error: unknown, linking = false): string {
       return '기존 계정에 이미 Google 계정이 연결돼 있습니다. 연결한 Google 계정으로 로그인해주세요.';
     }
     if (status === 409) return '이 Google 계정은 다른 집현전 계정에 연결되어 있습니다. 연결된 계정으로 로그인해주세요.';
-    if (status === 401) return linking
-      ? '아이디 또는 비밀번호가 올바르지 않습니다.'
-      : 'Google 인증이 만료되었거나 확인되지 않았습니다. 다시 시도해주세요.';
+    if (status === 401 && linking) return '아이디 또는 비밀번호가 올바르지 않습니다.';
+    // One message for every 401 hid which of three unrelated things went wrong.
+    if (status === 401 && detail === 'google_challenge_invalid') {
+      return '로그인 창을 연 지 5분이 지났거나 다른 탭에서 로그인 창을 열었습니다. Google 버튼을 다시 눌러주세요.';
+    }
+    if (status === 401 && (detail === 'account_inactive_or_mismatch' || detail === 'Account deleted or disabled')) {
+      return '이 Google 계정에 연결된 집현전 계정이 삭제되었거나 삭제 처리 중입니다. 관리자에게 문의해주세요.';
+    }
+    if (status === 401) return 'Google 인증이 만료되었거나 확인되지 않았습니다. 다시 시도해주세요.';
     if (status === 403) return '현재 주소에서는 Google 로그인을 사용할 수 없습니다.';
   }
   return 'Google 로그인에 연결할 수 없습니다. 잠시 후 다시 시도해주세요.';
