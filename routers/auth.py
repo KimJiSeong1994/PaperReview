@@ -233,12 +233,18 @@ def _verify_google_credential(credential: str, client_id: str) -> dict:
                 kwargs["timeout"] = 10
                 return transport(url, method=method, **kwargs)
 
+            # A token is exchanged within a second of being issued, so any
+            # backwards drift of this host's clock would reject every login
+            # as "used too early" without this allowance.
             claims = google_id_token.verify_oauth2_token(
-                credential, bounded_request, audience=client_id
+                credential, bounded_request, audience=client_id,
+                clock_skew_in_seconds=10,
             )
     except (google_errors.TransportError, requests.RequestException):
         raise HTTPException(status_code=503, detail="google_verification_unavailable") from None
-    except (ValueError, google_errors.GoogleAuthError):
+    except (ValueError, google_errors.GoogleAuthError) as exc:
+        # Every rejection reaches the visitor as one 401; the cause lives only here.
+        logger.warning("Google sign-in rejected: token verification failed: %.120s", exc)
         raise HTTPException(status_code=401, detail="invalid_google_credential") from None
     if (
         claims.get("iss") not in {"accounts.google.com", "https://accounts.google.com"}
@@ -246,6 +252,7 @@ def _verify_google_credential(credential: str, client_id: str) -> dict:
         or not 1 <= len(claims["sub"]) <= 255
         or claims.get("email_verified") is not True
     ):
+        logger.warning("Google sign-in rejected: unacceptable issuer, subject or unverified email")
         raise HTTPException(status_code=401, detail="invalid_google_credential")
     return claims
 
@@ -310,10 +317,12 @@ async def google_login(request: Request, response: Response, body: GoogleLoginRe
     _require_google_origin(request)
     nonce = request.cookies.get(_GOOGLE_NONCE_COOKIE, "")
     if not nonce or len(nonce) > 256:
+        logger.warning("Google sign-in rejected: challenge cookie missing")
         raise HTTPException(status_code=401, detail="google_challenge_invalid")
     claims = await asyncio.to_thread(_verify_google_credential, body.credential, client_id)
     token_nonce = claims.get("nonce")
     if not isinstance(token_nonce, str) or not secrets.compare_digest(nonce.encode(), token_nonce.encode()):
+        logger.warning("Google sign-in rejected: token nonce does not match the challenge cookie")
         raise HTTPException(status_code=401, detail="google_challenge_invalid")
     try:
         result = await asyncio.to_thread(
@@ -326,6 +335,7 @@ async def google_login(request: Request, response: Response, body: GoogleLoginRe
         )
         role = _decode_token(token).get("role", "user")
     except AccountLifecycleError as exc:
+        logger.warning("Google sign-in rejected: %s", exc.reason)
         status = 409 if exc.reason in {"google_identity_conflict", "google_account_already_linked"} else 401
         raise HTTPException(status_code=status, detail=exc.reason) from None
     except sqlite3.Error:
