@@ -29,7 +29,7 @@ from typing import Any, Mapping, Sequence
 
 IpNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 
-# Mirrors middleware._AI_BOT_RE.  Matching is intentionally still permissive:
+# Mirrors src.middleware._AI_BOT_RE.  Matching is intentionally still permissive:
 # the report must show spoofed claims, but only verified requests contribute to
 # trusted indexing metrics below.
 _BOT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [

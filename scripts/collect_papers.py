@@ -1,7 +1,11 @@
 import os
 import sys
 import argparse
+from pathlib import Path
 from dotenv import load_dotenv
+
+# Support direct execution as well as `python -m scripts.collect_papers`.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 # .env 파일에서 환경 변수 로드
 load_dotenv()

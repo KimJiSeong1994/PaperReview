@@ -33,6 +33,6 @@
 
 ## 측정
 - 발행 뒤 같은 질문을 여러 서비스에 직접 묻는 점검은 화면 동작을 보는 탐색적 확인으로만 기록한다. 재현 가능한 인용률 측정이나 인과 효과로 해석하지 않는다.
-- 서버 로그(`middleware.py`)의 AI crawler fetch 추정치와 실제 AI referrer 유입을 분리한다. 둘을 인용·클릭과 합치지 않는다.
+- 서버 로그(`src/middleware.py`)의 AI crawler fetch 추정치와 실제 AI referrer 유입을 분리한다. 둘을 인용·클릭과 합치지 않는다.
 - Google Search Console / Naver Search Advisor의 실제 유입 쿼리로 "무엇으로 노출되는지" 확인한다. 계정 접근 불가와 데이터 부족은 관측 0이 아니다.
 - 작은 파일럿의 방향성 변화로 인용 증가율이나 검색 성장을 약속하지 않는다.

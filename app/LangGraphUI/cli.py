@@ -129,7 +129,7 @@ def run_langgraph_cli(
         agent.initialize_response_generator()
     except FileNotFoundError as exc:
         print(f"그래프 또는 임베딩 파일을 찾을 수 없습니다: {exc}")
-        print("먼저 `python build_graph.py`를 실행해 그래프를 생성하세요.")
+        print("먼저 `python -m app.GraphRAG.cli build`를 실행해 그래프를 생성하세요.")
         return
 
     app_graph = _build_graph(agent)
