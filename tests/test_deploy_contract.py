@@ -527,3 +527,14 @@ def test_readiness_requires_article_text_not_inert_state_or_footer(container):
     document = original.replace(visible, replacement)
     with pytest.raises(check_deploy_ready.ReadinessError):
         check_deploy_ready._check_ssr(document.encode(), post, str(post["slug"]))
+
+
+def test_nginx_never_lets_browsers_cache_the_spa_shell() -> None:
+    """A cached shell keeps loading the previous build's scripts after a deploy."""
+    config = (ROOT / "deploy" / "nginx" / "jiphyeonjeon.conf").read_text()
+    shells = [block for block in config.split("location ")[1:] if "try_files /index.html" in block]
+    assert len(shells) >= 4
+    for block in shells:
+        assert 'add_header Cache-Control "no-cache";' in block.split("}")[0], block.splitlines()[0]
+    prerendered = config[config.index("location ~ \\.html$") :].split("}")[0]
+    assert 'add_header Cache-Control "no-cache";' in prerendered
