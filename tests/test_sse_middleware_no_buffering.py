@@ -26,7 +26,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from middleware import TimingSecurityHeadersMiddleware
+from src.middleware import TimingSecurityHeadersMiddleware
 
 
 _CHUNK_INTERVAL_S = 0.2
@@ -107,7 +107,7 @@ async def test_middleware_forwards_chunks_immediately() -> None:
         assert lag < _MAX_ALLOWED_LAG_S, (
             f"chunk {i} forwarded at {actual:.3f}s (lag={lag:.3f}s > "
             f"{_MAX_ALLOWED_LAG_S}s). Middleware is BUFFERING — check that "
-            "api_server.py uses middleware.TimingSecurityHeadersMiddleware, "
+            "api_server.py uses src.middleware.TimingSecurityHeadersMiddleware, "
             "NOT @app.middleware('http') / BaseHTTPMiddleware."
         )
 

@@ -7,3 +7,35 @@ requires-python = ">=3.12"
 where = ["."]
 include = ["src*", "app*", "routers*"]
 exclude = ["src.search_eval*", "src.deep_review_eval*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+# 보관용 산출물: 과거 리뷰 실행이 남긴 일회성 스크립트를 그대로 둔다.
+# 유지보수 대상이 아니므로 린트하지 않는다.
+exclude = ["docs/reviews"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = [
+    "E501",   # line too long
+    "E701",   # multiple statements on one line (colon) — common in compact code
+    "E731",   # lambda assignment — used intentionally for simple callbacks
+]
+
+[tool.ruff.lint.per-file-ignores]
+# __init__.py re-exports are intentional
+"__init__.py" = ["F401"]
+# Test files use sys.path manipulation before imports
+"tests/*" = ["E402", "F401"]
+# App modules use sys.path manipulation for sibling imports
+"app/*" = ["E402"]
+# Source modules with conditional imports
+"src/*" = ["E402"]
+# Routers import after deps setup / logging config
+"routers/*" = ["E402"]
+# Entrypoints import after logging/path setup
+"api_server.py" = ["E402"]
+"scripts/collect_papers.py" = ["E402"]

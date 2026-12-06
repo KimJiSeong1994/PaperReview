@@ -140,6 +140,13 @@ python api_server.py                      # → http://localhost:8000
 cd web-ui && npm install && npm run dev   # → http://localhost:5173
 ```
 
+The standalone collection CLI is available from the repository root:
+
+```bash
+python -m scripts.collect_papers -q "graph learning" -n 5
+# Direct invocation also works: python scripts/collect_papers.py --help
+```
+
 ### Environment Variables
 
 | Variable | Required | Description |
@@ -215,6 +222,9 @@ Interactive docs: [`jiphyeonjeon.kr/docs`](https://jiphyeonjeon.kr/docs) (Swagge
 
 ```
 api_server.py          FastAPI entrypoint — middleware, router registration
+pyproject.toml         Python project, pytest, and Ruff configuration
+scripts/               Operational scripts and collect_papers.py CLI
+docs/                  Design contract (DESIGN.md) and operation guides
 routers/               API routers
   ├── auth.py            Register / login / JWT verify
   ├── conversations.py   Server-saved conversations, SSE turns (assistant)
@@ -240,6 +250,7 @@ app/                   Agent modules
   ├── DeepAgent/         Multi-agent review pipeline (LangGraph)
   └── GraphRAG/          Graph-based retrieval-augmented generation
 src/                   Core libraries
+  ├── middleware.py      ASGI timing logs, security headers, crawler logs
   ├── collector/         Paper collection from external APIs
   ├── graph/             Citation graph construction (NetworkX)
   ├── graph_rag/         Hybrid ranking (BM25 + FAISS + LLM rerank)

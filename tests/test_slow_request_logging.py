@@ -16,8 +16,8 @@ import logging
 
 import pytest
 
-import middleware as mw
-from middleware import TimingSecurityHeadersMiddleware
+from src import middleware as mw
+from src.middleware import TimingSecurityHeadersMiddleware
 
 
 async def _noop_app(scope, receive, send) -> None:

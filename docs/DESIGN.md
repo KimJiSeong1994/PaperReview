@@ -1,5 +1,7 @@
 # Design
 
+File paths in this document are relative to the repository root.
+
 ## Source of truth
 - Status: Active
 - Last refreshed: 2026-09-20

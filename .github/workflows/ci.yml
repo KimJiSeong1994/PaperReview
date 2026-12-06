@@ -46,7 +46,6 @@ jobs:
               - 'tests/test_skillopt*.py'
               - 'tests/**/conftest.py'
               - 'requirements.txt'
-              - 'pytest.ini'
               - 'pyproject.toml'
               - '.github/workflows/ci.yml'
 
