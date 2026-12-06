@@ -1,5 +1,6 @@
 """EvoKG experience store: append-only writes, task-filtered bundles, derived mastery and targets."""
 
+import io
 import json
 
 import pytest
@@ -166,6 +167,33 @@ def test_unicode_line_separators_in_a_value_survive(store, separator):
     add(store, "principle", title="p", body="원칙", day=2, evidence=f"PDF 에서 복사{separator}{failure.stem}")
     first, principle = evokg.load_notes(store)  # a value cut at the separator would lose the cited id
     assert first["reward_source"] == f"검증{separator}레인" and principle["evidence"].endswith(failure.stem)
+
+
+@pytest.mark.parametrize("field", ["title", "body", "evidence", "reward_source"])
+def test_text_that_is_not_utf8_is_refused_without_leftovers(store, field, capsys):
+    with pytest.raises(evokg.EvoKGError, match="UTF-8"):  # a lone surrogate: what undecodable argv bytes become
+        add(store, **{field: "깨진\udcff입력"})
+    assert not (store / "experience").exists() or list((store / "experience").iterdir()) == []
+    argv = ["--store", str(store), "record", "--outcome", "failure", "--task-type", "review", "--skill", "audit",
+            "--title", "t", "--body", "b", "--reward-source", "ci", "--evidence", "깨진\udcff입력"]
+    assert evokg.main(argv) == 2 and "UTF-8" in capsys.readouterr().err  # a message, not a traceback
+
+
+def test_note_file_or_mutates_path_that_is_not_utf8_is_refused(store):
+    note = add(store)
+    with pytest.raises(evokg.EvoKGError, match="UTF-8"):
+        add(store, "principle", title="p", body="원칙", evidence=note.stem, mutates="깨진\udcff.md")
+    note.write_bytes(note.read_bytes() + b"\xff")
+    with pytest.raises(evokg.EvoKGError, match=note.stem):  # names the file instead of a bare traceback
+        evokg.bundle(store, "review")
+
+
+def test_stdin_that_is_not_utf8_is_refused_cleanly(store, capsys, monkeypatch):
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(b"body \xff\xfe"), encoding="utf-8"))
+    argv = ["--store", str(store), "record", "--outcome", "failure", "--task-type", "review", "--skill", "audit",
+            "--title", "t", "--body", "-", "--reward-source", "ci", "--evidence", "run/1"]
+    assert evokg.main(argv) == 2 and "UTF-8" in capsys.readouterr().err
+    assert not (store / "experience").exists()
 
 
 def test_note_that_would_not_read_back_is_never_written(store, monkeypatch):
