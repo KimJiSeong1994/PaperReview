@@ -176,12 +176,14 @@ describe('SeriesPage reading list', () => {
     expect(container.querySelector('.blog-subtitle')).toHaveTextContent(intro);
     expect(container.querySelector('main#main')).not.toHaveTextContent(series.description.slice(intro.length).trim());
     expectNoSeriesResources(container);
-    const graph = JSON.parse(document.querySelector('script#seo-json-ld')!.textContent!)['@graph'];
-    expect(graph).toContainEqual(expect.objectContaining({
-      '@type': 'CollectionPage',
-      description,
-      mainEntity: expect.objectContaining({ numberOfItems: published.length }),
-    }));
+    await waitFor(() => {
+      const graph = JSON.parse(document.querySelector('script#seo-json-ld')!.textContent!)['@graph'];
+      expect(graph).toContainEqual(expect.objectContaining({
+        '@type': 'CollectionPage',
+        description,
+        mainEntity: expect.objectContaining({ numberOfItems: published.length }),
+      }));
+    });
   });
 
   it('distinguishes a successful empty reading list', async () => {
