@@ -179,6 +179,15 @@ def test_text_that_is_not_utf8_is_refused_without_leftovers(store, field, capsys
     assert evokg.main(argv) == 2 and "UTF-8" in capsys.readouterr().err  # a message, not a traceback
 
 
+def test_note_file_or_mutates_path_that_is_not_utf8_is_refused(store):
+    note = add(store)
+    with pytest.raises(evokg.EvoKGError, match="UTF-8"):
+        add(store, "principle", title="p", body="원칙", evidence=note.stem, mutates="깨진\udcff.md")
+    note.write_bytes(note.read_bytes() + b"\xff")
+    with pytest.raises(evokg.EvoKGError, match=note.stem):  # names the file instead of a bare traceback
+        evokg.bundle(store, "review")
+
+
 def test_stdin_that_is_not_utf8_is_refused_cleanly(store, capsys, monkeypatch):
     monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(b"body \xff\xfe"), encoding="utf-8"))
     argv = ["--store", str(store), "record", "--outcome", "failure", "--task-type", "review", "--skill", "audit",

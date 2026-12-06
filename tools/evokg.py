@@ -99,7 +99,7 @@ def _parse(path: Path, note_id: Optional[str] = None) -> Note:
     frontmatter (block lists, unquoted strings)."""
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError as exc:  # e.g. an iCloud file that could not be downloaded
+    except (OSError, UnicodeError) as exc:  # e.g. an iCloud file that could not be downloaded, or not UTF-8
         raise EvoKGError(f"노트를 읽을 수 없습니다: {path}") from exc
     parts = re.split(r"\n---[ \t]*\n", text[4:], maxsplit=1) if text.startswith("---\n") else []
     front, body = parts if len(parts) == 2 else ("", text)
@@ -220,7 +220,7 @@ def record(
     if not title or not body:
         raise EvoKGError("title 과 body 가 필요합니다")
     try:  # bytes that were not UTF-8 reach Python as lone surrogates, which cannot be hashed or written
-        "\n".join((title, body, evidence, reward_source)).encode("utf-8")
+        "\n".join((title, body, evidence, reward_source, mutates or "")).encode("utf-8")
     except UnicodeError as exc:
         raise EvoKGError("UTF-8 로 쓸 수 없는 문자가 들어 있습니다. 입력의 인코딩을 확인하세요") from exc
     if len(body) > MAX_BODY_CHARS:
