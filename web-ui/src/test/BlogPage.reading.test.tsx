@@ -57,7 +57,7 @@ describe('blog reading levels', () => {
       matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn(),
     })));
     mockPost();
-    vi.mocked(fetchBlogPosts).mockResolvedValue({ data: { posts: [] } } as never);
+    vi.mocked(fetchBlogPosts).mockResolvedValue({ data: { posts: [], page: 1, pages: 1 } } as never);
   });
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -128,6 +128,16 @@ describe('blog reading levels', () => {
     await waitFor(() => expect(document.querySelector('link[rel="canonical"]')).toHaveAttribute('href', 'https://jiphyeonjeon.kr/blog/example-paper'));
     expect(document.title).not.toContain('상세 읽기');
     expect(screen.queryByRole('link', { name: /상세 읽기/ })).not.toBeInTheDocument();
+  });
+
+  it('renders single-tilde numeric ranges as text and only double tildes as strikethrough', async () => {
+    mockPost({ content: `${PAPER}\n\nRANGES 깊이 8~48, 코사인 0.98~0.99 구간. ~~OLD~~ 값.` });
+    mount();
+    const paragraph = await screen.findByText(/RANGES/);
+    expect(paragraph).toHaveTextContent('RANGES 깊이 8~48, 코사인 0.98~0.99 구간. OLD 값.');
+    const deletions = paragraph.querySelectorAll('del');
+    expect(deletions).toHaveLength(1);
+    expect(deletions[0]).toHaveTextContent('OLD');
   });
 
   it('keeps source collections free of a fabricated PDF link in both views', async () => {
@@ -235,7 +245,7 @@ describe('blog reading levels', () => {
   it('fetches both bodies before editing a list summary', async () => {
     const user = userEvent.setup();
     const summary = Object.fromEntries(Object.entries(POST).filter(([key]) => !['content', 'deep_content'].includes(key)));
-    vi.mocked(fetchBlogPosts).mockResolvedValue({ data: { posts: [summary] } } as never);
+    vi.mocked(fetchBlogPosts).mockResolvedValue({ data: { posts: [summary], page: 1, pages: 1 } } as never);
     mount('/blog', true);
     await user.click(await screen.findByRole('button', { name: 'Edit post' }));
     await waitFor(() => expect(screen.getByLabelText('상세 본문 (Markdown, 선택)')).toHaveValue(DEEP));
@@ -246,7 +256,7 @@ describe('blog reading levels', () => {
     const user = userEvent.setup();
     const second = { ...POST, id: 'second', slug: 'second', title: 'Second post' };
     const summaries = [POST, second].map(p => Object.fromEntries(Object.entries(p).filter(([key]) => !['content', 'deep_content'].includes(key))));
-    vi.mocked(fetchBlogPosts).mockResolvedValue({ data: { posts: summaries } } as never);
+    vi.mocked(fetchBlogPosts).mockResolvedValue({ data: { posts: summaries, page: 1, pages: 1 } } as never);
     let resolveFirst!: (value: unknown) => void;
     let resolveSecond!: (value: unknown) => void;
     const firstPromise = new Promise(resolve => { resolveFirst = resolve; });

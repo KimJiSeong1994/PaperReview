@@ -22,6 +22,7 @@ import re
 from datetime import datetime
 from email.utils import format_datetime
 from pathlib import Path
+from urllib.parse import urlencode
 
 from fastapi import APIRouter
 from fastapi.responses import HTMLResponse, Response
@@ -94,15 +95,6 @@ DIST_INDEX = Path("web-ui/dist/index.html")
 
 ORG_ID = "https://jiphyeonjeon.kr/#organization"
 
-_GEO_AXIS_LABELS = {
-    "retrieval_or_representation_unit": "다루는 정보·표현 단위",
-    "graph_construction": "입력 그래프와 구성",
-    "evaluation_context": "평가 조건",
-    "traceability": "설명·근거 확인",
-    "cost": "비용",
-    "failure_conditions": "실패 조건",
-}
-
 # Maintainer profile links shown site-wide for service credibility. Keep in
 # sync with web-ui/src/components/SiteFooter.tsx and structuredData.ts.
 GITHUB_PROFILE_URL = "https://github.com/KimJiSeong1994"
@@ -141,7 +133,7 @@ BLOG_SERIES: dict[str, dict] = {
     "jiphyeonjeon-build": {
         "title": "집현전 개발 시리즈",
         "description": (
-            "집현전을 만들며 남긴 개발 기록 7편을 시간순으로 읽습니다. "
+            "집현전을 만들며 남긴 개발 기록을 시간순으로 읽습니다. "
             "검색 에이전트에서 출발해 논문 관계 그래프, 자동 하이라이트, 읽기 커리큘럼으로 "
             "이어집니다. 이어 MCP 도구 확장, 연구자 페르소나 기반 추천, 검색 프롬프트 선택을 "
             "다루며 논문을 찾는 기능이 읽기와 개인화로 넓어지는 흐름을 살펴봅니다."
@@ -159,9 +151,9 @@ BLOG_SERIES: dict[str, dict] = {
     "gnn": {
         "title": "GNN 논문 리뷰 시리즈",
         "description": (
-            "그래프 표현 학습과 그래프 신경망(GNN)을 11편으로 읽는 시리즈입니다. "
+            "그래프 표현 학습과 그래프 신경망(GNN)의 핵심 논문을 읽는 시리즈입니다. "
             "노드를 벡터로 표현하는 기초에서 이웃 정보 집계와 새 노드로의 일반화, "
-            "이종 그래프와 예측 설명, 공정한 기준선 비교로 이어집니다. "
+            "이종 그래프와 예측 설명, 정규화와 공정한 기준선 비교로 이어집니다. "
             "성능 순위가 아니라 개념을 연결하는 읽기 순서입니다."
         ),
         "slugs": [
@@ -175,13 +167,14 @@ BLOG_SERIES: dict[str, dict] = {
             "heterogeneous-graph-attention-network-han-review-2026",
             "gnnexplainer-gnn-subgraph-feature-mask-review-2026",
             "explaining-temporal-graph-neural-networks-feature-induced-information-flow-review-2026",
+            "graphnorm",
             "classic-gnns-strong-baselines-graph-level-tasks-gnnplus-review-2026",
         ],
     },
     "dwe": {
         "title": "DWE 논문 리뷰 시리즈",
         "description": (
-            "단어 의미의 시간적 변화를 추적하는 동적 단어 임베딩의 핵심 논문 12편을 읽습니다. "
+            "단어 의미의 시간적 변화를 추적하는 동적 단어 임베딩의 핵심 논문을 읽습니다. "
             "변화의 통계적 탐지에서 출발해 시간 구간 사이의 임베딩 정렬과 동적 모델을 살펴보고, "
             "문맥화 표현과 용법 분석, 체계 비교로 이어집니다. 각 단계에서 무엇을 의미 변화로 "
             "측정하고 서로 다른 시점의 표현을 어떻게 비교하는지에 초점을 맞춥니다."
@@ -204,8 +197,9 @@ BLOG_SERIES: dict[str, dict] = {
     "graphrag": {
         "title": "GraphRAG 논문 리뷰 시리즈",
         "description": (
-            "LLM 검색증강생성에 그래프를 결합하는 GraphRAG 계열의 핵심 논문 11편을 "
-            "기초 연구부터 최초 공개 순서로 읽습니다. 문서 그래프 탐색과 전역 요약에서 "
+            "LLM 검색증강생성에 그래프를 결합하는 GraphRAG 계열의 방법론을 "
+            "기초 연구부터 최초 공개 순서로 읽고, 마지막에 종합 평가를 살펴봅니다. "
+            "문서 그래프 탐색과 전역 요약에서 "
             "연상 기억, 이중 검색, 인과·계층 검색과 다단계 파이프라인으로 이어집니다. "
             "문서 간 관계를 어떻게 색인하고 무엇을 검색하며, 답변의 근거를 어디까지 "
             "확인할 수 있는지 비교합니다."
@@ -222,12 +216,13 @@ BLOG_SERIES: dict[str, dict] = {
             "deep-graphrag",
             "causalrag2-hugrag-hierarchical-causal-gating",
             "ragu",
+            "rag-vs-graphrag-systematic-evaluation",
         ],
     },
     "graph-causality": {
         "title": "Graph causality 논문 리뷰 시리즈",
         "description": (
-            "그래프와 동역학 시계열에서 인과 구조를 복원하려는 핵심 논문 3편을 "
+            "그래프와 동역학 시계열에서 인과 구조를 복원하려는 핵심 논문을 "
             "공개·기초 흐름 순서로 읽습니다. PCM의 간접 인과 구분에서 CIC의 잠재 교란자 "
             "분해, IC2의 개입 동역학 인과 추정으로 이어집니다. 직접 인과, 간접 인과, "
             "잠재 교란자를 각 방법이 어떻게 구분하려는지 살펴봅니다."
@@ -236,6 +231,69 @@ BLOG_SERIES: dict[str, dict] = {
             "pcm-partial-cross-mapping-eliminates-indirect-causal-influences",
             "cic-dynamical-causality-under-invisible-confounders",
             "ic2-interventional-dynamical-causality-under-latent-confounders",
+        ],
+    },
+    "agent-skills": {
+        "title": "가중치를 바꾸지 않는 에이전트 개선",
+        "description": (
+            "모델 가중치 대신 경험·스킬·도구를 개선해 다음 작업에 재사용하는 방법을 읽습니다. "
+            "교사의 실행 경험을 외부 자산으로 표현하는 데서 출발해 스킬 문서 수정, "
+            "실패 근거의 축적, 절차 그래프, 스킬 선택과 재사용 평가로 이어집니다. "
+            "서로 다른 자산과 평가 조건을 구분하며 모델 가중치 학습과 혼동하지 않습니다."
+        ),
+        "slugs": [
+            "agent-memory-distillation",
+            "skillopt-executive-strategy-self-evolving-agent-skills-deep-review-2026",
+            "wikiskill-compiling-agent-experience-persistent-knowledge-skill-evolution",
+            "procedural-graphs",
+            "skill-plus-plus",
+            "agent-plasticity",
+        ],
+    },
+    "agent-harness": {
+        "title": "에이전트 실행 하네스",
+        "description": (
+            "에이전트의 실행 구조와 검증 절차를 설계하고 개선하는 방법을 읽습니다. "
+            "추론의 전체 지도에서 실행 의존성, 행동 직전 선택, 완료 산출물 검증을 거쳐 "
+            "실행 구성 개선과 기능·보안의 다목적 평가로 이어집니다. "
+            "설계 제안과 실험 결과, 검증 시점과 비용의 차이를 구분합니다."
+        ),
+        "slugs": [
+            "agentic-reasoning-survey",
+            "from-agent-loops-to-structured-graphs-scheduler-theoretic-framework",
+            "mid-harness",
+            "veriharness",
+            "harness-squared",
+            "harmony-harness",
+        ],
+    },
+    "agent-memory": {
+        "title": "에이전트 기억과 문맥 설계",
+        "description": (
+            "과거 기록에서 근거를 찾고, 다음 실행에 필요한 문맥을 유지·편집하는 방법을 읽습니다. "
+            "원문 보존과 검색에서 능동적인 기억 재구성, 실행 상태 압축, 직접 문맥 편집으로 "
+            "이어집니다. 외부 기록과 활성 문맥, 선택적 읽기와 압축을 구분하며 "
+            "서로 다른 평가 조건을 하나의 성능 순위로 합치지 않습니다."
+        ),
+        "slugs": [
+            "raw-rag",
+            "memory-is-reconstructed-not-retrieved-graph-memory-llm-agents",
+            "you-dont-need-long-context",
+            "context-language-models",
+        ],
+    },
+    "efficient-attention": {
+        "title": "효율적 어텐션: 공유·압축·상태 표현",
+        "description": (
+            "어텐션의 K/V 공유, 잠재 압축, 하이브리드 상태 표현을 비교합니다. "
+            "GQA의 head 공유에서 DeepSeek-V2의 MLA, Kimi Linear의 상태 기반 계산과 "
+            "전체 어텐션 결합으로 이어집니다. 캐시 저장량과 활성 연산량, 처리량과 지연을 "
+            "구분하며 서로 다른 장비·문맥·배치 조건의 수치를 속도 순위로 비교하지 않습니다."
+        ),
+        "slugs": [
+            "gqa",
+            "deepseek-v2",
+            "kimi-linear",
         ],
     },
 }
@@ -574,6 +632,19 @@ def _format_date(post: dict) -> str:
             return datetime.fromisoformat(created).strftime("%Y-%m-%d")
         except (ValueError, TypeError):
             return created[:10]
+
+
+def _sitemap_date(post: dict) -> str | None:
+    """Return a validated ISO calendar date for sitemap lastmod, if available."""
+    for field in ("updated_at", "created_at"):
+        raw = post.get(field)
+        if not isinstance(raw, str):
+            continue
+        try:
+            return datetime.fromisoformat(raw).date().isoformat()
+        except ValueError:
+            continue
+    return None
 
 
 def _parse_dt(value: str) -> datetime:
@@ -1000,180 +1071,82 @@ def _first_sentence(text: str) -> str:
     return trimmed if cut == -1 else trimmed[: cut + 1]
 
 
-def _series_shared_sources(entry: dict, axes: list[str]) -> list[str] | None:
-    """Return the shared source list when every axis cites the same sources."""
-    first = entry["values"][axes[0]]["sources"]
-    if not first:
+def _series_created_date(post: dict) -> str | None:
+    """Return a valid created-at calendar date for series-row metadata."""
+    raw = post.get("created_at")
+    if not isinstance(raw, str):
         return None
-    if all(entry["values"][axis]["sources"] == first for axis in axes):
-        return first
-    return None
-
-
-def _series_source_links_html(sources: list[str]) -> str:
-    links = "".join(
-        f'<a href="{html.escape(source, quote=True)}" rel="noopener noreferrer">'
-        f"출처 {index}</a>"
-        for index, source in enumerate(sources, start=1)
+    match = re.fullmatch(
+        r"([0-9]{4})-([0-9]{2})-([0-9]{2})(?:T([0-9]{2}):([0-9]{2})"
+        r"(?::([0-9]{2})(?:\.[0-9]+)?)?(Z|[+-][0-9]{2}:[0-9]{2})?)?",
+        raw,
     )
-    return f'<span class="geo-comparison-sources">{links}</span>'
+    if not match:
+        return None
+
+    year_text, month_text, day_text, hour_text, minute_text, second_text, zone = match.groups()
+    year, month, day = int(year_text), int(month_text), int(day_text)
+    try:
+        datetime(year, month, day)
+    except ValueError:
+        return None
+    if hour_text is not None:
+        if int(hour_text) > 23 or int(minute_text) > 59 or int(second_text or 0) > 59:
+            return None
+        if zone and zone != "Z":
+            offset_hour, offset_minute = map(int, zone[1:].split(":"))
+            if offset_hour > 23 or offset_minute > 59:
+                return None
+    return f"{year_text}-{month_text}-{day_text}"
 
 
-def _series_comparison_cell_html(cell: dict, *, include_sources: bool = True) -> str:
-    content = cell["value"] if cell["state"] == "known" else cell["reason"]
-    state_label = {
-        "known": "",
-        "unknown": '<span class="geo-state">미확인</span>',
-        "not_applicable": '<span class="geo-state">해당 없음</span>',
-    }[cell["state"]]
-    provenance = _series_source_links_html(cell["sources"]) if include_sources and cell["sources"] else ""
-    return f"{state_label}{html.escape(content or '')}{provenance}"
-
-
-def _series_reading_guide_html(comparison: dict, by_slug: dict[str, dict]) -> str:
-    if not comparison:
+def _series_reading_list_html(ordered: list[dict]) -> str:
+    if not ordered:
         return ""
     items = []
-    for index, step in enumerate(comparison["reading_guide"], start=1):
-        members = [slug for slug in step["slugs"] if slug in by_slug]
-        minutes = _series_total_minutes([by_slug[slug] for slug in members])
-        meta = (
-            f'<span class="blog-series-path-meta">{len(members)}편'
-            f'{f" · {minutes}분" if minutes is not None else ""}</span>'
-            if members else ""
+    for index, post in enumerate(ordered, start=1):
+        thumb_url = _effective_thumbnail(post)
+        thumb = (
+            f'<div class="blog-row-thumb"><img src="{html.escape(thumb_url, quote=True)}" '
+            'alt="" width="228" height="128" '
+            f'loading="{"eager" if index == 1 else "lazy"}" decoding="async"></div>'
+            if thumb_url else ""
+        )
+        category = post.get("category")
+        if category == "paper-review":
+            category_label = "Paper Review"
+        elif category == "engineering":
+            category_label = "Engineering"
+        else:
+            category = None
+            category_label = None
+        category_html = (
+            f'<span class="blog-row-cat" data-cat="{category}">{category_label}</span>'
+            if category_label else ""
+        )
+        date = _series_created_date(post)
+        date_html = (
+            f'<time datetime="{date}">{date.replace("-", ".")}</time>'
+            if date else ""
+        )
+        minutes = post.get("reading_time_min")
+        time_html = (
+            f'<span class="blog-series-time">{minutes}분</span>'
+            if isinstance(minutes, (int, float)) else ""
         )
         items.append(
-            f'<li><a href="#series-stage-{index}">'
-            f'<span class="blog-series-path-title">{html.escape(step["title"])}</span>'
-            f"{meta}</a></li>"
+            f'<li><span class="blog-series-pos" aria-hidden="true">{index:02}</span>'
+            f'<a class="blog-row" href="/blog/{html.escape(post["slug"], quote=True)}" '
+            f'aria-label="{html.escape(post.get("title", ""), quote=True)}">'
+            '<div class="blog-row-text">'
+            '<div class="blog-series-row-meta">'
+            f'{category_html}'
+            f'{date_html}{time_html}</div>'
+            f'<h3 class="blog-row-title">{html.escape(post.get("title", ""))}</h3>'
+            f'<p class="blog-row-excerpt">{html.escape(post.get("excerpt") or "")}</p>'
+            f'</div>{thumb}</a></li>'
         )
-    return (
-        '<nav class="blog-series-path" aria-labelledby="series-guide-title">'
-        '<h2 id="series-guide-title">한눈에 보는 학습 경로</h2>'
-        f'<ol data-count="{len(items)}">{"".join(items)}</ol></nav>'
-    )
-
-
-def _series_comparison_html(
-    comparison: dict, posts_by_slug: dict[str, dict], *, detailed: bool = False
-) -> str:
-    """Render a validated comparison as readable, escaped HTML."""
-    if not comparison:
-        return ""
-
-    entries = comparison["entries"]
-    def entry_link(entry: dict) -> str:
-        title = posts_by_slug.get(entry["slug"], {}).get("title")
-        if not title:
-            return html.escape(entry["label"])
-        title_attr = f' title="{html.escape(title, quote=True)}"'
-        return (
-            f'<a href="/blog/{html.escape(entry["slug"], quote=True)}"{title_attr}>'
-            f'{html.escape(entry["label"])}</a>'
-        )
-
-    cards = []
-    for index, entry in enumerate(entries, start=1):
-        if not detailed:
-            summary = "".join(
-                f"<div><dt>{label}</dt><dd>{html.escape(entry['summary'][key])}</dd></div>"
-                for key, label in (("role", "역할"), ("fit", "이럴 때"), ("caution", "주의점"))
-            )
-            cards.append(
-                f'<article class="geo-decision"><h3>{entry_link(entry)}</h3><dl>{summary}</dl>'
-                f'<a class="blog-series-text-link" href="#series-evidence-{index}">'
-                f'{html.escape(entry["label"])} 상세 근거 <span aria-hidden="true">→</span></a></article>'
-            )
-            continue
-        hoisted = _series_shared_sources(entry, comparison["axes"])
-        hoisted_html = (
-            '<div class="geo-evidence-method-sources">'
-            '<span class="geo-evidence-method-sources-label">전 항목 출처</span>'
-            f"{_series_source_links_html(hoisted)}</div>"
-            if hoisted else ""
-        )
-        axes = "".join(
-            "<div>"
-            f'<dt>{html.escape(_GEO_AXIS_LABELS[axis])}</dt>'
-            f'<dd data-state="{html.escape(entry["values"][axis]["state"], quote=True)}">'
-            f'{_series_comparison_cell_html(entry["values"][axis], include_sources=hoisted is None)}</dd></div>'
-            for axis in comparison["axes"]
-        )
-        cards.append(
-            f'<article class="geo-evidence-method" aria-labelledby="series-evidence-{index}">'
-            f'<h3 id="series-evidence-{index}">{entry_link(entry)}</h3>{hoisted_html}<dl>{axes}</dl>'
-            '<a class="blog-series-text-link" href="#geo-comparison-title">논문 선택 비교로 돌아가기 '
-            '<span aria-hidden="true">↑</span></a></article>'
-        )
-
-    if detailed:
-        return (
-            '<section class="geo-evidence" aria-labelledby="series-evidence-title">'
-            '<h2 id="series-evidence-title">상세 근거와 출처</h2>'
-            f'<p class="geo-comparison-limits"><strong>해석 한계:</strong> {html.escape(comparison["limits"])}</p>'
-            f'<p class="geo-comparison-source-note">{html.escape(comparison["source_note"])}</p>'
-            f'{"".join(cards)}</section>'
-        )
-    return (
-        '<section class="geo-comparison" aria-labelledby="geo-comparison-title">'
-        '<h2 id="geo-comparison-title">논문 선택 비교</h2>'
-        f'<p class="geo-comparison-question">{html.escape(comparison["question"])}</p>'
-        '<p class="geo-comparison-caveat">성능 순위가 아닌 역할 비교입니다. 평가 조건과 한계는 상세 근거에서 확인하세요.</p>'
-        f'<div class="geo-decision-grid" data-count="{len(entries)}">{"".join(cards)}</div>'
-        "</section>"
-    )
-
-
-def _series_reading_list_html(ordered: list[dict], comparison: dict) -> str:
-    positions = {post["slug"]: index for index, post in enumerate(ordered, start=1)}
-
-    def post_list(members: list[dict]) -> str:
-        if not members:
-            return ""
-        items = []
-        for p in members:
-            thumb_url = _effective_thumbnail(p)
-            thumb = (
-                f'<div class="blog-row-thumb"><img src="{html.escape(thumb_url, quote=True)}" '
-                'alt="" width="228" height="128" loading="lazy" decoding="async"></div>'
-                if thumb_url else ""
-            )
-            minutes = p.get("reading_time_min")
-            time_html = (
-                f'<span class="blog-series-time">{minutes}분</span>'
-                if isinstance(minutes, (int, float)) else ""
-            )
-            items.append(
-                f'<li><span class="blog-series-pos" aria-hidden="true">{positions[p["slug"]]}</span>'
-                f'<a class="blog-row" href="/blog/{html.escape(p["slug"], quote=True)}" '
-                f'aria-label="{html.escape(p.get("title", ""), quote=True)}">'
-                '<div class="blog-row-text">'
-                f'<h4 class="blog-row-title">{html.escape(p.get("title", ""))}</h4>'
-                f'<p class="blog-row-excerpt">{html.escape(_first_sentence(p.get("excerpt", "")))}</p>'
-                f'{time_html}</div>{thumb}</a></li>'
-            )
-        return f'<ol class="blog-series-list" start="{positions[members[0]["slug"]]}">{"".join(items)}</ol>'
-
-    if not comparison:
-        return post_list(ordered)
-    stages = []
-    for index, step in enumerate(comparison["reading_guide"], start=1):
-        members = [post for post in ordered if post["slug"] in step["slugs"]]
-        minutes = _series_total_minutes(members)
-        meta = (
-            f'<span class="blog-series-stage-meta">{len(members)}편'
-            f'{f" · {minutes}분" if minutes is not None else ""}</span>'
-            if members else ""
-        )
-        listing = post_list(members) or "<p>이 단계에는 아직 공개된 글이 없습니다.</p>"
-        stages.append(
-            f'<section class="blog-series-stage" aria-labelledby="series-stage-{index}">'
-            '<div class="blog-series-stage-heading">'
-            f'<h3 id="series-stage-{index}">{html.escape(step["title"])}</h3>{meta}</div>'
-            f'<p class="blog-series-stage-description">{html.escape(step["description"])}</p>'
-            f"{listing}</section>"
-        )
-    return "".join(stages)
+    return f'<ol class="blog-series-list">{"".join(items)}</ol>'
 # ── HTML document builder ─────────────────────────────────────────────
 
 
@@ -1492,13 +1465,9 @@ def _series_next_html(
             f'href="/blog/{html.escape(next_slug, quote=True)}">다음: {label} →</a>'
         )
     else:
-        compare = (
-            f'<a href="{hub}#geo-comparison-title">논문 선택 비교 보기</a>'
-            if comparison else ""
-        )
         parts.append(
             '<div class="blog-series-next-done"><span>시리즈의 마지막 글입니다</span>'
-            f'<a href="{hub}#series-reading-title">시리즈 목차로 돌아가기</a>{compare}</div>'
+            f'<a href="{hub}#series-reading-title">시리즈 목차로 돌아가기</a></div>'
         )
     if position > 1:
         parts.append(
@@ -1549,9 +1518,13 @@ async def blog_tags_ssr() -> HTMLResponse:
         posts = _load_posts()
 
     tags = sorted(_merged_tag_counts(posts), key=lambda tc: tc[0].casefold())
+
+    def _tag_item(tag: str) -> str:
+        href = html.escape(f"/blog?{urlencode({'tag': tag})}", quote=True)
+        return f'<li><a href="{href}">{html.escape(tag, quote=True)}</a></li>'
+
     items = "".join(
-        f'<li><a href="/blog?tag={html.escape(t, quote=True)}">{html.escape(t, quote=True)}</a></li>'
-        for t, _ in tags
+        _tag_item(tag) for tag, _ in tags
     )
     description = "집현전의 모든 글을 태그로 찾아볼 수 있습니다."
     body = (
@@ -1714,7 +1687,7 @@ async def blog_index_ssr() -> HTMLResponse:
         if any(s in published_slugs for s in series["slugs"])
     )
     series_block = (
-        f'<nav aria-label="Series"><h2>Series</h2><ul>{series_links}</ul></nav>'
+        f'<nav id="series-index" aria-label="Series"><h2>Series</h2><ul>{series_links}</ul></nav>'
         if series_links
         else ""
     )
@@ -1764,82 +1737,33 @@ async def blog_series_ssr(series_id: str) -> HTMLResponse:
 
     by_slug = {p.get("slug"): p for p in posts if p.get("published")}
     ordered = [by_slug[s] for s in series["slugs"] if s in by_slug]
-    comparison = load_geo_comparisons().get(series_id, {})
 
-    reading_list = _series_reading_list_html(ordered, comparison)
+    reading_list = _series_reading_list_html(ordered)
     total_minutes = _series_total_minutes(ordered)
-    cat = _category_of(ordered[0]) if ordered else None
-    cat_label = "Engineering" if cat == "engineering" else "Paper Review" if cat else ""
-    cat_html = f'<span class="blog-row-cat" data-cat="{cat}">{cat_label}</span>' if cat else ""
     # Count and minutes share one basis: published chapters.
     meta_html = (
-        f'<p class="blog-series-meta">{cat_html}<span>{len(ordered)}편'
+        f'<p class="blog-series-meta"><span>{len(ordered)}편'
         f'{f" · 약 {total_minutes}분" if total_minutes is not None else ""}</span></p>'
         if ordered else ""
     )
-    time_html = ""
-    if ordered:
-        first = ordered[0]
-        first_url = f'/blog/{html.escape(first["slug"], quote=True)}'
-        first_minutes = first.get("reading_time_min")
-        time_html = (
-            f'<span class="blog-series-start-time"> · {first_minutes}분</span>'
-            if isinstance(first_minutes, (int, float)) else ""
-        )
-        first_excerpt = _first_sentence(first.get("excerpt") or "")
-        thumb_url = _effective_thumbnail(first)
-        # First-fold cover: never lazy, it is the page's LCP candidate.
-        media_html = (
-            f'<div class="blog-series-start-media"><img src="{html.escape(thumb_url, quote=True)}" '
-            'alt="" decoding="async"></div>'
-            if thumb_url else ""
-        )
-        spotlight = (
-            f'<h2 id="series-start-title"><a href="{first_url}">{html.escape(first["title"])}</a></h2>'
-            f'<p class="blog-series-start-excerpt">{html.escape(first_excerpt)}</p>'
-            f'<a class="blog-series-start-cta" href="{first_url}">첫 글 읽기 '
-            '<span aria-hidden="true">→</span></a>'
-        )
-    else:
-        media_html = ""
-        spotlight = (
-            '<h2 id="series-start-title">첫 글부터 차근차근</h2>'
-            '<p role="status">아직 공개된 시리즈 글이 없습니다.</p>'
-        )
-    nav_targets = [
-        '<a href="#series-reading-title">추천 읽기 순서</a>',
-        '<a href="#geo-comparison-title">논문 선택 비교</a>' if comparison else "",
-        '<a href="#series-evidence-title">상세 근거와 출처</a>' if comparison else "",
-    ]
-    nav_targets = [t for t in nav_targets if t]
-    series_nav = (
-        f'<nav class="blog-series-nav" aria-label="시리즈 바로가기">{"".join(nav_targets)}</nav>'
-        if len(nav_targets) >= 2 else ""
-    )
-    intro = _first_sentence(series["description"])
-    reading_intro = (
-        f'<p class="blog-series-reading-intro">'
-        f'{html.escape(series["description"].split(". ", 1)[1]) if ". " in series["description"] else ""}</p>'
-        if not comparison else ""
-    )
+    reading_content = reading_list or '<p role="status">아직 공개된 시리즈 글이 없습니다.</p>'
     body = (
         '<div class="blog-container blog-series-page"><main id="main" class="blog-content">'
         '<header class="blog-header">'
         '<nav aria-label="breadcrumb"><a href="/blog">← 블로그로</a></nav>'
-        f"{meta_html}"
+        '<p class="blog-series-kicker">SERIES</p>'
         f'<h1 class="blog-title">{html.escape(series["title"], quote=True)}</h1>'
-        f'<p class="blog-subtitle">{html.escape(intro)}</p></header>'
-        '<section class="blog-series-start" aria-labelledby="series-start-title">'
-        '<div class="blog-series-start-text">'
-        f'<p class="blog-series-kicker">여기서 시작하세요{time_html}</p>{spotlight}</div>{media_html}</section>'
-        f"{_series_reading_guide_html(comparison, by_slug)}"
-        f"{series_nav}"
+        f'<p class="blog-subtitle">{html.escape(_first_sentence(series["description"]))}</p>'
+        f"{meta_html}"
+        '</header>'
+        '<aside class="blog-series-service" aria-label="집현전 서비스">'
+        '<span class="blog-series-service-label">SERVICE</span>'
+        '<p>논문 검색과 근거 확인을 집현전에서 이어 가세요.</p>'
+        '<a href="/">집현전에서 논문 찾기 <span aria-hidden="true">→</span></a>'
+        '</aside>'
         '<section class="blog-series-reading" aria-labelledby="series-reading-title">'
         '<h2 id="series-reading-title">추천 읽기 순서</h2>'
-        f'{reading_intro}'
-        f'{reading_list}</section>'
-        f"{_series_comparison_html(comparison, by_slug)}"
-        f"{_series_comparison_html(comparison, by_slug, detailed=True)}"
+        f'{reading_content}</section>'
         "</main></div>"
     )
     lang = _detect_lang(f'{series["title"]} {series["description"]}')
@@ -1923,16 +1847,18 @@ async def sitemap() -> Response:
 
     published = [p for p in posts if p.get("published")]
 
-    # Site-wide freshness signal for the non-post hub rows (home/blog/category/
-    # series): the most recent post date. Helps crawlers re-fetch hubs when
-    # any post changes.
-    site_lastmod = max((_format_date(p) for p in published), default="")
+    # Blog index/tag freshness can be derived from published content. Static
+    # pages and series hubs have no trustworthy revision timestamp.
+    site_lastmod = max(
+        (date for post in published if (date := _sitemap_date(post)) is not None),
+        default=None,
+    )
     lm = f"<lastmod>{site_lastmod}</lastmod>" if site_lastmod else ""
 
     rows = [
-        f"  <url><loc>{SITE_URL}/</loc>{lm}<priority>1.0</priority></url>",
-        f"  <url><loc>{SITE_URL}/introduce/</loc>{lm}<priority>0.8</priority></url>",
-        f"  <url><loc>{SITE_URL}/ko/introduce/</loc>{lm}<priority>0.8</priority></url>",
+        f"  <url><loc>{SITE_URL}/</loc><priority>1.0</priority></url>",
+        f"  <url><loc>{SITE_URL}/introduce/</loc><priority>0.8</priority></url>",
+        f"  <url><loc>{SITE_URL}/ko/introduce/</loc><priority>0.8</priority></url>",
         f"  <url><loc>{SITE_URL}/blog</loc>{lm}<priority>0.8</priority></url>",
         # Tag hub: indexable (#220) but invisible to crawlers until listed here.
         f"  <url><loc>{SITE_URL}/blog/tags</loc>{lm}<priority>0.6</priority></url>",
@@ -1944,12 +1870,23 @@ async def sitemap() -> Response:
     # filled Search Console's "discovered, not indexed" bucket, hiding the posts
     # that genuinely were not indexed. Both paths are still served at 200.
     # Category hubs — only list a hub that has at least one published post.
-    cats_present = {_category_of(p) for p in published}
     for cat in BLOG_CATEGORIES:
-        if cat in cats_present:
+        category_posts = [p for p in published if _category_of(p) == cat]
+        if category_posts:
+            category_lastmod = max(
+                (
+                    date
+                    for post in category_posts
+                    if (date := _sitemap_date(post)) is not None
+                ),
+                default=None,
+            )
+            category_lm = (
+                f"<lastmod>{category_lastmod}</lastmod>" if category_lastmod else ""
+            )
             rows.append(
                 f"  <url><loc>{SITE_URL}/blog/category/{cat}</loc>"
-                f"{lm}<priority>0.7</priority></url>"
+                f"{category_lm}<priority>0.7</priority></url>"
             )
     # Series hubs — same nonempty rule as category hubs.
     published_slugs = {p.get("slug", "") for p in published}
@@ -1957,14 +1894,15 @@ async def sitemap() -> Response:
         if any(s in published_slugs for s in series["slugs"]):
             rows.append(
                 f"  <url><loc>{SITE_URL}/blog/series/{sid}</loc>"
-                f"{lm}<priority>0.7</priority></url>"
+                f"<priority>0.7</priority></url>"
             )
     for post in published:
         try:
             slug = post.get("slug")
             if not slug:
                 continue
-            lastmod = _format_date(post)
+            lastmod = _sitemap_date(post)
+            lastmod_tag = f"<lastmod>{lastmod}</lastmod>" if lastmod else ""
             # Google image sitemap: surface the post thumbnail for Image search.
             image_abs = _absolute_url(post.get("thumbnail_url"))
             image_tag = (
@@ -1974,12 +1912,12 @@ async def sitemap() -> Response:
             )
             rows.append(
                 f"  <url><loc>{SITE_URL}/blog/{html.escape(slug)}</loc>"
-                f"<lastmod>{lastmod}</lastmod><priority>0.7</priority>{image_tag}</url>"
+                f"{lastmod_tag}<priority>0.7</priority>{image_tag}</url>"
             )
             if post.get("index_deep_view") and (post.get("deep_content") or "").strip():
                 rows.append(
                     f"  <url><loc>{SITE_URL}/blog/{html.escape(slug)}?view=deep</loc>"
-                    f"<lastmod>{lastmod}</lastmod><priority>0.7</priority>{image_tag}</url>"
+                    f"{lastmod_tag}<priority>0.7</priority>{image_tag}</url>"
                 )
         except Exception:  # noqa: BLE001 - one bad post must not 500 the sitemap
             logger.warning("Skipping post in sitemap due to error", exc_info=True)
@@ -2170,7 +2108,10 @@ async def llms_txt() -> Response:
     return Response(
         content=body,
         media_type="text/plain; charset=utf-8",
-        headers={"Cache-Control": "public, max-age=3600"},
+        headers={
+            "Cache-Control": "public, max-age=3600",
+            "X-Robots-Tag": "noindex",
+        },
     )
 
 
@@ -2265,5 +2206,8 @@ async def llms_full_txt() -> Response:
     return Response(
         content=body,
         media_type="text/plain; charset=utf-8",
-        headers={"Cache-Control": "public, max-age=3600"},
+        headers={
+            "Cache-Control": "public, max-age=3600",
+            "X-Robots-Tag": "noindex",
+        },
     )

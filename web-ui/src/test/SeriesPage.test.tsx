@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter } from 'react-router-dom';
 import SeriesPage from '../components/SeriesPage';
 import { fetchBlogPosts } from '../api/client';
-import { GEO_COMPARISONS } from '../seo/geoComparisons.generated';
 import { BLOG_SERIES } from '../seo/series';
 
 vi.mock('../api/client', async () => ({
@@ -12,7 +11,14 @@ vi.mock('../api/client', async () => ({
 }));
 
 type Response = Awaited<ReturnType<typeof fetchBlogPosts>>;
-const post = (slug: string, title = slug, extra: Partial<{ reading_time_min: number; thumbnail_url: string; category: string }> = {}) => ({
+const post = (slug: string, title = slug, extra: Partial<{
+  reading_time_min: number;
+  thumbnail_url: string;
+  category: string;
+  excerpt: string;
+  created_at: string | null;
+  updated_at: string;
+}> = {}) => ({
   slug, title, excerpt: `${title} 설명`, reading_time_min: 2, ...extra,
 });
 const response = (posts: ReturnType<typeof post>[], page = 1, pages = 1) => ({ data: { posts, page, pages, total: posts.length } }) as Response;
@@ -26,8 +32,38 @@ const page = (seriesId: string, hash = '') => <MemoryRouter initialEntries={[`/b
 const mount = (seriesId = 'graphrag', hash = '') => render(page(seriesId, hash));
 const reading = () => screen.getByRole('region', { name: '추천 읽기 순서' });
 const jsonLd = () => Array.from(document.querySelectorAll('script[type="application/ld+json"]')).map((node) => node.textContent).join('');
+const legacyResourceFragments = [
+  '#series-about-title',
+  '#series-guide-title',
+  '#series-stage-1',
+  '#geo-comparison-title',
+  '#series-evidence-title',
+  '#series-evidence-1',
+];
+function expectNoSeriesResources(container: HTMLElement) {
+  expect(container.querySelector([
+    '.blog-series-resources',
+    '.blog-series-path',
+    '.blog-series-stage',
+    '.geo-comparison',
+    '.geo-evidence',
+    '.geo-decision',
+    '.geo-evidence-method',
+    '#series-about-title',
+    '#series-guide-title',
+    '[id^="series-stage-"]',
+    '#geo-comparison-title',
+    '#series-evidence-title',
+    '[id^="series-evidence-"]',
+  ].join(', '))).not.toBeInTheDocument();
+  for (const fragment of legacyResourceFragments) {
+    expect(container.querySelector(`a[href="${fragment}"]`)).not.toBeInTheDocument();
+  }
+  const main = container.querySelector('main#main')!;
+  expect(main.lastElementChild).toHaveClass('blog-series-reading');
+}
 
-describe('SeriesPage reading and comparison', () => {
+describe('SeriesPage reading list', () => {
   beforeEach(() => { vi.resetAllMocks(); });
 
   it('renders the shared header and a main landmark', () => {
@@ -41,127 +77,122 @@ describe('SeriesPage reading and comparison', () => {
     expect(main).toHaveClass('blog-content');
   });
 
-  it('keeps stable labels, guidance and evidence readable during a deferred request, in reading-first order', () => {
+  it('keeps the compact header and service strip above the reading section while loading', () => {
     vi.mocked(fetchBlogPosts).mockReturnValue(deferred().promise);
     const { container } = mount();
-    const comparison = GEO_COMPARISONS.graphrag;
     expect(screen.getByRole('status')).toHaveTextContent('시리즈 글을 불러오는 중입니다.');
-    expect(screen.getByText(comparison.question)).toBeInTheDocument();
-    for (const step of comparison.reading_guide) {
-      expect(screen.getByRole('heading', { name: step.title })).toBeInTheDocument();
-      expect(screen.getByText(step.description)).toBeInTheDocument();
-    }
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    expect(container.querySelector('details')).not.toBeInTheDocument();
+    expectNoSeriesResources(container);
     expect(container.querySelectorAll('.blog-series-kicker')).toHaveLength(1);
-    expect(screen.getByText('여기서 시작하세요')).toBeInTheDocument();
-    const summary = screen.getByRole('region', { name: '논문 선택 비교' });
-    const evidence = screen.getByRole('region', { name: '상세 근거와 출처' });
-    expect(within(summary).queryByRole('link', { name: comparison.entries[0].label })).not.toBeInTheDocument();
-    // Section order: start -> path -> reading list -> comparison -> evidence.
-    expect(container.querySelector('.blog-header')?.nextElementSibling).toHaveClass('blog-series-start');
-    const path = screen.getByRole('navigation', { name: '한눈에 보는 학습 경로' });
-    expect(container.querySelector('.blog-series-start')?.nextElementSibling).toBe(path);
-    expect(reading().compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(summary.compareDocumentPosition(evidence) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    comparison.reading_guide.forEach((step, index) => {
-      expect(within(path).getByRole('link', { name: step.title })).toHaveAttribute('href', `#series-stage-${index + 1}`);
-      expect(path).not.toHaveTextContent(step.description);
-      expect(container.querySelector(`#series-stage-${index + 1}`)).toHaveTextContent(step.title);
-    });
-    const limits = container.querySelector('.geo-comparison-limits')!;
-    expect(evidence).toContainElement(limits as HTMLElement);
-    expect(within(summary).queryByText(comparison.limits)).not.toBeInTheDocument();
-    const navigation = screen.getByRole('navigation', { name: '시리즈 바로가기' });
-    // Jump nav order matches reading order: reading list, then comparison, then evidence.
-    expect(within(navigation).getAllByRole('link').map((link) => link.textContent)).toEqual([
-      '추천 읽기 순서', '논문 선택 비교', '상세 근거와 출처',
-    ]);
-    for (const link of within(navigation).getAllByRole('link')) {
-      expect(container.querySelector(link.getAttribute('href')!)).toBeInTheDocument();
-    }
-    const cards = container.querySelectorAll('.geo-evidence-method');
-    const decisions = container.querySelectorAll('.geo-decision');
-    expect(container.querySelector('.geo-decision-grid')).toHaveAttribute('data-count', String(comparison.entries.length));
-    comparison.entries.forEach((entry, index) => {
-      expect(decisions[index].querySelectorAll('dd')).toHaveLength(3);
-      expect(Array.from(decisions[index].querySelectorAll('dd')).map((cell) => cell.textContent)).toEqual([entry.summary.role, entry.summary.fit, entry.summary.caution]);
-      expect(within(decisions[index] as HTMLElement).getByRole('link', { name: `${entry.label} 상세 근거` })).toHaveAttribute('href', `#series-evidence-${index + 1}`);
-      expect(cards[index].querySelector('h3')).toHaveTextContent(entry.label);
-      expect(cards[index].querySelectorAll('dt')).toHaveLength(comparison.axes.length);
-      expect(cards[index].querySelector('h3')).toHaveAttribute('id', `series-evidence-${index + 1}`);
-      comparison.axes.forEach((axis, axisIndex) => {
-        const cell = entry.values[axis];
-        const rendered = cards[index].querySelectorAll('dd')[axisIndex];
-        expect(rendered).toHaveAttribute('data-state', cell.state);
-        expect(rendered).toHaveTextContent((cell.state === 'known' ? cell.value : cell.reason)!);
-        if (cell.state === 'unknown') expect(within(rendered).getByText('미확인')).toHaveClass('geo-state');
-        if (cell.state === 'not_applicable') expect(within(rendered).getByText('해당 없음')).toHaveClass('geo-state');
-      });
-    });
+    expect(screen.getByText('SERIES')).toBeInTheDocument();
+    expect(container.querySelector('.blog-container.blog-series-page')).toBeInTheDocument();
+    expect(container.querySelector('.blog-header')?.nextElementSibling).toHaveClass('blog-series-service');
+    const service = container.querySelector('aside.blog-series-service')!;
+    expect(service.querySelector('.blog-series-service-label')).toHaveTextContent('SERVICE');
+    expect(service).toHaveTextContent('논문 검색과 근거 확인을 집현전에서 이어 가세요.');
+    expect(service.querySelector('a')).toHaveAttribute('href', '/');
+    expect(service).toHaveTextContent('집현전에서 논문 찾기');
+    expect(service.nextElementSibling).toBe(reading());
+    expect(reading().querySelector('.blog-series-list')).not.toBeInTheDocument();
   });
 
-  it('hoists identical per-method sources beside the heading and omits per-cell copies', () => {
-    vi.mocked(fetchBlogPosts).mockReturnValue(deferred().promise);
-    const { container } = mount('gnn');
-    const gcn = GEO_COMPARISONS.gnn.entries.find((entry) => entry.label === 'GCN')!;
-    const sharedSource = gcn.values.retrieval_or_representation_unit.sources[0];
-    expect(GEO_COMPARISONS.gnn.axes.every((axis) => gcn.values[axis].sources.length === 1 && gcn.values[axis].sources[0] === sharedSource)).toBe(true);
-    const method = container.querySelector(`#series-evidence-${GEO_COMPARISONS.gnn.entries.indexOf(gcn) + 1}`)!.closest('.geo-evidence-method')!;
-    const hoisted = method.querySelector('.geo-evidence-method-sources')!;
-    expect(within(hoisted as HTMLElement).getAllByRole('link', { name: /출처/ })).toHaveLength(1);
-    expect(method.querySelectorAll('dd .geo-comparison-sources')).toHaveLength(0);
-  });
-
-  it('preserves comparison on failure and retries the complete request', async () => {
+  it('keeps the removed section absent on failure and after a successful retry', async () => {
     vi.mocked(fetchBlogPosts).mockRejectedValueOnce(new Error('temporary failure'))
       .mockResolvedValueOnce(response([post(BLOG_SERIES.gnn.slugs[0], '재시도 논문')]));
-    mount('gnn');
+    const { container } = mount('gnn');
     expect(await screen.findByRole('alert')).toHaveTextContent('시리즈 글을 불러오지 못했습니다.');
-    expect(screen.getByText(GEO_COMPARISONS.gnn.source_note)).toBeInTheDocument();
+    expectNoSeriesResources(container);
     expect(screen.queryByText('아직 공개된 시리즈 글이 없습니다.')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
     expect(await within(reading()).findByRole('link', { name: '재시도 논문' })).toBeInTheDocument();
+    expectNoSeriesResources(container);
     expect(fetchBlogPosts).toHaveBeenCalledTimes(2);
   });
 
-  it('shows the first-post spotlight, reading time and series meta', async () => {
+  it('renders one flat configured-order list with ordinals, publication metadata and full excerpts', async () => {
     const series = BLOG_SERIES.graphrag;
-    const published = series.slugs.slice(1);
+    const published = series.slugs.slice(1, 4);
+    const fullExcerpt = 'GraphRAG는 문서 관계를 색인합니다. 다만 이 결과만으로 답변의 근거가 충분하다고 단정할 수는 없습니다.';
     vi.mocked(fetchBlogPosts).mockResolvedValue(response(
-      [...published].reverse().map((slug, i) => post(slug, `제목 ${slug}`, { reading_time_min: i + 1, category: 'paper-review' })),
+      [...published].reverse().map((slug) => {
+        const index = published.indexOf(slug);
+        return post(slug, `제목 ${slug}`, {
+          reading_time_min: index + 1,
+          category: 'paper-review',
+          excerpt: index === 0 ? fullExcerpt : `제목 ${slug} 설명`,
+          ...(index === 0 ? {
+            created_at: '2026-02-28T23:45:00+09:00',
+            thumbnail_url: '/api/blog/figures/first.png',
+          } : index === 1 ? {
+            updated_at: '2026-03-01T00:00:00Z',
+            thumbnail_url: '/api/blog/figures/second.png',
+          } : {
+            created_at: '2026-02-30T12:00:00Z',
+          }),
+        });
+      }),
     ));
     const { container } = mount();
-    const start = container.querySelector('.blog-series-start')! as HTMLElement;
-    const cta = await within(start).findByRole('link', { name: '첫 글 읽기' });
-    expect(cta).toHaveAttribute('href', `/blog/${published[0]}`);
-    expect(within(start).getByRole('heading', { name: `제목 ${published[0]}` })).toBeInTheDocument();
-    // The first chapter's minutes ride on the kicker, not on a lonely line.
-    expect(start.querySelector('.blog-series-kicker')!.textContent).toBe(`여기서 시작하세요 · ${published.length}분`);
+    const rows = await within(reading()).findAllByRole('listitem');
+    expect(container.querySelector('.blog-series-start')).not.toBeInTheDocument();
     expect(container.querySelector(`a[href="/blog/${series.slugs[0]}"]`)).not.toBeInTheDocument();
     expect(within(reading()).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(published.map((slug) => `/blog/${slug}`));
+    expect(rows).toHaveLength(published.length);
+    expect(rows.map((row) => row.querySelector('.blog-series-pos')?.textContent)).toEqual(['01', '02', '03']);
+    expect(rows[0].querySelector('.blog-row-title')).toHaveTextContent(`제목 ${published[0]}`);
+    expect(rows[0].querySelector('.blog-row-excerpt')).toHaveTextContent(fullExcerpt);
+    expect(rows[0].querySelector('.blog-series-row-meta .blog-row-cat')).toHaveAttribute('data-cat', 'paper-review');
+    expect(rows[0].querySelector('time')).toHaveAttribute('datetime', '2026-02-28');
+    expect(rows[0].querySelector('time')).toHaveTextContent('2026.02.28');
+    expect(rows[0].querySelector('.blog-series-time')).toHaveTextContent('1분');
+    expect(rows[0].querySelector('img')).toHaveAttribute('loading', 'eager');
+    expect(rows[0].querySelector('img')).toHaveAttribute('width', '228');
+    expect(rows[0].querySelector('img')).toHaveAttribute('height', '128');
+    expect(rows[1].querySelector('time')).not.toBeInTheDocument();
+    expect(rows[1].querySelector('img')).toHaveAttribute('loading', 'lazy');
+    expect(rows[2].querySelector('time')).not.toBeInTheDocument();
+    expect(rows[2].querySelector('img')).not.toBeInTheDocument();
+    const firstSentence = `${series.description.split('. ')[0]}.`;
+    expect(container.querySelector('.blog-subtitle')).toHaveTextContent(firstSentence);
     const meta = container.querySelector('.blog-series-meta')!;
-    expect(within(meta as HTMLElement).getByText('Paper Review')).toBeInTheDocument();
-    // Count and minutes share one basis: published chapters (1+2+...+n minutes).
-    const minutes = (published.length * (published.length + 1)) / 2;
-    expect(meta.textContent).toContain(`${published.length}편 · 약 ${minutes}분`);
-    expect(container.querySelector('.blog-series-path ol')).toHaveAttribute('data-count', String(GEO_COMPARISONS.graphrag.reading_guide.length));
-    GEO_COMPARISONS.graphrag.reading_guide.forEach((stage, index) => {
-      const group = screen.getByRole('region', { name: stage.title });
-      expect(group).toHaveAttribute('aria-labelledby', `series-stage-${index + 1}`);
-      expect(within(group).getByText(stage.description)).toBeInTheDocument();
-      const firstMember = stage.slugs.find((slug) => published.includes(slug))!;
-      expect(within(group).getByRole('list')).toHaveAttribute('start', String(published.indexOf(firstMember) + 1));
-      expect(within(group).queryAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(stage.slugs.filter((slug) => published.includes(slug)).map((slug) => `/blog/${slug}`));
+    expect(meta.textContent).toContain(`${published.length}편 · 약 6분`);
+    expectNoSeriesResources(container);
+  });
+
+  it.each(Object.keys(BLOG_SERIES))('keeps %s compact in the hydrated reading-list view', async (seriesId) => {
+    const series = BLOG_SERIES[seriesId];
+    const published = series.slugs.slice(0, 2);
+    vi.mocked(fetchBlogPosts).mockResolvedValue(response(
+      [...published].reverse().map((slug) => post(slug)),
+    ));
+    const { container } = mount(seriesId);
+    await within(reading()).findByRole('list');
+    expect(within(reading()).getAllByRole('link').map((link) => link.getAttribute('href')))
+      .toEqual(published.map((slug) => `/blog/${slug}`));
+    expect(container.querySelector('.blog-series-meta')).toHaveTextContent('2편 · 약 4분');
+    const description = document.head.querySelector('meta[name="description"]')?.getAttribute('content');
+    expect(description).toBe(series.description);
+    expect(description).not.toMatch(/\d+\s*편/);
+    const intro = `${series.description.split('. ')[0]}.`;
+    expect(container.querySelector('.blog-subtitle')).toHaveTextContent(intro);
+    expect(container.querySelector('main#main')).not.toHaveTextContent(series.description.slice(intro.length).trim());
+    expectNoSeriesResources(container);
+    await waitFor(() => {
+      const graph = JSON.parse(document.querySelector('script#seo-json-ld')!.textContent!)['@graph'];
+      expect(graph).toContainEqual(expect.objectContaining({
+        '@type': 'CollectionPage',
+        description,
+        mainEntity: expect.objectContaining({ numberOfItems: published.length }),
+      }));
     });
   });
 
   it('distinguishes a successful empty reading list', async () => {
     vi.mocked(fetchBlogPosts).mockResolvedValue(response([]));
-    mount();
+    const { container } = mount();
     expect(await screen.findByText('아직 공개된 시리즈 글이 없습니다.')).toHaveAttribute('role', 'status');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(within(reading()).queryByRole('link')).not.toBeInTheDocument();
+    expectNoSeriesResources(container);
   });
 
   it('finds members older than the newest 100 and preserves configured order', async () => {
@@ -179,15 +210,12 @@ describe('SeriesPage reading and comparison', () => {
 
   it('stops pagination once every configured member has been found', async () => {
     vi.mocked(fetchBlogPosts).mockResolvedValue(response(BLOG_SERIES.gnn.slugs.map((slug) => post(slug, `정식 제목 ${slug}`)), 1, 20));
-    mount('gnn');
+    const { container } = mount('gnn');
     await within(reading()).findAllByRole('list');
     expect(fetchBlogPosts).toHaveBeenCalledTimes(1);
-    const summary = screen.getByRole('region', { name: '논문 선택 비교' });
-    for (const entry of GEO_COMPARISONS.gnn.entries) {
-      const link = within(summary).getByRole('link', { name: entry.label });
-      expect(link).toHaveAttribute('href', `/blog/${entry.slug}`);
-      expect(link).toHaveAttribute('title', `정식 제목 ${entry.slug}`);
-    }
+    expect(within(reading()).getAllByRole('link').map((link) => link.getAttribute('href')))
+      .toEqual(BLOG_SERIES.gnn.slugs.map((slug) => `/blog/${slug}`));
+    expectNoSeriesResources(container);
   });
 
   it('does not present a partial list when a later page fails', async () => {
@@ -270,41 +298,40 @@ describe('SeriesPage reading and comparison', () => {
     expect(screen.getByRole('button', { name: '다시 시도' })).toBeInTheDocument();
   });
 
-  it('handles a series without comparison content', async () => {
-    const seriesId = Object.keys(BLOG_SERIES).find((id) => !(id in GEO_COMPARISONS))!;
-    expect(seriesId).toBeDefined();
+  it('handles development-series loading, error, retry, and empty states without resources', async () => {
+    const seriesId = 'jiphyeonjeon-build';
     vi.mocked(fetchBlogPosts).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(response([]));
-    mount(seriesId);
+    const { container } = mount(seriesId);
     expect(screen.getByRole('status')).toHaveTextContent('불러오는 중');
+    expectNoSeriesResources(container);
     await screen.findByRole('alert');
+    expectNoSeriesResources(container);
     fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
     await screen.findByText('아직 공개된 시리즈 글이 없습니다.');
-    expect(screen.queryByRole('heading', { name: '논문 선택 비교' })).not.toBeInTheDocument();
+    expectNoSeriesResources(container);
   });
 
-  it('keeps a real starting paper and ordinary reading list without comparison data', async () => {
+  it('keeps the development-series success view compact and linked', async () => {
     const seriesId = 'jiphyeonjeon-build';
     const slug = BLOG_SERIES[seriesId].slugs[0];
     vi.mocked(fetchBlogPosts).mockResolvedValue(response([post(slug, '개발 기록 시작')]));
     const { container } = mount(seriesId);
-    expect(await screen.findByRole('link', { name: '첫 글 읽기' })).toHaveAttribute('href', `/blog/${slug}`);
+    expect(await within(reading()).findByRole('link', { name: '개발 기록 시작' })).toHaveAttribute('href', `/blog/${slug}`);
+    expect(screen.queryByRole('link', { name: '첫 글 읽기' })).not.toBeInTheDocument();
     expect(within(reading()).getByRole('link', { name: '개발 기록 시작' })).toHaveAttribute('href', `/blog/${slug}`);
-    expect(screen.queryByRole('navigation', { name: '한눈에 보는 학습 경로' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: '상세 근거와 출처' })).not.toBeInTheDocument();
-    // A single reading-list target means no jump nav is rendered.
-    expect(screen.queryByRole('navigation', { name: '시리즈 바로가기' })).not.toBeInTheDocument();
-    expect(container.querySelector('.blog-series-reading-intro')).toHaveTextContent(
-      BLOG_SERIES[seriesId].description.split('. ').slice(1).join('. '),
-    );
+    expectNoSeriesResources(container);
   });
 
-  it('scrolls to the hash target once it exists, after loading completes', async () => {
-    Element.prototype.scrollIntoView = vi.fn();
-    vi.mocked(fetchBlogPosts).mockResolvedValue(response([post(BLOG_SERIES.gnn.slugs[0])]));
-    render(page('gnn', '#geo-comparison-title'));
-    const target = await screen.findByRole('region', { name: '논문 선택 비교' });
-    await waitFor(() => expect(target.scrollIntoView).toHaveBeenCalledWith({ block: 'start' }));
-  });
+  it.each(Object.keys(BLOG_SERIES).flatMap((seriesId) => legacyResourceFragments.map((fragment) => ({ seriesId, fragment }))))(
+    'does not restore removed content for old fragment $fragment on $seriesId',
+    async ({ seriesId, fragment }) => {
+      vi.mocked(fetchBlogPosts).mockResolvedValue(response([post(BLOG_SERIES[seriesId].slugs[0])]));
+      const { container } = render(page(seriesId, fragment));
+      await within(reading()).findByRole('list');
+      expectNoSeriesResources(container);
+      expect(container.querySelector(fragment)).not.toBeInTheDocument();
+    },
+  );
 
   it('keeps the existing noindex not-found behavior', async () => {
     mount('invalid-series');

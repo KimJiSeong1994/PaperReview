@@ -17,7 +17,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from middleware import TimingSecurityHeadersMiddleware
+from src.middleware import TimingSecurityHeadersMiddleware
 from src.analytics.mcp_context import McpUsageMiddleware, drain_measurements
 
 # ── Logging setup ─────────────────────────────────────────────────────
@@ -365,7 +365,7 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 
 # ── Request logging / security headers middleware ────────────────────
-# Implemented in middleware.py as pure ASGI (NOT BaseHTTPMiddleware) so SSE
+# Implemented in src/middleware.py as pure ASGI (NOT BaseHTTPMiddleware) so SSE
 # streams are not buffered through anyio memory streams. Added AFTER CORS so
 # CORSMiddleware remains the outermost wrapper (Starlette middleware is LIFO).
 app.add_middleware(TimingSecurityHeadersMiddleware)
@@ -456,6 +456,9 @@ app.include_router(admin_analytics_router)
 from routers.admin_assistant import router as admin_assistant_router
 
 app.include_router(admin_assistant_router)
+from routers.admin_growth import router as admin_growth_router
+
+app.include_router(admin_growth_router)
 from routers.mcp_telemetry import router as mcp_telemetry_router
 
 app.include_router(mcp_telemetry_router)

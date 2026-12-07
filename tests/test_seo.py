@@ -5,7 +5,9 @@ network access and no real data files are read or written.
 """
 
 import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import parse_qs, quote, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -252,6 +254,33 @@ def test_blog_index_lists_published_only(client: TestClient) -> None:
     assert UNPUBLISHED_SLUG not in body
 
 
+def test_blog_index_series_anchor_is_crawlable_and_published_only(monkeypatch) -> None:
+    from routers.seo import BLOG_SERIES
+
+    posts = _series_fixture_posts()
+    posts.append(
+        {
+            **posts[-1],
+            "id": "draft-series-member",
+            "slug": BLOG_SERIES["jiphyeonjeon-build"]["slugs"][0],
+            "title": "Draft-only series member",
+            "published": False,
+        }
+    )
+    monkeypatch.setattr("routers.seo._load_posts", lambda: posts)
+    monkeypatch.setattr("routers.seo._load_deleted", lambda: set())
+
+    body = TestClient(app).get("/blog").text
+    assert 'href="/blog#series-index"' in body
+    assert '<nav id="series-index" aria-label="Series">' in body
+    series_nav = body.split('<nav id="series-index" aria-label="Series">', 1)[1].split(
+        "</nav>", 1
+    )[0]
+    assert 'href="/blog/series/gnn"' in series_nav
+    assert 'href="/blog/series/jiphyeonjeon-build"' not in series_nav
+    assert series_nav.count('<li><a href="/blog/series/') == 1
+
+
 def test_sitemap_valid_xml_published_only(client: TestClient) -> None:
     resp = client.get("/sitemap.xml")
     assert resp.status_code == 200
@@ -361,6 +390,20 @@ def test_llms_txt_lists_published_posts(client: TestClient) -> None:
     assert PUBLISHED_SLUG in body
     assert UNPUBLISHED_SLUG not in body
     assert "/llms-full.txt" in body
+
+
+@pytest.mark.parametrize("path", ["/llms.txt", "/llms-full.txt"])
+@pytest.mark.parametrize("method", ["get", "head"])
+def test_llms_text_routes_send_noindex_header(
+    client: TestClient, path: str, method: str
+) -> None:
+    response = getattr(client, method)(path)
+    assert response.status_code == 200
+    assert response.headers["x-robots-tag"] == "noindex"
+    assert response.headers["cache-control"] == "public, max-age=3600"
+    assert response.headers["content-type"].startswith("text/plain")
+    if method == "head":
+        assert response.text == ""
 
 
 def test_llms_full_txt_contains_all_published_post_bodies(client: TestClient) -> None:
@@ -718,6 +761,33 @@ def _series_fixture_posts() -> list[dict]:
     return [*_FIXED_POSTS, *members]
 
 
+def _assert_series_main_ends_after_reading(markup: str) -> str:
+    main_start = markup.index('<main id="main" class="blog-content">')
+    main_end = markup.index("</main>", main_start)
+    main = markup[main_start:main_end]
+    reading_start = main.index('<section class="blog-series-reading"')
+    reading_end = main.index("</section>", reading_start) + len("</section>")
+    assert main[reading_end:].strip() == ""
+    for removed in (
+        'class="blog-series-resources"',
+        'class="geo-comparison"',
+        'class="geo-evidence"',
+        'id="series-about-title"',
+        'id="series-guide-title"',
+        'id="series-stage-',
+        'id="geo-comparison-title"',
+        'id="series-evidence-title"',
+        'id="series-evidence-',
+        'href="#series-about-title"',
+        'href="#series-guide-title"',
+        'href="#series-stage-',
+        'href="#geo-comparison-title"',
+        'href="#series-evidence-',
+    ):
+        assert removed not in markup
+    return main
+
+
 def test_blog_index_pins_development_series_first(monkeypatch) -> None:
     from routers.seo import BLOG_SERIES
 
@@ -739,16 +809,25 @@ def test_blog_index_pins_development_series_first(monkeypatch) -> None:
     )
 
 
+def test_development_series_description_avoids_fixed_chapter_total() -> None:
+    from routers.seo import BLOG_SERIES
+
+    assert (
+        "집현전을 만들며 남긴 개발 기록을 시간순으로 읽습니다."
+        in BLOG_SERIES["jiphyeonjeon-build"]["description"]
+    )
+
+
 def test_dwe_series_ends_with_systematic_contextualized_embedding_comparison() -> None:
     from routers.seo import BLOG_SERIES
 
     slug = "a-systematic-comparison-contextualized-word-embeddings-lexical-semantic-change"
     assert len(BLOG_SERIES["dwe"]["slugs"]) == 12
     assert BLOG_SERIES["dwe"]["slugs"][-1] == slug
-    assert "핵심 논문 12편" in BLOG_SERIES["dwe"]["description"]
+    assert "동적 단어 임베딩의 핵심 논문을 읽습니다." in BLOG_SERIES["dwe"]["description"]
 
 
-def test_graphrag_series_follows_foundational_publication_order() -> None:
+def test_graphrag_series_preserves_method_order_then_closes_with_evaluation() -> None:
     from routers.seo import BLOG_SERIES
 
     slugs = BLOG_SERIES["graphrag"]["slugs"]
@@ -764,9 +843,63 @@ def test_graphrag_series_follows_foundational_publication_order() -> None:
         "deep-graphrag",
         "causalrag2-hugrag-hierarchical-causal-gating",
         "ragu",
+        "rag-vs-graphrag-systematic-evaluation",
     ]
-    assert "핵심 논문 11편" in BLOG_SERIES["graphrag"]["description"]
+    assert "방법론을 기초 연구부터 최초 공개 순서로 읽고, 마지막에 종합 평가" in (
+        BLOG_SERIES["graphrag"]["description"]
+    )
     assert "기초 연구부터 최초 공개 순서" in BLOG_SERIES["graphrag"]["description"]
+
+
+@pytest.mark.parametrize(
+    "series_id",
+    ["agent-skills", "agent-harness", "agent-memory", "efficient-attention", "gnn", "graphrag"],
+)
+def test_published_series_order_discovery_and_continuation(monkeypatch, series_id) -> None:
+    import json
+    import re
+
+    from routers.seo import BLOG_SERIES
+
+    slugs = BLOG_SERIES[series_id]["slugs"]
+    posts = [
+        {**_FIXED_POSTS[0], "id": slug, "slug": slug, "title": slug}
+        for slug in reversed(slugs)
+    ]
+    monkeypatch.setattr("routers.seo._load_posts", lambda: posts)
+    monkeypatch.setattr("routers.seo._load_deleted", lambda: set())
+    client = TestClient(app)
+    path = f"/blog/series/{series_id}"
+    response = client.get(path)
+    assert response.status_code == 200
+    main = _assert_series_main_ends_after_reading(response.text)
+    reading = main[main.index('<section class="blog-series-reading"'):]
+    assert re.findall(r'href="/blog/([^"]+)"', reading) == slugs
+    script = re.search(
+        r'<script type="application/ld\+json" id="seo-json-ld">(.*?)</script>',
+        response.text,
+        re.DOTALL,
+    )
+    graph = json.loads(script.group(1))["@graph"]
+    collection = next(node for node in graph if node.get("@type") == "CollectionPage")
+    assert collection["mainEntity"]["numberOfItems"] == len(slugs)
+    assert [
+        item["url"].rsplit("/", 1)[-1]
+        for item in collection["mainEntity"]["itemListElement"]
+    ] == slugs
+    assert f'href="{path}"' in client.get("/blog").text
+    assert f"https://jiphyeonjeon.kr{path}" in client.get("/sitemap.xml").text
+    assert f"https://jiphyeonjeon.kr{path}" in client.get("/llms.txt").text
+    for index, slug in enumerate(slugs):
+        html = client.get(f"/blog/{slug}").text
+        assert f'href="{path}"' in html
+        if index:
+            assert f'rel="prev" href="/blog/{slugs[index - 1]}"' in html
+        if index < len(slugs) - 1:
+            assert f'rel="next" href="/blog/{slugs[index + 1]}"' in html
+        else:
+            assert f'href="{path}#series-reading-title"' in html
+            assert 'class="blog-series-next-primary"' not in html
 
 
 def test_graph_causality_series_follows_foundational_order() -> None:
@@ -779,7 +912,9 @@ def test_graph_causality_series_follows_foundational_order() -> None:
         "cic-dynamical-causality-under-invisible-confounders",
         "ic2-interventional-dynamical-causality-under-latent-confounders",
     ]
-    assert "핵심 논문 3편" in series["description"]
+    assert "인과 구조를 복원하려는 핵심 논문을 공개·기초 흐름 순서로 읽습니다." in (
+        series["description"]
+    )
     assert "공개·기초 흐름 순서" in series["description"]
 
 
@@ -797,6 +932,8 @@ def test_removed_urban_spatial_sociology_series_has_no_membership() -> None:
 
 
 def test_series_hub_renders_ordered_list_and_item_list_schema(monkeypatch) -> None:
+    from routers.seo import BLOG_SERIES
+
     monkeypatch.setattr("routers.seo._load_posts", _series_fixture_posts)
     monkeypatch.setattr("routers.seo._load_deleted", lambda: set())
     resp = TestClient(app).get("/blog/series/gnn")
@@ -807,154 +944,134 @@ def test_series_hub_renders_ordered_list_and_item_list_schema(monkeypatch) -> No
     assert '"@type": "CollectionPage"' in html
     assert '"@type": "ItemList"' in html
     assert '"numberOfItems": 2' in html
-    # Ordered: position 1 is the first series slug.
-    assert html.index("Series Post 0") < html.index("Series Post 1")
+    reading = html[html.index('<section class="blog-series-reading"'):html.index('</section>', html.index('<section class="blog-series-reading"'))]
+    assert reading.index("Series Post 0") < reading.index("Series Post 1")
+    assert reading.count('<ol class="blog-series-list">') == 1
+    assert '<span class="blog-series-pos" aria-hidden="true">01</span>' in reading
+    assert '<span class="blog-series-pos" aria-hidden="true">02</span>' in reading
     assert "noindex" not in html
     assert '<main id="main" class="blog-content">' in html
     assert '<span class="blog-row-cat" data-cat="paper-review">Paper Review</span>' in html
     # Count and minutes share one basis: the two published chapters (1 min each).
     assert "<span>2편 · 약 2분</span>" in html
     assert "아티클 11개" not in html
-    assert '<p class="blog-series-kicker">여기서 시작하세요<span class="blog-series-start-time"> · 1분</span></p>' in html
-    assert '<ol data-count="5">' in html
+    assert '<p class="blog-series-kicker">SERIES</p>' in html
+    description = BLOG_SERIES["gnn"]["description"]
+    intro = description.split(". ", 1)[0] + "."
+    assert f'<p class="blog-subtitle">{intro}</p>' in html
+    main = _assert_series_main_ends_after_reading(html)
+    assert description[len(intro):].strip() not in main
+    assert '<aside class="blog-series-service" aria-label="집현전 서비스">' in html
+    assert '<span class="blog-series-service-label">SERVICE</span>' in html
+    assert '<ol data-count=' not in html
+    assert 'class="blog-series-start-cta"' not in html
     assert "← 블로그로" in html
 
 
-def _comparison_fixture(slug: str) -> dict:
-    axes = [
-        "retrieval_or_representation_unit",
-        "graph_construction",
-        "evaluation_context",
-        "traceability",
-        "cost",
-        "failure_conditions",
-    ]
-    values = {
-        axis: {
-            "state": "known",
-            "value": f"{axis} <script>alert(1)</script>",
-            "reason": None,
-            "sources": [f"https://example.org/{axis}"],
-        }
-        for axis in axes
+@pytest.mark.parametrize(
+    "series_id",
+    ["jiphyeonjeon-build", "gnn", "dwe", "graphrag", "graph-causality"],
+)
+def test_every_series_ssr_ends_after_its_reading_section(monkeypatch, series_id) -> None:
+    import json
+    import re
+
+    from routers.seo import BLOG_SERIES
+
+    series = BLOG_SERIES[series_id]
+    slug = series["slugs"][0]
+    title = f"{series_id} visible series article"
+    member = {
+        **_FIXED_POSTS[0],
+        "id": f"series-{series_id}",
+        "slug": slug,
+        "title": title,
+        "published": True,
     }
-    values["cost"] = {
-        "state": "unknown",
-        "value": None,
-        "reason": "직접 비교 자료 없음",
-        "sources": [],
-    }
-    values["failure_conditions"] = {
-        "state": "not_applicable",
-        "value": None,
-        "reason": "이 조건에는 적용되지 않음",
-        "sources": [],
-    }
-    return {
-        "question": "어떤 논문을 먼저 읽어야 하나요?",
-        "axes": axes,
-        "entries": [{
-            "slug": slug,
-            "label": '방법 <A> "짧은 이름"',
-            "summary": {"role": "역할 <요약>", "fit": "적합한 상황", "caution": "주의할 조건"},
-            "values": values,
-        }],
-        "reading_guide": [
-            {"title": "개념 <먼저>", "description": "역할을 <구분>하고 읽습니다.", "slugs": [slug]},
-        ],
-        "limits": "서로 다른 평가 조건의 수치를 순위처럼 비교하지 않습니다.",
-        "source_note": "각 셀의 출처는 원 논문입니다.",
-    }
+    monkeypatch.setattr("routers.seo._load_posts", lambda: [*_FIXED_POSTS, member])
+    monkeypatch.setattr("routers.seo._load_deleted", lambda: set())
+
+    response = TestClient(app).get(f"/blog/series/{series_id}")
+    assert response.status_code == 200
+    html = response.text
+    main = _assert_series_main_ends_after_reading(html)
+    assert f'<link rel="canonical" href="https://jiphyeonjeon.kr/blog/series/{series_id}">' in html
+    assert f'href="/blog/{slug}"' in main
+    assert title in main
+    intro = series["description"].split(". ", 1)[0] + "."
+    assert f'<p class="blog-subtitle">{intro}</p>' in main
+    assert series["description"][len(intro):].strip() not in main
+    graph_script = re.search(
+        r'<script type="application/ld\+json" id="seo-json-ld">(.*?)</script>',
+        html,
+        re.DOTALL,
+    )
+    assert graph_script is not None
+    graph = json.loads(graph_script.group(1))["@graph"]
+    collection = next(node for node in graph if node.get("@type") == "CollectionPage")
+    assert collection["description"] == series["description"]
+    assert collection["mainEntity"]["numberOfItems"] == 1
 
 
-def test_series_hub_renders_safe_accessible_comparison(monkeypatch) -> None:
+def test_partial_series_membership_count_and_description_match_ssr_jsonld_and_llms(
+    monkeypatch,
+) -> None:
+    import json
+    import re
+
+    from routers.seo import BLOG_SERIES
+
+    series = BLOG_SERIES["gnn"]
     posts = _series_fixture_posts()
-    slug = posts[-2]["slug"]
+    posts.append(
+        {
+            **posts[-1],
+            "id": "draft-gnn-member",
+            "slug": series["slugs"][2],
+            "title": "Draft GNN chapter that must stay private",
+            "published": False,
+            "created_at": "2026-12-31T00:00:00",
+        }
+    )
     monkeypatch.setattr("routers.seo._load_posts", lambda: posts)
     monkeypatch.setattr("routers.seo._load_deleted", lambda: set())
-    monkeypatch.setattr(
-        "routers.seo.load_geo_comparisons",
-        lambda: {"gnn": _comparison_fixture(slug)},
+    client = TestClient(app)
+
+    page = client.get("/blog/series/gnn").text
+    description = series["description"]
+    assert description.startswith(
+        "그래프 표현 학습과 그래프 신경망(GNN)의 핵심 논문을 읽는 시리즈입니다."
+    )
+    assert '<meta name="description" content="' + description + '">' in page
+    assert "<span>2편 · 약 2분</span>" in page
+    script = re.search(
+        r'<script type="application/ld\+json" id="seo-json-ld">(.*?)</script>',
+        page,
+        re.DOTALL,
+    )
+    assert script is not None
+    graph = json.loads(script.group(1))["@graph"]
+    collection = next(node for node in graph if node.get("@type") == "CollectionPage")
+    assert collection["description"] == description
+    item_list = collection["mainEntity"]
+    assert item_list["numberOfItems"] == 2
+    assert [item["url"].rsplit("/", 1)[-1] for item in item_list["itemListElement"]] == (
+        series["slugs"][:2]
     )
 
-    html = TestClient(app).get("/blog/series/gnn").text
-    assert "어떤 논문을 먼저 읽어야 하나요?" in html
-    assert "<table" not in html
-    assert '<html lang="ko">' in html
-    assert '<meta property="og:locale" content="ko_KR">' in html
-    assert "방법 &lt;A&gt; &quot;짧은 이름&quot;" in html
-    assert 'title="Series Post 0"' in html
-    assert "개념 &lt;먼저&gt;" in html
-    assert "역할을 &lt;구분&gt;하고 읽습니다." in html
-    ordered_ids = ["series-start-title", "series-guide-title", "series-reading-title", "geo-comparison-title", "series-evidence-title", "series-evidence-1"]
-    assert [html.index(f'id="{target}"') for target in ordered_ids] == sorted(html.index(f'id="{target}"') for target in ordered_ids)
-    assert html.index('class="geo-comparison-limits"') < html.index('class="geo-evidence-method"')
-    assert html.index('class="geo-comparison-source-note"') < html.index('class="geo-evidence-method"')
-    for target in ("series-stage-1", "series-reading-title", "geo-comparison-title", "series-evidence-title", "series-evidence-1"):
-        assert f'href="#{target}"' in html
-    assert '<ol class="blog-series-list" start="1">' in html
-    assert '<p class="blog-row-excerpt">' in html
-    assert 'class="geo-decision"' in html
-    assert 'class="geo-evidence-method"' in html
-    assert html.count("<dt>") == 9
-    assert "<dt>역할</dt><dd>역할 &lt;요약&gt;</dd>" in html
-    assert "<dt>이럴 때</dt><dd>적합한 상황</dd>" in html
-    assert "<dt>주의점</dt><dd>주의할 조건</dd>" in html
-    assert '<dt>설명·근거 확인</dt>' in html
-    assert '<dd data-state="unknown"><span class="geo-state">미확인</span>직접 비교 자료 없음</dd>' in html
-    assert "<details" not in html
-    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
-    assert "<script>alert(1)</script>" not in html
-    assert 'href="https://example.org/traceability" rel="noopener noreferrer"' in html
-    assert "미확인" in html
-    assert "해당 없음" in html
-    assert '<link rel="canonical" href="https://jiphyeonjeon.kr/blog/series/gnn">' in html
-    assert '<span class="blog-series-path-meta">1편 · 1분</span>' in html
-    assert '<span class="blog-series-stage-meta">1편 · 1분</span>' in html
-
-
-def test_comparison_labels_and_sources_do_not_require_post_metadata() -> None:
-    from routers.seo import _series_comparison_html
-
-    comparison = _comparison_fixture('paper-"quoted')
-    comparison["entries"][0]["values"]["traceability"]["sources"] = [
-        'https://example.org/?q="quoted"&x=<tag>'
-    ]
-    markup = _series_comparison_html(comparison, {}) + _series_comparison_html(comparison, {}, detailed=True)
-    assert markup.count("방법 &lt;A&gt; &quot;짧은 이름&quot;") == 3
-    assert "/blog/paper-" not in markup
-    assert 'href="https://example.org/?q=&quot;quoted&quot;&amp;x=&lt;tag&gt;"' in markup
-    assert markup.count("직접 비교 자료 없음") == 1
-    assert markup.count("이 조건에는 적용되지 않음") == 1
-    assert markup.count('<span class="geo-state">미확인</span>') == 1
-    assert markup.count('<span class="geo-state">해당 없음</span>') == 1
-    linked = _series_comparison_html(
-        comparison, {'paper-"quoted': {"title": 'Full "title" <paper>'}}
+    llms = client.get("/llms.txt").text
+    expected_series_line = (
+        f"- [{series['title']}](https://jiphyeonjeon.kr/blog/series/gnn) "
+        f"(2 posts, in recommended reading order): {description}"
     )
-    assert 'href="/blog/paper-&quot;quoted"' in linked
-    assert 'title="Full &quot;title&quot; &lt;paper&gt;"' in linked
-
-
-def test_series_hub_keeps_original_shell_when_comparison_is_unavailable(monkeypatch) -> None:
-    monkeypatch.setattr("routers.seo._load_posts", _series_fixture_posts)
-    monkeypatch.setattr("routers.seo._load_deleted", lambda: set())
-    monkeypatch.setattr("routers.seo.load_geo_comparisons", lambda: {})
-    html = TestClient(app).get("/blog/series/gnn").text
-    assert "논문 선택 비교" not in html
-    assert 'id="series-reading-title"' in html
-    assert 'href="#series-guide-title"' not in html
-    assert "Series Post 0" in html
-    assert 'class="blog-series-start-cta"' in html
-    assert html.index('id="series-start-title"') < html.index('id="series-reading-title"')
-    assert '"@type": "ItemList"' in html
-    assert '<link rel="canonical" href="https://jiphyeonjeon.kr/blog/series/gnn">' in html
-    from routers.seo import BLOG_SERIES
-    first_sentence = BLOG_SERIES["gnn"]["description"].split(". ")[0]
-    # Head metadata legitimately repeats the description; the visible body
-    # must state the opening sentence exactly once (subtitle, not intro).
-    body = html[html.index("<body"):]
-    assert body.count(first_sentence) == 1
-    assert '<nav class="blog-series-nav"' not in html
+    assert expected_series_line in llms
+    for rendered in (page, llms):
+        assert "Draft GNN chapter that must stay private" not in rendered
+    assert series["slugs"][2] not in llms
+    main = _assert_series_main_ends_after_reading(page)
+    reading = main[main.index('<section class="blog-series-reading"'):]
+    assert series["slugs"][2] not in reading
+    assert "Draft GNN chapter that must stay private" not in reading
 
 
 def test_series_ssr_loads_lazy_styles_without_javascript(tmp_path, monkeypatch, caplog) -> None:
@@ -966,7 +1083,8 @@ def test_series_ssr_loads_lazy_styles_without_javascript(tmp_path, monkeypatch, 
     manifest = tmp_path / seo._SERIES_MANIFEST
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets/shared.css").write_text("/* shared */")
-    (tmp_path / "assets/series.css").write_text("/* series */")
+    series_css = ".blog-series-list{display:grid}"
+    (tmp_path / "assets/series.css").write_text(series_css)
     manifest.write_text(json.dumps({
         "src/components/SeriesPage.tsx": {
             "imports": ["shared"],
@@ -980,6 +1098,10 @@ def test_series_ssr_loads_lazy_styles_without_javascript(tmp_path, monkeypatch, 
     monkeypatch.setattr(seo, "DIST_INDEX", index)
     monkeypatch.setattr(seo, "_load_posts", _series_fixture_posts)
     markup = TestClient(app).get("/blog/series/gnn").text
+    _assert_series_main_ends_after_reading(markup)
+    assert '<ol class="blog-series-list">' in markup
+    assert 'class="blog-row-excerpt"' in markup
+    assert series_css in (tmp_path / "assets/series.css").read_text()
     assert markup.count('href="/assets/shared.css"') == 1
     assert markup.count('href="/assets/series.css"') == 1
     assert markup.index('href="/assets/shared.css"') < markup.index('href="/assets/series.css"')
@@ -999,8 +1121,10 @@ def test_missing_or_malformed_series_manifest_keeps_content_available(tmp_path, 
         manifest.write_text(content)
     monkeypatch.setattr(seo, "_load_posts", _series_fixture_posts)
     markup = TestClient(app).get("/blog/series/gnn").text
-    assert 'class="blog-series-start-cta"' in markup
+    _assert_series_main_ends_after_reading(markup)
     assert "Series Post 0" in markup
+    assert '<ol class="blog-series-list">' in markup
+    assert 'class="blog-row-excerpt"' in markup
     assert seo._series_stylesheets() == ""
     assert "series_stylesheets_invalid_built_manifest" in caplog.text
 
@@ -1021,7 +1145,8 @@ def test_series_manifest_survives_artifact_hidden_file_filter(tmp_path, monkeypa
     source = tmp_path / "build"
     (source / "assets").mkdir(parents=True)
     (source / "index.html").write_text("<html></html>")
-    (source / "assets/series.css").write_text(".blog-series-start-cta{display:inline-flex}")
+    series_css = ".blog-series-list{display:grid}"
+    (source / "assets/series.css").write_text(series_css)
     (source / seo._SERIES_MANIFEST).write_text(json.dumps({
         "src/components/SeriesPage.tsx": {"css": ["assets/series.css"]},
     }))
@@ -1030,63 +1155,154 @@ def test_series_manifest_survives_artifact_hidden_file_filter(tmp_path, monkeypa
     shutil.copytree(source, uploaded, ignore=shutil.ignore_patterns(".*"))
     assert not (uploaded / ".hidden").exists()
     assert (uploaded / seo._SERIES_MANIFEST).is_file()
+    assert (uploaded / "assets/series.css").read_text() == series_css
     config = (Path(__file__).resolve().parents[1] / "web-ui/vite.config.ts").read_text()
     assert f"manifest: '{seo._SERIES_MANIFEST}'" in config
     monkeypatch.setattr(seo, "DIST_INDEX", uploaded / "index.html")
     assert seo._series_stylesheets() == '<link rel="stylesheet" href="/assets/series.css">'
+    monkeypatch.setattr(seo, "_load_posts", _series_fixture_posts)
+    markup = TestClient(app).get("/blog/series/gnn").text
+    _assert_series_main_ends_after_reading(markup)
+    assert '<ol class="blog-series-list">' in markup
+    assert 'class="blog-row-excerpt"' in markup
     assert "series_stylesheets_invalid_built_manifest" not in caplog.text
     (uploaded / "assets/series.css").unlink()
     assert seo._series_stylesheets() == ""
     assert "series_stylesheets_invalid_built_manifest" in caplog.text
 
 
-def test_series_group_numbers_match_published_positions_across_stages() -> None:
+def test_series_reading_list_is_flat_and_uses_two_digit_positions_and_full_excerpts() -> None:
     from routers.seo import _series_reading_list_html
 
-    ordered = [{"slug": "first", "title": "First"}, {"slug": "third", "title": "Third"}]
-    comparison = {"reading_guide": [
-        {"title": "Foundation", "description": "Start.", "slugs": ["first", "second"]},
-        {"title": "Further", "description": "Continue.", "slugs": ["third"]},
-    ]}
-    markup = _series_reading_list_html(ordered, comparison)
-    assert '<ol class="blog-series-list" start="1">' in markup
-    assert '<ol class="blog-series-list" start="2">' in markup
-    assert '<span class="blog-series-pos" aria-hidden="true">2</span>' in markup
-    assert 'href="/blog/second"' not in markup
+    ordered = [
+        {
+            "slug": f"post-{index}",
+            "title": f"Post {index}",
+            "excerpt": f"Full opening. Additional context {index}.",
+            "category": "engineering",
+            "reading_time_min": index,
+            "thumbnail_url": None,
+        }
+        for index in range(1, 13)
+    ]
+    markup = _series_reading_list_html(ordered)
+    assert markup.count('<ol class="blog-series-list">') == 1
+    assert markup.index('href="/blog/post-1"') < markup.index('href="/blog/post-2"')
+    assert markup.index('href="/blog/post-11"') < markup.index('href="/blog/post-12"')
+    for position in ("01", "02", "10", "12"):
+        assert f'<span class="blog-series-pos" aria-hidden="true">{position}</span>' in markup
+    assert "Full opening. Additional context 1." in markup
+    assert '<div class="blog-series-row-meta">' in markup
+    assert '<span class="blog-row-cat" data-cat="engineering">Engineering</span>' in markup
+    assert '<h3 class="blog-row-title">Post 12</h3>' in markup
 
 
-def test_series_spotlight_uses_first_published_member_and_stages_keep_all_evidence(monkeypatch) -> None:
-    import html as html_module
+def test_series_publication_gate_omits_drafts_from_list_and_jsonld(monkeypatch) -> None:
+    import json
+    import re
 
-    from routers.seo import BLOG_SERIES, load_geo_comparisons
+    from routers.seo import BLOG_SERIES
 
     posts = _series_fixture_posts()
     posts[-2]["published"] = False
     monkeypatch.setattr("routers.seo._load_posts", lambda: posts)
+    monkeypatch.setattr("routers.seo._load_deleted", lambda: set())
     markup = TestClient(app).get("/blog/series/gnn").text
     first, second = BLOG_SERIES["gnn"]["slugs"][:2]
-    assert f'<a class="blog-series-start-cta" href="/blog/{second}">' in markup
-    assert f'href="/blog/{first}"' not in markup
-    assert '"numberOfItems": 1' in markup
-    comparison = load_geo_comparisons()["gnn"]
-    for index, stage in enumerate(comparison["reading_guide"], start=1):
-        assert f'href="#series-stage-{index}"' in markup
-        assert f'id="series-stage-{index}"' in markup
-        assert html_module.escape(stage["description"]) in markup
-    for index, entry in enumerate(comparison["entries"], start=1):
-        assert f'href="#series-evidence-{index}"' in markup
-        assert f'id="series-evidence-{index}"' in markup
-        for value in entry["summary"].values():
-            assert html_module.escape(value) in markup
-        for axis in comparison["axes"]:
-            cell = entry["values"][axis]
-            value = cell["value"] if cell["state"] == "known" else cell["reason"]
-            assert html_module.escape(value) in markup
-            assert f'data-state="{cell["state"]}"' in markup
-            for source in cell["sources"]:
-                assert f'href="{html_module.escape(source, quote=True)}"' in markup
-    assert html_module.escape(comparison["limits"]) in markup
-    assert html_module.escape(comparison["source_note"]) in markup
+    main = _assert_series_main_ends_after_reading(markup)
+    reading = main[main.index('<section class="blog-series-reading"'):]
+    assert f'href="/blog/{first}"' not in reading
+    assert f'href="/blog/{second}"' in reading
+    graph_script = re.search(
+        r'<script type="application/ld\+json" id="seo-json-ld">(.*?)</script>',
+        markup,
+        re.DOTALL,
+    )
+    assert graph_script is not None
+    graph = json.loads(graph_script.group(1))["@graph"]
+    collection = next(node for node in graph if node.get("@type") == "CollectionPage")
+    item_list = collection["mainEntity"]
+    assert item_list["numberOfItems"] == 1
+    assert [item["url"].rsplit("/", 1)[-1] for item in item_list["itemListElement"]] == [second]
+    assert first not in graph_script.group(1)
+    assert "Series Post 0" not in reading
+    assert "Series Post 0" not in graph_script.group(1)
+
+
+def test_series_rows_use_created_dates_only_and_ssr_matches_published_jsonld(monkeypatch) -> None:
+    import json
+    import re
+
+    from routers.seo import BLOG_SERIES
+
+    series_slugs = BLOG_SERIES["gnn"]["slugs"]
+    fixture = _series_fixture_posts()
+    first, second = fixture[-2:]
+    first = {
+        **first,
+        "title": 'First <script>alert("x")</script> & "quoted"',
+        "excerpt": "Full <b>excerpt</b> & context. A second sentence remains visible.",
+        "created_at": "2025-02-03T09:00:00+09:00",
+        "updated_at": "2026-11-30T09:00:00+09:00",
+        "modified_at": "2026-12-01T09:00:00+09:00",
+        "thumbnail_url": "/api/blog/figures/series-first.png",
+    }
+    second = {
+        **second,
+        "created_at": "2025-02-30T09:00:00",
+        "updated_at": "2026-01-01T09:00:00",
+        "thumbnail_url": "/api/blog/figures/series-second.png",
+    }
+    third = {
+        **second,
+        "id": "series-third",
+        "slug": series_slugs[2],
+        "title": "Third published chapter",
+        "created_at": None,
+        "updated_at": "2026-01-02T09:00:00",
+        "thumbnail_url": None,
+    }
+    draft = {
+        **third,
+        "id": "series-draft",
+        "slug": series_slugs[3],
+        "title": "Draft chapter must not appear",
+        "published": False,
+    }
+    # Deliberately reverse source order: configured series order must win.
+    monkeypatch.setattr("routers.seo._load_posts", lambda: [*fixture[:-2], second, first, third, draft])
+    monkeypatch.setattr("routers.seo._load_deleted", lambda: set())
+    page = TestClient(app).get("/blog/series/gnn").text
+    reading = page[page.index('<section class="blog-series-reading"'):page.index('</section>', page.index('<section class="blog-series-reading"'))]
+    assert reading.count('<ol class="blog-series-list">') == 1
+    assert reading.index(f'href="/blog/{series_slugs[0]}"') < reading.index(f'href="/blog/{series_slugs[1]}"')
+    assert reading.index(f'href="/blog/{series_slugs[1]}"') < reading.index(f'href="/blog/{series_slugs[2]}"')
+    assert '<span class="blog-series-pos" aria-hidden="true">01</span>' in reading
+    assert '<span class="blog-series-pos" aria-hidden="true">03</span>' in reading
+    assert 'datetime="2025-02-03">2025.02.03</time>' in reading
+    assert 'datetime="2026-11-30"' not in reading
+    assert 'datetime="2025-02-30"' not in reading
+    assert 'datetime="2026-01-01"' not in reading
+    assert 'datetime="2026-01-02"' not in reading
+    assert 'First &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &quot;quoted&quot;' in reading
+    assert "<script>alert(\"x\")</script>" not in reading
+    assert 'Full &lt;b&gt;excerpt&lt;/b&gt; &amp; context. A second sentence remains visible.' in reading
+    assert "Draft chapter must not appear" not in page
+    assert 'loading="eager" decoding="async"' in reading
+    assert 'loading="lazy" decoding="async"' in reading
+    assert 'width="228" height="128"' in reading
+
+    script = re.search(
+        r'<script type="application/ld\+json" id="seo-json-ld">(.*?)</script>',
+        page,
+        re.DOTALL,
+    )
+    assert script is not None
+    graph = json.loads(script.group(1))["@graph"]
+    collection = next(node for node in graph if node.get("@type") == "CollectionPage")
+    item_list = collection["mainEntity"]
+    assert item_list["numberOfItems"] == 3
+    assert [item["url"].rsplit("/", 1)[-1] for item in item_list["itemListElement"]] == series_slugs[:3]
 
 
 def test_series_member_post_has_banner_and_is_part_of(monkeypatch) -> None:
@@ -1127,7 +1343,8 @@ def test_series_member_article_ends_with_named_next_chapter(monkeypatch) -> None
     last = TestClient(app).get(f"/blog/{second}").text
     assert "시리즈의 마지막 글입니다" in last
     assert 'href="/blog/series/gnn#series-reading-title">시리즈 목차로 돌아가기</a>' in last
-    assert 'href="/blog/series/gnn#geo-comparison-title">논문 선택 비교 보기</a>' in last
+    assert 'href="/blog/series/gnn#geo-comparison-title">논문 선택 비교 보기</a>' not in last
+    assert "논문 선택 비교 보기" not in last
     assert f'<a class="blog-series-next-prev" rel="prev" href="/blog/{first}">' in last
     assert 'class="blog-series-next-primary"' not in last
     # Primary action precedes the tertiary previous link.
@@ -1152,6 +1369,9 @@ def test_empty_series_hub_is_noindex(client: TestClient) -> None:
     assert '<p role="status">아직 공개된 시리즈 글이 없습니다.</p>' in resp.text
     assert '<html lang="ko">' in resp.text
     assert 'class="blog-series-start-cta"' not in resp.text
+    assert 'class="blog-series-meta"' not in resp.text
+    assert '<ol class="blog-series-list">' not in resp.text
+    _assert_series_main_ends_after_reading(resp.text)
 
 
 def test_unknown_series_returns_404(client: TestClient) -> None:
@@ -1165,6 +1385,187 @@ def test_sitemap_lists_nonempty_series_hub_only(monkeypatch, client: TestClient)
     monkeypatch.setattr("routers.seo._load_posts", _series_fixture_posts)
     monkeypatch.setattr("routers.seo._load_deleted", lambda: set())
     assert "/blog/series/gnn" in TestClient(app).get("/sitemap.xml").text
+
+
+def test_sitemap_series_hub_omits_lastmod_but_published_posts_keep_dates(monkeypatch) -> None:
+    from routers.seo import BLOG_SERIES
+
+    series_slug, draft_series_slug = BLOG_SERIES["gnn"]["slugs"][:2]
+    series_post = {
+        **_FIXED_POSTS[0],
+        "slug": series_slug,
+        "created_at": "2026-01-01T00:00:00",
+        "updated_at": None,
+        "published": True,
+    }
+    unrelated_post = {
+        **_FIXED_POSTS[0],
+        "slug": "newer-unrelated-post",
+        "created_at": "2026-08-01T00:00:00",
+        "updated_at": None,
+        "published": True,
+    }
+    draft_post = {
+        **_FIXED_POSTS[1],
+        "slug": draft_series_slug,
+        "created_at": "2026-12-31T00:00:00",
+        "published": False,
+    }
+    monkeypatch.setattr(
+        "routers.seo._load_posts", lambda: [series_post, unrelated_post, draft_post]
+    )
+    monkeypatch.setattr("routers.seo._load_deleted", lambda: set())
+
+    root = ET.fromstring(TestClient(app).get("/sitemap.xml").text)
+    namespace = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+    entries = {
+        entry.findtext("s:loc", namespaces=namespace): entry
+        for entry in root.findall("s:url", namespace)
+    }
+    series_url = "https://jiphyeonjeon.kr/blog/series/gnn"
+    series_entry = entries[series_url]
+    assert series_entry.find("s:lastmod", namespace) is None
+    assert entries[f"https://jiphyeonjeon.kr/blog/{series_slug}"].findtext(
+        "s:lastmod", namespaces=namespace
+    ) == "2026-01-01"
+    assert entries["https://jiphyeonjeon.kr/blog/newer-unrelated-post"].findtext(
+        "s:lastmod", namespaces=namespace
+    ) == "2026-08-01"
+    for static_url in (
+        "https://jiphyeonjeon.kr/",
+        "https://jiphyeonjeon.kr/introduce/",
+        "https://jiphyeonjeon.kr/ko/introduce/",
+    ):
+        assert entries[static_url].find("s:lastmod", namespace) is None
+    for content_hub_url in (
+        "https://jiphyeonjeon.kr/blog",
+        "https://jiphyeonjeon.kr/blog/tags",
+    ):
+        assert entries[content_hub_url].findtext(
+            "s:lastmod", namespaces=namespace
+        ) == "2026-08-01"
+    assert f"https://jiphyeonjeon.kr/blog/{draft_series_slug}" not in entries
+    assert all(
+        "2026-12-31" not in (entry.findtext("s:lastmod", namespaces=namespace) or "")
+        for entry in entries.values()
+    )
+
+
+def test_sitemap_category_lastmod_uses_only_published_category_posts(monkeypatch) -> None:
+    posts = [
+        {
+            **_FIXED_POSTS[0],
+            "slug": "engineering-post",
+            "category": "engineering",
+            "created_at": "2026-01-01T00:00:00",
+        },
+        {
+            **_FIXED_POSTS[0],
+            "slug": "review-post",
+            "category": "paper-review",
+            "created_at": "2026-03-01T00:00:00",
+        },
+        {
+            **_FIXED_POSTS[0],
+            "slug": "newer-engineering-post",
+            "category": "engineering",
+            "created_at": "2026-02-01T00:00:00",
+        },
+        {
+            **_FIXED_POSTS[1],
+            "slug": "draft-review-post",
+            "category": "paper-review",
+            "created_at": "2026-12-31T00:00:00",
+        },
+    ]
+    monkeypatch.setattr("routers.seo._load_posts", lambda: posts)
+    monkeypatch.setattr("routers.seo._load_deleted", lambda: set())
+
+    root = ET.fromstring(TestClient(app).get("/sitemap.xml").text)
+    namespace = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+    entries = {
+        entry.findtext("s:loc", namespaces=namespace): entry
+        for entry in root.findall("s:url", namespace)
+    }
+    assert entries["https://jiphyeonjeon.kr/blog/category/engineering"].findtext(
+        "s:lastmod", namespaces=namespace
+    ) == "2026-02-01"
+    assert entries["https://jiphyeonjeon.kr/blog/category/paper-review"].findtext(
+        "s:lastmod", namespaces=namespace
+    ) == "2026-03-01"
+    assert "https://jiphyeonjeon.kr/blog/draft-review-post" not in entries
+    assert "https://jiphyeonjeon.kr/blog/category/engineering" in entries
+    assert "https://jiphyeonjeon.kr/blog/category/paper-review" in entries
+
+
+def test_sitemap_uses_valid_post_dates_for_easy_and_deep_views(monkeypatch) -> None:
+    posts = [
+        {
+            **_FIXED_POSTS[0],
+            "slug": "valid-updated-post",
+            "created_at": "2026-01-01T00:00:00",
+            "updated_at": "2026-04-05T12:00:00",
+            "index_deep_view": True,
+            "deep_content": "Deep version",
+        },
+        {
+            **_FIXED_POSTS[0],
+            "slug": "invalid-updated-post",
+            "created_at": "2026-05-06T00:00:00",
+            "updated_at": "not-a-date",
+            "index_deep_view": True,
+            "deep_content": "Deep version",
+        },
+        {
+            **_FIXED_POSTS[0],
+            "slug": "invalid-dates-post",
+            "created_at": "2026-02-30T00:00:00",
+            "updated_at": "2026-13-01T00:00:00",
+            "index_deep_view": True,
+            "deep_content": "Deep version",
+        },
+        {
+            **_FIXED_POSTS[0],
+            "slug": "missing-dates-post",
+            "created_at": None,
+            "updated_at": None,
+            "index_deep_view": True,
+            "deep_content": "Deep version",
+        },
+    ]
+    monkeypatch.setattr("routers.seo._load_posts", lambda: posts)
+    monkeypatch.setattr("routers.seo._load_deleted", lambda: set())
+
+    root = ET.fromstring(TestClient(app).get("/sitemap.xml").text)
+    namespace = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+    entries = {
+        entry.findtext("s:loc", namespaces=namespace): entry
+        for entry in root.findall("s:url", namespace)
+    }
+    for slug, expected_date in (
+        ("valid-updated-post", "2026-04-05"),
+        ("invalid-updated-post", "2026-05-06"),
+    ):
+        for suffix in ("", "?view=deep"):
+            entry = entries[f"https://jiphyeonjeon.kr/blog/{slug}{suffix}"]
+            assert entry.findtext("s:lastmod", namespaces=namespace) == expected_date
+    for slug in ("invalid-dates-post", "missing-dates-post"):
+        for suffix in ("", "?view=deep"):
+            entry = entries[f"https://jiphyeonjeon.kr/blog/{slug}{suffix}"]
+            assert entry.find("s:lastmod", namespace) is None
+    for hub_url in (
+        "https://jiphyeonjeon.kr/blog",
+        "https://jiphyeonjeon.kr/blog/tags",
+        "https://jiphyeonjeon.kr/blog/category/engineering",
+    ):
+        assert entries[hub_url].findtext(
+            "s:lastmod", namespaces=namespace
+        ) == "2026-05-06"
+
+    # With only invalid/missing dates, neither posts nor hubs invent a date.
+    monkeypatch.setattr("routers.seo._load_posts", lambda: posts[2:])
+    undated_root = ET.fromstring(TestClient(app).get("/sitemap.xml").text)
+    assert undated_root.findall(".//s:lastmod", namespace) == []
 
 
 def test_blog_index_omits_empty_category(client: TestClient) -> None:
@@ -1229,7 +1630,7 @@ def test_tags_hub_is_ssr_200_and_indexable(client: TestClient) -> None:
     assert "noindex" not in html
     # Published tags are linked to the filtered list; unpublished ones are not.
     assert 'href="/blog?tag=rag"' in html
-    assert 'href="/blog?tag=리뷰"' in html
+    assert f'href="/blog?tag={quote("리뷰")}"' in html
     assert "draft" not in html
 
 
@@ -1244,6 +1645,70 @@ def test_tags_hub_merges_case_variants(monkeypatch) -> None:
     monkeypatch.setattr("routers.seo._load_deleted", lambda: set())
     html = TestClient(app).get("/blog/tags").text
     assert html.count("?tag=") == 1, "case variants must collapse to one link"
+
+
+def test_tags_hub_url_encodes_published_tag_values(monkeypatch) -> None:
+    posts = [
+        {
+            "slug": "first",
+            "title": "First",
+            "excerpt": "",
+            "content": "",
+            "tags": ["GraphRAG", "R&D", "C++", "C#", "한국어&검색"],
+            "published": True,
+        },
+        {
+            "slug": "second",
+            "title": "Second",
+            "excerpt": "",
+            "content": "",
+            "tags": ["GraphRAG", "graphrag"],
+            "published": True,
+        },
+        {
+            "slug": "draft",
+            "title": "Draft",
+            "excerpt": "",
+            "content": "",
+            "tags": ["Draft Only", "Draft & Secret"],
+            "published": False,
+        },
+    ]
+    monkeypatch.setattr("routers.seo._load_posts", lambda: posts)
+    monkeypatch.setattr("routers.seo._load_deleted", lambda: set())
+
+    class _Anchors(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.links: list[tuple[str, str]] = []
+            self._href: str | None = None
+            self._text: list[str] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            if tag == "a":
+                self._href = dict(attrs).get("href")
+                self._text = []
+
+        def handle_data(self, data: str) -> None:
+            if self._href is not None:
+                self._text.append(data)
+
+        def handle_endtag(self, tag: str) -> None:
+            if tag == "a" and self._href is not None:
+                self.links.append((self._href, "".join(self._text)))
+                self._href = None
+
+    parser = _Anchors()
+    parser.feed(TestClient(app).get("/blog/tags").text)
+    tag_links = {
+        label: href
+        for href, label in parser.links
+        if urlsplit(href).path == "/blog" and "tag" in parse_qs(urlsplit(href).query)
+    }
+    expected_tags = {"GraphRAG", "R&D", "C++", "C#", "한국어&검색"}
+    assert set(tag_links) == expected_tags
+    for tag, href in tag_links.items():
+        assert parse_qs(urlsplit(href).query) == {"tag": [tag]}
 
 
 def test_tags_hub_head_request(client: TestClient) -> None:

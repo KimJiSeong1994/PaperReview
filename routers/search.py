@@ -9,6 +9,7 @@ Search-related endpoints:
 import asyncio
 import collections
 import copy
+import os
 import hashlib
 import json
 import logging
@@ -216,11 +217,16 @@ async def _run_legacy_search(function, timeout, *, smart=False):
 def _finalize_results(results, filters, sources):
     """One publication boundary for fresh, graph-added, cached and partial hits."""
     keys = list(
-        dict.fromkeys([*sources, *[key for key in results if not key.startswith("_")]])
+        dict.fromkeys([*sources, *[
+            key for key in results if key == 'graphrag'
+            and filters.get('include_related', True) and not filters.get('strict_sources')
+        ]])
     )
     papers = []
     for source in keys:
         for paper in results.get(source, []):
+            if filters.get('strict_sources') and source == 'openalex_korean' and paper.get('source') != 'KCI':
+                continue
             record = copy.deepcopy(paper)
             record["_result_source"] = source
             papers.append(record)
@@ -365,6 +371,27 @@ def _graphrag_expand(
     query: str,
     initial_papers: List[Dict[str, Any]],
     max_expand: int = 15,
+    *, deadline=None, stop_event=None,
+) -> List[Dict[str, Any]]:
+    """관련 논문: 검색 결과 KCI 논문의 인용 이웃(로컬 KCI 인용 그래프) + GraphRAG 그래프 이웃."""
+    from src.collector.paper.kci_searcher import kci_related
+    from src.graph_rag.search_engine import _expired
+
+    related = []
+    if not _expired(deadline, stop_event):
+        try:
+            related = kci_related(query, initial_papers, max_expand)
+        except Exception as exc:  # KCI 색인 문제가 GraphRAG 확장까지 막지 않게
+            logger.warning("[KCI] 인용 이웃 조회 실패: %s", exc)
+    expanded = _graph_file_expand(query, initial_papers, max_expand, deadline=deadline, stop_event=stop_event)
+    return [*related, *expanded][:max_expand]
+
+
+def _graph_file_expand(
+    query: str,
+    initial_papers: List[Dict[str, Any]],
+    max_expand: int = 15,
+    *, deadline=None, stop_event=None,
 ) -> List[Dict[str, Any]]:
     """검색 결과의 논문들을 기반으로 GraphRAG hybrid_deep 확장.
 
@@ -373,12 +400,21 @@ def _graphrag_expand(
     그래프에서 이웃 논문을 추가로 가져온다.
     실패 시 빈 리스트 반환 (graceful degradation).
     """
+    from src.graph_rag.search_engine import _expired
+
+    if _expired(deadline, stop_event):
+        return []
     graph = _load_graph_cached()
+    if _expired(deadline, stop_event):
+        return []
     if graph is None:
         logger.debug("[GraphRAG] Graph file not found: %s", _GRAPH_PATH)
         return []
 
     from src.graph_rag.search_engine import SearchEngine
+    from src.graph_rag.spectral_retriever import MAX_CANDIDATES, configured_mode, expand_graph_candidates, retrieve
+
+    spectral_mode = configured_mode()
 
     # GraphRAG expansion and keyword fallback only traverse ``graph``.  Keep
     # the vector index paths out of this graph-only caller so constructing the
@@ -398,7 +434,7 @@ def _graphrag_expand(
 
     if not seed_ids:
         # 시드가 없으면 키워드 fallback 시도
-        fallback_ids = engine._keyword_fallback(query, top_k=max_expand)
+        fallback_ids = engine._keyword_fallback(query, top_k=max_expand, deadline=deadline, stop_event=stop_event)
         fallback_ids = [
             pid for pid in dict.fromkeys(fallback_ids) if pid not in existing_ids
         ]
@@ -407,16 +443,20 @@ def _graphrag_expand(
         neighbor_ids = fallback_ids[:max_expand]
     else:
         # hybrid_deep 확장: 1-hop (SIMILAR_TO + CITES) + 2-hop (CITES만)
-        expanded_ids = engine.expand_graph(
-            seed_ids[:10],
-            expansion_strategy="hybrid_deep",
-            max_expanded=max_expand + len(seed_ids),
-        )
+        if spectral_mode != "baseline":
+            expanded_ids = expand_graph_candidates(graph, seed_ids[:10], deadline=min(deadline or float("inf"), time.monotonic() + 0.25), stop_event=stop_event)
+        else:
+            expanded_ids = engine.expand_graph(
+                seed_ids[:10],
+                expansion_strategy="hybrid_deep",
+                max_expanded=max_expand + len(seed_ids),
+                deadline=deadline, stop_event=stop_event,
+            )
 
         # 기존 검색 결과와 겹치는 논문 제외
         neighbor_ids = [
             pid for pid in dict.fromkeys(expanded_ids) if pid not in existing_ids
-        ][:max_expand]
+        ][:MAX_CANDIDATES if spectral_mode != "baseline" else max_expand]
 
     if not neighbor_ids:
         return []
@@ -424,6 +464,8 @@ def _graphrag_expand(
     # 그래프 노드 데이터를 검색 결과 형식으로 변환
     expanded: List[Dict[str, Any]] = []
     for nid in neighbor_ids:
+        if _expired(deadline, stop_event):
+            return []
         if nid not in graph:
             continue
         node_data = graph.nodes[nid]
@@ -446,6 +488,17 @@ def _graphrag_expand(
         }
         expanded.append(paper)
 
+    if spectral_mode != "baseline" and expanded:
+        pool = [*initial_papers[:10], *expanded][:MAX_CANDIDATES]
+        by_node = {generate_paper_id(p): generate_result_key(p) for p in pool}
+        edges = []
+        for left, right, data in graph.subgraph(by_node).edges(data=True):
+            edges.append((by_node[left], by_node[right], data.get("weight", 1.0)))
+        result = retrieve(query, pool, min(100, max_expand + min(10, len(initial_papers))),
+                          mode=spectral_mode, edges=edges, deadline=min(deadline or float("inf"), time.monotonic() + 0.5), stop_event=stop_event)
+        if _expired(deadline, stop_event):
+            return []
+        return [p for p in result.papers if generate_paper_id(p) not in existing_ids][:max_expand]
     return expanded
 
 
@@ -475,6 +528,8 @@ class SearchRequest(BaseModel):
     max_references_per_paper: int = 10
     use_llm_search: bool = False
     search_context: str = ""
+    include_related: bool = Field(default=False, description='Include graph-related papers outside the selected providers.')
+    strict_sources: bool = Field(default=False, description='Disable graph expansion and Korean OpenAlex fallback; openalex_korean returns KCI records only.')
 
     @field_validator("sources")
     @classmethod
@@ -512,6 +567,51 @@ class SearchRequest(BaseModel):
         ):
             raise ValueError("Reversed year range")
         return self
+
+
+def _resolve_search_constraints(request, filters, analysis=None):
+    """Keep explicit controls authoritative; only infer grounded year/sort intent.
+
+    Topic/category labels from the LLM are not provider taxonomy filters.
+    Common time constraints also work when analysis is unavailable.
+    """
+    inferred = {}
+    query = request.query
+    if classify_search_route(query)['kind'] != 'topic':
+        return
+    if (analysis and not analysis.get('analysis_status')
+            and analysis.get('confidence', 0) >= .8):
+        proposed = analysis.get('search_filters') or {}
+        if isinstance(proposed, dict):
+            for key in ('year_start', 'year_end'):
+                year = proposed.get(key)
+                if type(year) is int and 1 <= year <= 9999 and re.search(rf'(?<!\d){year}(?!\d)', query):
+                    inferred[key] = year
+    span = re.search(r'(?<!\d)((?:19|20)\d{2})\s*년?\s*(?:부터|[~–—-]|to)\s*((?:19|20)\d{2})\s*년?', query, re.I)
+    if span:
+        inferred.update(year_start=int(span[1]), year_end=int(span[2]))
+    for pattern, key, offset in (
+        (r'((?:19|20)\d{2})\s*년?\s*(?:이후|부터|이상)', 'year_start', 0),
+        (r'((?:19|20)\d{2})\s*년?\s*(?:까지|이하)', 'year_end', 0),
+        (r'((?:19|20)\d{2})\s*년?\s*이전', 'year_end', -1),
+        (r'\b(?:since|from)\s+((?:19|20)\d{2})\b', 'year_start', 0),
+        (r'\bafter\s+((?:19|20)\d{2})\b', 'year_start', 1),
+        (r'\bbefore\s+((?:19|20)\d{2})\b', 'year_end', -1),
+    ):
+        match = re.search(pattern, query, re.I)
+        if match:
+            inferred[key] = int(match[1]) + offset
+    for key in ('year_start', 'year_end'):
+        if getattr(request, key) is None and key in inferred:
+            filters[key] = inferred[key]
+    if (filters.get('year_start') or 1) > (filters.get('year_end') or 9999):
+        # Explicit bounds take precedence over contradictory inferred bounds.
+        if request.year_start is not None or request.year_end is not None:
+            filters.update(year_start=request.year_start, year_end=request.year_end)
+        else:
+            raise HTTPException(status_code=422, detail='검색 연도 범위가 올바르지 않습니다.')
+    if 'sort_by' not in request.model_fields_set and re.search(r'최신|가장\s*최근|최근\s*(?:논문|연구)|\b(?:latest|newest|most recent)\b', query, re.I):
+        filters['sort_by'] = 'submittedDate'
 
 
 class SearchResponse(BaseModel):
@@ -658,7 +758,7 @@ SEARCH_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 # BUMP THIS STRING when ranking algorithm, result schema, or source list changes.
 # Old cache entries become unreachable (keys differ) and self-resolve within TTL (1h).
-_CACHE_SCHEMA_VERSION = "v5-jev-head-rerank"
+_CACHE_SCHEMA_VERSION = "v9-search-integrity"
 
 _search_cache: Dict[str, Dict[str, Any]] = {}
 _cache_lock = threading.Lock()
@@ -757,7 +857,16 @@ def _compute_cache_key(query: str, sources: List[str], filters: Dict[str, Any]) 
     ``_CACHE_SCHEMA_VERSION`` 을 key_data에 포함시켜, 랭킹 알고리즘/결과
     스키마가 변경될 때 상수를 bump하면 기존 캐시 항목이 자동으로 무효화된다.
     """
+    from src.collector.paper.kci_searcher import index_cache_signature
+    from src.graph_rag.spectral_retriever import VERSION, configured_mode
+
     key_data = {
+        "provider_configuration": {
+            "s2_authenticated": bool(os.getenv("S2_API_KEY")),
+            "dblp_backend": os.getenv("DBLP_SEARCH_BACKEND", "auto"),
+        },
+        "retrieval_variant": f"{VERSION}:{configured_mode()}",
+        "kci_index": index_cache_signature() if "openalex_korean" in sources else None,
         "schema_version": _CACHE_SCHEMA_VERSION,
         "search_model": DEFAULT_SEARCH_MODEL,
         "query": _normalize_query_for_cache(query),
@@ -768,6 +877,8 @@ def _compute_cache_key(query: str, sources: List[str], filters: Dict[str, Any]) 
         "author": filters.get("author"),
         "category": filters.get("category"),
         "sort_by": filters.get("sort_by", "relevance"),
+        "include_related": filters.get("include_related", False),
+        "strict_sources": filters.get("strict_sources", False),
         "fast_mode": filters.get("fast_mode", False),
         # max_results bounds how many papers each source returns, so a body
         # cached for a small request is a *truncated* answer for a larger one.
@@ -1646,7 +1757,8 @@ async def deep_search(
                 graphrag_papers = await _run_owned(
                     "search_graph",
                     partial(
-                        _graphrag_expand, request.query, copy.deepcopy(react_papers), 15
+                        _graphrag_expand, request.query, copy.deepcopy(react_papers), 15,
+                        deadline=deadline, stop_event=stop,
                     ),
                     min(_GRAPHRAG_TIMEOUT, max(0, deadline - time.monotonic())),
                     stop,
@@ -1799,6 +1911,8 @@ async def search_papers(
             "fast_mode",
             "use_llm_search",
             "search_context",
+            "include_related",
+            "strict_sources",
         )
     }
     jev_cache_variant = ranking_cache_variant()
@@ -1808,7 +1922,6 @@ async def search_papers(
         skillopt_policy=namespace,
         jev_ranking_cache_variant=jev_cache_variant,
     )
-    cache_key = _compute_cache_key(request.query, sources, filters)
     timings = {}
     modes = {
         "fast_mode": request.fast_mode,
@@ -1860,6 +1973,8 @@ async def search_papers(
                 _record_timing(aggregate, elapsed)
 
     try:
+        _resolve_search_constraints(request, filters)
+        cache_key = _compute_cache_key(request.query, sources, filters)
         cached = await stage(
             "search_cache_read",
             partial(_get_cached_result, cache_key, require_academic_guard=True),
@@ -1869,6 +1984,7 @@ async def search_papers(
         )
         if cached is not None:
             cached_metadata = cached.pop("_metadata", {})
+            filters.update(cached_metadata.get('effective_filters', {}))
             results = cached
             cache_hit = True
             modes.update(
@@ -1888,7 +2004,7 @@ async def search_papers(
             if (
                 route["kind"] == "topic"
                 and not request.fast_mode
-                and request.sort_by == "relevance"
+                and filters['sort_by'] == "relevance"
                 and _hybrid_ranker is not None
                 and query_analyzer
             ):
@@ -1933,6 +2049,7 @@ async def search_papers(
                 and analysis.get("is_academic") is False
             )
             if not blocked:
+                _resolve_search_constraints(request, filters, analysis)
                 if (
                     route["kind"] == "topic"
                     and analysis
@@ -1962,6 +2079,9 @@ async def search_papers(
                         and query_analyzer
                         and route["kind"] == "topic"
                         and not request.fast_mode
+                        and not request.strict_sources
+                        and not any(filters.get(key) is not None for key in ('year_start', 'year_end', 'author', 'category'))
+                        and filters['sort_by'] == 'relevance'
                     ):
                         modes["source_search_mode"] = "llm_context_search"
                         results = await _run_snapshot_search(
@@ -2003,6 +2123,9 @@ async def search_papers(
                 results = finalize(results)
                 if (
                     not request.fast_mode
+                    and request.include_related
+                    and not request.strict_sources
+                    and filters['sort_by'] == 'relevance'
                     and route["kind"] == "topic"
                     and not stop.is_set()
                     and _remaining_budget(started) >= _MIN_BUDGET_FOR_GRAPHRAG
@@ -2021,6 +2144,8 @@ async def search_papers(
                                     ]
                                 ),
                                 15,
+                                deadline=deadline,
+                                stop_event=stop,
                             ),
                             _GRAPHRAG_TIMEOUT,
                         )
@@ -2039,7 +2164,7 @@ async def search_papers(
                     _hybrid_ranker
                     and any(results.values())
                     and not stop.is_set()
-                    and request.sort_by == "relevance"
+                    and filters['sort_by'] == "relevance"
                 ):
                     papers = _interleave_source_candidates(
                         results,
@@ -2111,7 +2236,7 @@ async def search_papers(
                         modes["jev_mode"] = "skipped_hybrid_ranker_failure"
                         modes["scored_count"] = 0
                         modes["ranking_variant"] = _base_ranking_variant()
-                elif request.sort_by != "relevance":
+                elif filters['sort_by'] != "relevance":
                     modes["ranking_mode"] = "skipped_non_relevance_sort"
                     modes["jev_mode"] = "skipped_non_relevance_sort"
                     modes["scored_count"] = 0
@@ -2148,7 +2273,8 @@ async def search_papers(
             for mode in source_modes.values()
         )
         # Pipeline-level health gates caching; a failed source only shortens the TTL.
-        cacheable = healthy and not stop.is_set() and not _current_degradation_markers()
+        cacheable = (healthy and not stop.is_set() and not _current_degradation_markers()
+                     and not (unhealthy and filters['sort_by'] != 'relevance'))
         healthy = cacheable and not unhealthy
         executed_queries = cached_metadata.get(
             "executed_queries", source_metadata.get("executed_queries", {})
@@ -2169,6 +2295,9 @@ async def search_papers(
         ):
             search_query = None
         metadata = {
+            'effective_filters': {key: filters.get(key) for key in (
+                'year_start', 'year_end', 'author', 'category', 'sort_by',
+                'include_related', 'strict_sources')},
             "executed_query": search_query,
             "executed_queries": executed_queries,
             "routing": source_metadata.get("routing", route),
@@ -2180,6 +2309,12 @@ async def search_papers(
             "source_timings": dict(source_metadata.get("timings", {})),
             "source_timeouts": dict(source_metadata.get("timeouts", {})),
         }
+        source_errors = copy.deepcopy(cached_metadata.get("source_errors", source_metadata.get("source_errors", {})))
+        for source, receipts in source_metadata.get("provider_attempts", {}).items():
+            for receipt in receipts:
+                if receipt.get("reason"):
+                    source_errors[source] = {key: receipt[key] for key in ('reason', 'http_status', 'retry_after_seconds') if key in receipt}
+        metadata["source_errors"] = source_errors
         degradation = list(_current_degradation_markers() or [])
         for stage_name, mode in modes.items():
             if isinstance(mode, str) and any(
@@ -2207,7 +2342,9 @@ async def search_papers(
             partial_cache = bool(metadata["partial"])
             cache_body = copy.deepcopy(results)
             cache_body["_metadata"] = {
+                'effective_filters': metadata['effective_filters'],
                 "partial": partial_cache,
+                "source_errors": source_errors,
                 "executed_query": search_query,
                 "executed_queries": executed_queries,
                 "jev_mode": modes.get("jev_mode", "skipped"),
@@ -2225,7 +2362,7 @@ async def search_papers(
                         cache_key,
                         cache_body,
                         ttl_seconds=(
-                            _PARTIAL_CACHE_TTL_SECONDS
+                            min([_PARTIAL_CACHE_TTL_SECONDS, *[max(1, error['retry_after_seconds']) for error in source_errors.values() if isinstance(error.get('retry_after_seconds'), (int, float))]])
                             if partial_cache
                             else CACHE_TTL_SECONDS
                         ),

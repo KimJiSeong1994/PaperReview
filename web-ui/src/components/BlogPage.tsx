@@ -1,6 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { type Options as MarkdownOptions } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeRaw from 'rehype-raw';
@@ -184,6 +184,13 @@ function normalizeLatexDelimiters(content: string): string {
     .replace(/\\\(([^\n]*?)\\\)/g, (_match, expr: string) => `$${expr.trim()}$`);
 }
 
+
+/**
+ * Korean reviews write numeric ranges as `8~48` or `0.98~0.99`. remark-gfm's
+ * default single-tilde strikethrough pairs those tildes and strikes out the
+ * text between them, so only `~~double~~` tildes may mark a deletion.
+ */
+const BLOG_REMARK_PLUGINS = [[remarkGfm, { singleTilde: false }], remarkMath] satisfies NonNullable<MarkdownOptions['remarkPlugins']>;
 
 function normalizeBlogMarkdown(content: string): string {
   return normalizeDisplayMathFences(normalizeLatexDelimiters(stripLeadingH1(repairCorruptedLatexEscapes(content))));
@@ -414,7 +421,9 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
 
   // ── Data fetching ──────────────────────────────────────────────────
 
+  const listRequestId = useRef(0);
   const loadPosts = useCallback(async () => {
+    const requestId = ++listRequestId.current;
     setLoading(true);
     setError(null);
     try {
@@ -422,14 +431,25 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
       // show accurate counts and switch tabs client-side without refetching.
       // With ?tag= the server narrows it first; the category tabs then filter
       // that already-narrowed set client-side, exactly as before.
-      const response = await fetchBlogPosts(tagFilter || undefined, undefined, 1, 100);
-      setPosts((response.data?.posts ?? response.data) as BlogPost[]);
+      const collected: BlogPost[] = [];
+      for (let page = 1; ; page += 1) {
+        const { data } = await fetchBlogPosts(tagFilter || undefined, undefined, page, 100);
+        if (requestId !== listRequestId.current) return;
+        if (!Array.isArray(data?.posts) || data.page !== page
+          || !Number.isInteger(data.pages) || data.pages < page) {
+          throw new Error('Invalid blog pagination response.');
+        }
+        collected.push(...data.posts);
+        if (page === data.pages) break;
+      }
+      setPosts(collected);
     } catch (err: unknown) {
+      if (requestId !== listRequestId.current) return;
       setError(getErrorMessage(err, 'Failed to load posts.'));
       // Fall back to empty list so UI is usable
       setPosts([]);
     } finally {
-      setLoading(false);
+      if (requestId === listRequestId.current) setLoading(false);
     }
   }, [tagFilter]);
 
@@ -578,14 +598,18 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
 
   useEffect(() => {
     if (slug) return;
+    let cancelled = false;
     queueMicrotask(() => {
-      void loadPosts();
+      if (!cancelled) void loadPosts();
     });
+    return () => {
+      cancelled = true;
+      listRequestId.current += 1;
+    };
   }, [loadPosts, slug]);
 
-  // A deep link into a chapter never runs the list fetch, and the newest-100
-  // list may not hold an older chapter anyway, so the end-of-article nav asks
-  // for the next chapter itself. On failure the generic label stays.
+  // A deep link into a chapter never runs the list fetch, so the end-of-article
+  // nav asks for the next chapter itself. On failure the generic label stays.
   const nextChapterSlug = useMemo(() => {
     const seriesId = slug ? seriesOf(slug) : null;
     if (!seriesId) return null;
@@ -1227,7 +1251,6 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
           <div className="blog-series-next-done">
             <span>{'시리즈의 마지막 글입니다'}</span>
             <a href={`/blog/series/${seriesId}#series-reading-title`}>{'시리즈 목차로 돌아가기'}</a>
-            {comparison && <a href={`/blog/series/${seriesId}#geo-comparison-title`}>{'논문 선택 비교 보기'}</a>}
           </div>
         )}
         {prevSlug && (
@@ -1708,7 +1731,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
 
         <div className="blog-detail-content">
           <ReactMarkdown
-            remarkPlugins={[remarkGfm, remarkMath]}
+            remarkPlugins={BLOG_REMARK_PLUGINS}
             rehypePlugins={[rehypeRaw, rehypeSlug, rehypeKatex]}
           >
             {normalizeBlogMarkdown(displayedPost.content)}
