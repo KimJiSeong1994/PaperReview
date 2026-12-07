@@ -405,6 +405,17 @@ def test_hand_edited_frontmatter_still_supersedes(store, rewritten):
     assert [n["title"] for n in evokg.bundle(store, "review")["failure"]] == ["새 노트"]
 
 
+def test_a_superseding_note_may_repeat_the_note_it_replaces(store):
+    old = add(store, title="같은 제목", body="같은 본문")
+    with pytest.raises(evokg.EvoKGError, match="이미 있습니다"):
+        add(store, title="같은 제목", body="같은 본문", day=2)  # a plain duplicate is still refused
+    with pytest.raises(evokg.EvoKGError, match="created"):  # same created too: the id would collide
+        add(store, title="같은 제목", body="같은 본문", supersedes=[old.stem], severity="minor")
+    new = add(store, title="같은 제목", body="같은 본문", day=2, supersedes=[old.stem], severity="minor")
+    assert new.stem != old.stem
+    assert [(n["id"], n.get("severity")) for n in evokg.eligible(evokg.load_notes(store))] == [(new.stem, "minor")]
+
+
 def test_cli_records_bundles_and_reports(store, capsys, monkeypatch):
     monkeypatch.setenv("EVOKG_HOME", str(store))
     base = ["--task-type", "review", "--skill", "audit", "--reward-source", "ci", "--evidence", "run/1"]

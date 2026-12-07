@@ -249,7 +249,7 @@ def record(
     for old in eligible(notes):
         if (old["outcome"], old["task_type"]) != (outcome, task_type):
             continue
-        if _norm(f"{old['title']}\n{old['body']}") == same:
+        if _norm(f"{old['title']}\n{old['body']}") == same and old["id"] not in supersedes:  # repeating a note we supersede is fine
             raise EvoKGError(f"같은 노트가 이미 있습니다: {old['id']}")
         if outcome == "principle" and old["skill"] == skill and old["id"] not in supersedes:
             raise EvoKGError(f"'{skill}' 에는 살아 있는 원칙이 있습니다. 내용을 합쳐 --supersedes {old['id']} 로 대체하세요")
@@ -264,7 +264,8 @@ def record(
     target = store / "experience" / f"{note_id}.md"
     target.parent.mkdir(exist_ok=True)
     if target.exists():
-        raise EvoKGError(f"같은 노트가 이미 있습니다: {note_id}")
+        hint = " (대체하려는 노트와 created 까지 같습니다. --created 를 다르게 주세요)" if note_id in supersedes else ""
+        raise EvoKGError(f"같은 노트가 이미 있습니다: {note_id}{hint}")
     scratch = target.with_name(f".{note_id}.tmp")  # dotfile: Obsidian ignores it; readers never see a partial note
     scratch.write_text(_render(note), encoding="utf-8")
     try:  # only a note whose every field reads back unchanged may enter the store
