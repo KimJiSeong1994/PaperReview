@@ -24,9 +24,9 @@ def _run(cmd: list[str], cwd: Path) -> None:
     subprocess.run(cmd, cwd=cwd, check=True)
 
 
-def verify(content_dir: Path) -> tuple[int, int]:
+def verify(content_dir: Path, posts_file: Path | None = None) -> tuple[int, int]:
     """Return (post count, figure count); raise if the checkout is unusable."""
-    posts_file = content_dir / "posts.json"
+    posts_file = posts_file or content_dir / "posts.json"
     index = json.loads(posts_file.read_text(encoding="utf-8"))
     posts = index.get("posts") if isinstance(index, dict) else index
     if not isinstance(posts, list) or not posts:
@@ -43,8 +43,16 @@ def sync(content_dir: Path, *, pull: bool) -> tuple[int, int]:
         raise FileNotFoundError(f"{builder}: not a jiphyeonjeon-content checkout")
     if pull and (content_dir / ".git").exists():
         _run(["git", "pull", "--ff-only", "--quiet"], cwd=content_dir)
-    _run([sys.executable, str(builder), "--out", str(content_dir / "posts.json")], cwd=content_dir)
-    return verify(content_dir)
+    # The app reads posts.json on every request and treats a half-written file as "no posts",
+    # so build beside it, check the result, and only then swap it in.
+    fresh = content_dir / "posts.json.tmp"
+    try:
+        _run([sys.executable, str(builder), "--out", str(fresh)], cwd=content_dir)
+        counts = verify(content_dir, fresh)
+        os.replace(fresh, content_dir / "posts.json")
+    finally:
+        fresh.unlink(missing_ok=True)  # a failed build must not leave an untracked file in the checkout
+    return counts
 
 
 def main() -> int:

@@ -9,6 +9,15 @@
 3. PaperReview 의 `content-sync` 워크플로가 서버에 SSH 로 들어가 `scripts/sync_blog_content.py` 를 실행한다: `git pull --ff-only` → `scripts/build_posts_index.py --out posts.json` → 검증 → `/api/blog/posts` 확인.
 4. 앱은 요청마다 `posts.json` 을 읽으므로 재시작 없이 새 콘텐츠가 서빙된다.
 
+`content-sync` 는 30분마다(매시 7분·37분, UTC 기준 cron) 스스로도 돈다. 2단계의 dispatch 가 실패해도 발행은 다음 주기에 반영된다. 바로 반영하려면 `gh workflow run content-sync.yml --repo KimJiSeong1994/PaperReview` 로 수동 실행한다. 새 커밋이 없는 주기는 변화 없는 pull 과 인덱스 재생성으로 끝난다. 이 스크립트로 동기화하는 한, 인덱스는 옆에 만든 뒤 검증하고 바꿔 넣으므로 읽는 쪽이 반쯤 쓰인 파일을 보거나 검증에 실패한 인덱스가 서빙되는 일은 없다.
+
+주기 실행에 대해 알아 둘 것:
+
+- 기본 브랜치(`main`)의 워크플로 정의로 돌고, GitHub 사정에 따라 늦게 시작할 수 있다.
+- 서버 쪽 원인으로 실패하면(예: 서버의 콘텐츠 체크아웃이 더럽혀져 `git pull --ff-only` 가 거부됨) 30분마다 같은 실패가 반복된다. Actions 의 `content-sync` 실행 목록에서 확인한다.
+- 실행은 한 번에 하나만 돈다(`concurrency`). 수동 실행이 주기 실행 뒤에 대기 중일 때 다음 주기 실행이 그 자리를 대신할 수 있는데, 어느 쪽이든 최신 상태를 가져오므로 결과는 같다.
+- 동기화는 배포가 아니므로 `production` 환경의 배포 기록을 만들지 않는다(`deployment: false`).
+
 ## 서버 1회 설정
 
 ```bash
@@ -34,8 +43,8 @@ curl -fsS "http://127.0.0.1:8000/api/blog/posts?limit=1"
 
 ## GitHub 설정
 
-- 콘텐츠 저장소 secret `CONTENT_DISPATCH_TOKEN`: PaperReview 에 "Contents: read & write" 권한이 있는 fine-grained PAT (repository_dispatch 에 필요).
-- PaperReview 의 `content-sync` 워크플로는 기존 배포 secret(`EC2_SSH_KEY`, `EC2_HOST`, `EC2_USER`)과 `production` environment 를 그대로 쓴다.
+- 콘텐츠 저장소 secret `CONTENT_DISPATCH_TOKEN`: PaperReview 에 "Contents: read & write" 권한이 있는 fine-grained PAT (repository_dispatch 에 필요). 없거나 틀려도 주기 실행이 반영하므로 필수는 아니고, 있으면 병합 직후에 반영된다.
+- PaperReview 의 `content-sync` 워크플로는 기존 배포 secret(`EC2_SSH_KEY`, `EC2_HOST`, `EC2_USER`)과 `production` environment 를 그대로 쓴다. 다만 배포 기록은 남기지 않는다.
 
 ## 발행 방법 (콘텐츠 저장소에서만)
 
