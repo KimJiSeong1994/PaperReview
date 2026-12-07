@@ -61,6 +61,16 @@ def test_empty_index_fails_verification(tmp_path: Path) -> None:
     assert "no posts" in result.stderr
 
 
+def test_a_bad_build_leaves_the_live_index_alone(tmp_path: Path) -> None:
+    content = _stub_checkout(tmp_path)
+    assert _run("--content-dir", str(content)).returncode == 0
+    builder = content / "scripts" / "build_posts_index.py"
+    builder.write_text(builder.read_text(encoding="utf-8").replace("range(2)", "range(0)"), encoding="utf-8")
+    assert _run("--content-dir", str(content)).returncode == 1
+    assert len(json.loads((content / "posts.json").read_text())["posts"]) == 2
+    assert not (content / "posts.json.tmp").exists()
+
+
 def test_index_without_posts_key_fails_verification(tmp_path: Path) -> None:
     content = _stub_checkout(tmp_path)
     (content / "posts.json").write_text(json.dumps({"items": [{"slug": "s0"}]}), encoding="utf-8")
