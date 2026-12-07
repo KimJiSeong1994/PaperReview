@@ -392,6 +392,75 @@ def test_skill_document_change_is_tracked_for_drift_and_regression(store):
     assert row["regressed"] and row["drifted"] and "회귀" in evokg.format_status(store)
 
 
+def test_changed_skill_document_can_be_copied_back(store, capsys, monkeypatch):
+    monkeypatch.setenv("EVOKG_HOME", str(store))
+    document = store / "docs" / "SKILL.md"
+    document.parent.mkdir()
+    document.write_text("v1", encoding="utf-8")
+    assert evokg.main(["snapshot", str(document)]) == 0  # before the edit
+    before = evokg.Path(capsys.readouterr().out.strip())
+    assert before.read_text(encoding="utf-8") == "v1" and before.suffix == ".snapshot"
+    assert evokg.snapshot(store, document) == before  # an unchanged document is kept once
+
+    for day in range(1, 6):
+        passed = add(store, "success", title=f"s{day}", body=f"성공 {day}", day=day)
+    document.write_text("v2", encoding="utf-8")
+    add(store, "principle", title="문서 수정", body="규칙 추가", day=6, mutates=str(document), evidence=passed.stem)
+    kept = sorted(path.read_text(encoding="utf-8") for path in before.parent.iterdir())
+    assert kept == ["v1", "v2"] and "이전 사본" not in evokg.format_status(store)  # no regression, nothing to undo
+
+    for day in range(7, 12):
+        add(store, title=f"f{day}", body=f"실패 {day}", day=day)
+    assert f"이전 사본 {before}" in evokg.format_status(store)
+
+    document.write_text("v1", encoding="utf-8")  # going back is a change like any other: v1, v2, v1
+    assert evokg.snapshot(store, document) != before and len(list(before.parent.iterdir())) == 3
+    assert evokg.main(["snapshot", str(store / "없는 문서.md")]) == 2 and "읽을 수 없습니다" in capsys.readouterr().err
+
+
+def test_copies_of_same_named_skill_documents_stay_apart(store):
+    first, second = store / "a" / "skill" / "SKILL.md", store / "b" / "skill" / "SKILL.md"
+    for document, text in ((first, "a1"), (second, "b1")):
+        document.parent.mkdir(parents=True)
+        document.write_text(text, encoding="utf-8")
+    kept = evokg.snapshot(store, first)
+    assert evokg.snapshot(store, second).parent != kept.parent
+    assert evokg.snapshot(store, first) == kept  # the other document's copy did not hide this one
+
+
+def test_first_change_without_a_copy_says_so_and_a_refused_note_keeps_none(store):
+    document = store / "SKILL.md"
+    document.write_text("v2", encoding="utf-8")
+    with pytest.raises(evokg.EvoKGError):  # a principle must rest on recorded notes; nothing may be kept for it
+        add(store, "principle", title="근거 없는 수정", body="규칙", mutates=str(document), evidence="없는 노트")
+    assert not (store / "skill-docs").exists()
+    for day in range(1, 6):
+        passed = add(store, "success", title=f"s{day}", body=f"성공 {day}", day=day)
+    add(store, "principle", title="문서 수정", body="규칙 추가", day=6, mutates=str(document), evidence=passed.stem)
+    for day in range(7, 12):
+        add(store, title=f"f{day}", body=f"실패 {day}", day=day)
+    assert "이전 사본 없음" in evokg.format_status(store) and len(evokg.load_notes(store)) == 11
+
+    (kept,) = evokg._copies(store, document.resolve())
+    kept.rename(kept.with_name(f".{kept.name}.icloud"))  # iCloud evicted the copy
+    assert "사본 확인 불가" in evokg.format_status(store)
+    with pytest.raises(evokg.EvoKGError, match="내려받지 않은 사본"):
+        evokg.snapshot(store, document)
+
+
+def test_a_document_changed_under_another_skill_is_not_an_unrecorded_change(store):
+    document = store / "SKILL.md"
+    document.write_text("v1", encoding="utf-8")
+    audit = add(store, "success", title="감사 통과", body="성공", day=1)
+    add(store, "principle", title="감사 규칙", body="규칙 1", day=2, mutates=str(document), evidence=audit.stem)
+    document.write_text("v2", encoding="utf-8")
+    written = add(store, "success", skill="write", title="작성 통과", body="성공", day=3)
+    add(store, "principle", skill="write", title="작성 규칙", body="규칙 2", day=4, mutates=str(document), evidence=written.stem)
+    assert [row["drifted"] for row in evokg.mutation_report(evokg.load_notes(store))] == [False, False]
+    document.write_text("v3 (기록 없이 수정)", encoding="utf-8")
+    assert [row["drifted"] for row in evokg.mutation_report(evokg.load_notes(store))] == [True, True]
+
+
 @pytest.mark.parametrize(
     "rewritten", ["supersedes:\n  - {id}", 'supersedes: "{id}"', "supersedes: {id}", "supersedes: [{id}]"]
 )

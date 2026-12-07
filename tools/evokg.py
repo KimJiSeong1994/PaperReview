@@ -6,11 +6,14 @@ the next consolidation targets are recomputed from the notes on every read, so t
 holds no mutable state that could need a rollback. Every rule ``record`` enforces is
 checked again on read, and a note's file name must equal the id derived from its content,
 so a sync-conflict copy, a hand-written file or an edited body cannot reach a prompt.
+Skill documents are the exception that can need a rollback: ``<store>/skill-docs`` keeps the
+copies ``snapshot`` and ``record --mutates`` make of them, and undoing a change is copying one back.
 
     python3 tools/evokg.py bundle --task-type paper-deep-review --query "..."
     python3 tools/evokg.py record --outcome failure --task-type paper-deep-review \\
         --skill source-audit --title "..." --reward-source verify.py --evidence <path> --body -
     python3 tools/evokg.py status
+    python3 tools/evokg.py snapshot <skill document>   # before editing it
 
 The store is ``--store`` or ``$EVOKG_HOME``. Standard library only, Python 3.9+.
 """
@@ -211,6 +214,51 @@ def _norm(text: str) -> str:
     return " ".join(text.lower().split())
 
 
+def _copy_folder(store: Path, document: Path) -> Path:
+    """Where one skill document's copies live. The path hash keeps same-named documents apart."""
+    where = hashlib.sha256(str(document).encode("utf-8")).hexdigest()[:8]
+    return store / "skill-docs" / f"{document.parent.name}-{document.name}-{where}"
+
+
+def _copies(store: Path, document: Path) -> List[Path]:
+    """Kept versions of one skill document, oldest first (names start with the UTC time they were kept)."""
+    folder = _copy_folder(store, document)
+    offline = sorted(path.name for path in folder.glob(".*.snapshot.icloud"))
+    if offline:  # an evicted copy would silently shift which version counts as the earlier one
+        raise EvoKGError(f"iCloud 에서 내려받지 않은 사본이 있습니다. 내려받은 뒤 다시 실행하세요: {offline[:3]}")
+    return sorted(folder.glob("*.snapshot"))
+
+
+def snapshot(store: Path, document: Path, data: Optional[bytes] = None) -> Path:
+    """Keep a copy of a skill document in the store and return it. An unchanged document is not copied again."""
+    try:
+        data = document.read_bytes() if data is None else data
+    except OSError as exc:
+        raise EvoKGError(f"문서를 읽을 수 없습니다: {document}") from exc
+    digest = hashlib.sha256(data).hexdigest()[:12]
+    kept = _copies(store, document)
+    if kept and kept[-1].stem.endswith(digest):
+        return kept[-1]
+    # ".snapshot", not ".md": Obsidian must not index old skill documents as notes
+    target = _copy_folder(store, document) / f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S%fZ}-{digest}.snapshot"
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    except OSError as exc:
+        raise EvoKGError(f"사본을 쓸 수 없습니다: {target}") from exc
+    return target
+
+
+def earlier_copy(store: Path, document: Path, sha256: Optional[str]) -> Optional[Path]:
+    """The kept version just before the one a change note recorded: what a rollback copies back.
+
+    If the same version was recorded more than once, the latest occurrence is the reference point.
+    """
+    kept = _copies(store, document)
+    found = [index for index, path in enumerate(kept) if sha256 and path.stem.endswith(sha256[:12])]
+    return kept[found[-1] - 1] if found and found[-1] else None
+
+
 def record(
     store: Path, *, outcome: str, task_type: str, skill: str, title: str, body: str, reward_source: str,
     evidence: str, supersedes: Sequence[str] = (), mutates: Optional[str] = None, created: Optional[str] = None,
@@ -257,9 +305,10 @@ def record(
     if mutates:
         document = Path(mutates).expanduser().resolve()
         try:
-            note["mutates_sha256"] = hashlib.sha256(document.read_bytes()).hexdigest()
+            changed_document = document.read_bytes()
         except OSError as exc:
             raise EvoKGError(f"--mutates 문서를 읽을 수 없습니다: {document}") from exc
+        note["mutates_sha256"] = hashlib.sha256(changed_document).hexdigest()
         note["mutates_path"] = str(document)
     target = store / "experience" / f"{note_id}.md"
     target.parent.mkdir(exist_ok=True)
@@ -276,6 +325,12 @@ def record(
     except EvoKGError as exc:
         scratch.unlink()
         raise EvoKGError(f"이 노트는 쓴 그대로 다시 읽히지 않아 기록하지 않았습니다: {exc}") from exc
+    if mutates:  # after every refusal above: a copy without its note would pose as an earlier version
+        try:
+            snapshot(store, document, changed_document)
+        except EvoKGError:
+            scratch.unlink()
+            raise
     os.replace(scratch, target)
     return target
 
@@ -394,6 +449,7 @@ def evolve_targets(registry: Dict[str, Any], notes: Sequence[Note]) -> List[Dict
 def mutation_report(notes: Sequence[Note]) -> List[Dict[str, Any]]:
     """For each skill whose document a principle note changed: success rate before/after, drift, regression."""
     latest = {note["skill"]: note for note in notes if note.get("mutates_path")}  # notes are oldest first
+    recorded = {note["mutates_path"]: note.get("mutates_sha256") for note in notes if note.get("mutates_path")}
     rows = []
     for skill, change in latest.items():
         runs = [(note["created"], note["outcome"] == "success") for note in _runs(notes, skill)]
@@ -405,8 +461,9 @@ def mutation_report(notes: Sequence[Note]) -> List[Dict[str, Any]]:
         except OSError:
             digest = None
         rows.append({
-            "skill": skill, "note": change["id"], "path": str(document), "before": before, "after": after,
-            "drifted": digest not in (None, change.get("mutates_sha256")), "missing": digest is None,
+            "skill": skill, "note": change["id"], "path": str(document), "sha256": change.get("mutates_sha256"),
+            "before": before, "after": after,
+            "drifted": digest not in (None, recorded[change["mutates_path"]]), "missing": digest is None,
             "regressed": min(len(before), len(after)) >= MIN_SAMPLES
             and sum(after) / len(after) < sum(before) / len(before) - DELTA,
         })
@@ -451,7 +508,12 @@ def format_status(store: Path) -> str:
     if changes:
         lines += ["", "스킬 문서 변경 이후"]
     for row in changes:
-        flags = [text for flag, text in ((row["regressed"], "회귀: 되돌릴지 검토"), (row["drifted"], "기록 없는 변경"),
+        try:
+            back = earlier_copy(store, Path(row["path"]), row["sha256"]) if row["regressed"] else None
+            undo = f"회귀: 되돌릴지 검토 (이전 사본 {back})" if back else "회귀: 되돌릴지 검토 (이전 사본 없음)"
+        except EvoKGError as exc:
+            undo = f"회귀: 되돌릴지 검토 (사본 확인 불가: {exc})"
+        flags = [text for flag, text in ((row["regressed"], undo), (row["drifted"], "기록 없는 변경"),
                                          (row["missing"], "문서 없음")) if flag]
         lines.append(f"  {row['skill']} ({row['note']}): 변경 전 {sum(row['before'])}/{len(row['before'])} → "
                      f"변경 후 {sum(row['after'])}/{len(row['after'])}" + (f" ⚠ {', '.join(flags)}" if flags else ""))
@@ -469,13 +531,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         rec.add_argument(flag, required=True)
     rec.add_argument("--body", required=True, help="note text, or - to read stdin")
     rec.add_argument("--supersedes", action="append", default=[], help="id of a note this one replaces (repeatable)")
-    rec.add_argument("--mutates", help="skill document this principle changed; its sha256 is recorded")
+    rec.add_argument("--mutates", help="skill document this principle changed; its sha256 and a copy are kept")
     rec.add_argument("--created", help="ISO-8601 time of the event (default: now)")
     rec.add_argument("--severity", choices=list(SEVERITY_WEIGHT), help="failure notes only; absent reads as major")
     pick = commands.add_parser("bundle", help="print the memories to put in front of a task")
     pick.add_argument("--task-type", required=True)
     pick.add_argument("--query", default="", help="task description used for ranking and the 2+1 / 1+2 split")
     commands.add_parser("status", help="mastery, frontier, consolidation targets, skill-change regressions")
+    keep = commands.add_parser("snapshot", help="keep a copy of a skill document; run it before editing the document")
+    keep.add_argument("document")
     args = parser.parse_args(argv)
     if not args.store:
         parser.error("--store 또는 EVOKG_HOME 이 필요합니다")
@@ -493,6 +557,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             ))
         elif args.command == "bundle":
             print(format_bundle(args.task_type, bundle(store, args.task_type, args.query)))
+        elif args.command == "snapshot":
+            print(snapshot(store, Path(args.document).expanduser().resolve()))
         else:
             print(format_status(store))
     except EvoKGError as exc:
