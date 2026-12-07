@@ -1857,6 +1857,15 @@
   min-width: 9rem;
 }
 
+/* Six cells at the 9rem floor need 864px, more than the 820px article column, so the right-hand
+   columns (often the average) sat behind a scrollbar. From 900px up, where the column is at its
+   full width, rows that wide size to their content; narrower screens keep the floor and scroll. */
+@media (min-width: 900px) {
+  .blog-detail-content tr:has(> td:nth-child(6)) > td {
+    min-width: 0;
+  }
+}
+
 .blog-detail-content tr:last-child td {
   border-bottom: none;
 }
