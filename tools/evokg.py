@@ -32,12 +32,14 @@ LONG_CONTEXT_CHARS = 500  # shorter query: 2 success + 1 failure, otherwise 1 + 
 MAX_BODY_CHARS = 1500  # bounds what one bundle can add to a prompt
 EVIDENCE_SHOWN = 160  # a principle's evidence lists note ids; the bundle shows only its head
 ALPHA, GAMMA, THETA = 0.6, 0.1, 0.5  # mastery ratchet (Eq. 2) and the mastered threshold
+# ponytail: weights are a convention, not calibrated; change them here (a failure's mastery cost vs a success)
+SEVERITY_WEIGHT = {"major": 1.0, "minor": 0.5, "nit": 0.0}
 LAMBDA, TOP_M = 0.3, 3  # recency-weighted round-robin (Eq. 1)
 DELTA, MIN_SAMPLES = 0.03, 5  # regression flag after a skill document changed
 OUTCOMES = ("success", "failure", "principle")
 _LABELS = {"success": "성공 예시", "failure": "실패 교정", "principle": "원칙"}
 _FIELDS = ("type", "outcome", "task_type", "skill", "title", "created", "reward_source", "evidence",
-           "supersedes", "mutates_path", "mutates_sha256", "tags")
+           "severity", "supersedes", "mutates_path", "mutates_sha256", "tags")
 _ID = re.compile(r"\d{8}-[sfp]-[a-z0-9-]+-[0-9a-f]{8}")
 
 Note = Dict[str, Any]
@@ -128,6 +130,10 @@ def _parse(path: Path, note_id: Optional[str] = None) -> Note:
             raise EvoKGError("노트가 아니거나 type·outcome·task_type·skill·created 가 깨진 파일입니다")
         note["created"] = _utc(note["created"])  # one format, so plain string order is time order
         _check_provenance(note)
+        if note.get("severity") in ([], None, ""):
+            note.pop("severity", None)  # an emptied property reads as absent, like the other optional fields
+        if "severity" in note and (note["severity"] not in list(SEVERITY_WEIGHT) or note["outcome"] != "failure"):
+            raise EvoKGError(f"severity 는 실패 노트에만 쓰고 {list(SEVERITY_WEIGHT)} 중 하나여야 합니다")
         if note["id"] != _note_id(note):
             raise EvoKGError("파일 이름이 내용과 맞지 않습니다. 동기화 충돌 사본이거나, 기록 뒤에 제목·본문·created 가 "
                              "바뀌었거나, record 를 거치지 않은 파일입니다")
@@ -208,6 +214,7 @@ def _norm(text: str) -> str:
 def record(
     store: Path, *, outcome: str, task_type: str, skill: str, title: str, body: str, reward_source: str,
     evidence: str, supersedes: Sequence[str] = (), mutates: Optional[str] = None, created: Optional[str] = None,
+    severity: Optional[str] = None,
 ) -> Path:
     """Append one memory and return its path. Never overwrites: a correction is a new note that supersedes."""
     tasks = load_registry(store)["task_types"]
@@ -227,10 +234,12 @@ def record(
         raise EvoKGError(f"body 가 {len(body)}자입니다. {MAX_BODY_CHARS}자 이하로 줄이세요")
     if mutates and outcome != "principle":
         raise EvoKGError("--mutates 는 principle 노트에만 씁니다")
+    if severity is not None and (outcome != "failure" or severity not in list(SEVERITY_WEIGHT)):
+        raise EvoKGError(f"--severity 는 실패 노트에만 {list(SEVERITY_WEIGHT)} 중 하나로 씁니다")
     note: Note = {
         "type": "agent-experience", "outcome": outcome, "task_type": task_type, "skill": skill, "title": title,
         "created": _utc(created), "reward_source": reward_source.strip(), "evidence": evidence.strip(),
-        "supersedes": list(supersedes), "body": body,
+        "supersedes": list(supersedes), "body": body, "severity": severity,
         "tags": ["type/agent-experience", f"outcome/{outcome}", f"task/{task_type}", f"skill/{skill}"],
     }
     _check_provenance(note)
@@ -337,16 +346,22 @@ def skill_state(registry: Dict[str, Any], notes: Sequence[Note]) -> Dict[str, Di
     """Per skill: mastery, success/failure counts, and whether it is on the learnable frontier.
 
     One UTC day is one measurement: that day's success rate is the ratchet's input, so a pass
-    recorded next to the errors it took to get there does not read as a clean success.
+    recorded next to the errors it took to get there does not read as a clean success. A failure
+    counts SEVERITY_WEIGHT[severity] (absent = major); a day with no weight at all is skipped.
     """
     state: Dict[str, Dict[str, Any]] = {}
     for name in registry["skills"]:
-        days: Dict[str, List[bool]] = {}
-        for note in _runs(notes, name):
-            days.setdefault(note["created"][:10], []).append(note["outcome"] == "success")
-        wins = [won for day in days.values() for won in day]
-        state[name] = {"mastery": mastery(sum(day) / len(day) for _, day in sorted(days.items())),
-                       "success": sum(wins), "failure": len(wins) - sum(wins)}
+        days: Dict[str, List[float]] = {}  # day -> [successes, summed failure weight]
+        runs = _runs(notes, name)
+        for note in runs:
+            day = days.setdefault(note["created"][:10], [0.0, 0.0])
+            if note["outcome"] == "success":
+                day[0] += 1
+            else:
+                day[1] += SEVERITY_WEIGHT[note.get("severity", "major")]
+        wins = sum(1 for note in runs if note["outcome"] == "success")
+        state[name] = {"mastery": mastery(won / (won + lost) for _, (won, lost) in sorted(days.items()) if won + lost),
+                       "success": wins, "failure": len(runs) - wins}
     for name, skill in registry["skills"].items():
         ready = all(state[p]["mastery"] >= THETA for p in skill.get("prerequisites", []))
         state[name]["frontier"] = ready and state[name]["mastery"] < THETA
@@ -427,7 +442,10 @@ def format_status(store: Path) -> str:
     lines += ["", f"스킬 숙련도 (숙달 기준 {THETA}; 표본이 적으면 건수를 먼저 볼 것)"]
     for name, row in skill_state(registry, live).items():
         mark = "숙달" if row["mastery"] >= THETA else ("프런티어" if row["frontier"] else "선수 미충족")
-        lines.append(f"  {name}: {row['mastery']:.2f} [{mark}] 성공 {row['success']} · 실패 {row['failure']}")
+        graded = [f"{level} {sum(1 for n in _runs(live, name) if n.get('severity') == level)}" for level in ("minor", "nit")]
+        graded = [text for text in graded if not text.endswith(" 0")]
+        lost = f"{row['failure']} ({' · '.join(graded)})" if graded else row["failure"]
+        lines.append(f"  {name}: {row['mastery']:.2f} [{mark}] 성공 {row['success']} · 실패 {lost}")
     changes = mutation_report(live)
     if changes:
         lines += ["", "스킬 문서 변경 이후"]
@@ -452,6 +470,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     rec.add_argument("--supersedes", action="append", default=[], help="id of a note this one replaces (repeatable)")
     rec.add_argument("--mutates", help="skill document this principle changed; its sha256 is recorded")
     rec.add_argument("--created", help="ISO-8601 time of the event (default: now)")
+    rec.add_argument("--severity", choices=list(SEVERITY_WEIGHT), help="failure notes only; absent reads as major")
     pick = commands.add_parser("bundle", help="print the memories to put in front of a task")
     pick.add_argument("--task-type", required=True)
     pick.add_argument("--query", default="", help="task description used for ranking and the 2+1 / 1+2 split")
@@ -469,7 +488,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(record(
                 store, outcome=args.outcome, task_type=args.task_type, skill=args.skill, title=args.title, body=body,
                 reward_source=args.reward_source, evidence=args.evidence, supersedes=args.supersedes,
-                mutates=args.mutates, created=args.created,
+                mutates=args.mutates, created=args.created, severity=args.severity,
             ))
         elif args.command == "bundle":
             print(format_bundle(args.task_type, bundle(store, args.task_type, args.query)))

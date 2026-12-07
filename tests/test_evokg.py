@@ -287,6 +287,73 @@ def test_one_day_is_one_mastery_measurement(store):
     assert state["mastery"] == pytest.approx(evokg.ALPHA * 0.25) and (state["success"], state["failure"]) == (1, 3)
 
 
+@pytest.mark.parametrize("severity", ["major", "minor", "nit"])
+def test_failure_severity_round_trips_and_omitted_writes_no_field(store, severity):
+    path = add(store, title="graded", body="등급 있음", severity=severity)
+    assert f'severity: "{severity}"\n' in path.read_text(encoding="utf-8")
+    assert evokg.load_notes(store)[0]["severity"] == severity
+    plain = add(store, title="plain", body="등급 없음")
+    assert "severity" not in plain.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("fields", [{"outcome": "success"}, {"outcome": "principle"}, {"severity": "fatal"}])
+def test_severity_is_refused_off_failures_and_for_unknown_values(store, fields):
+    failure = add(store, title="f", body="실패")
+    evidence = failure.stem if fields.get("outcome") == "principle" else "raw/reviews/x"
+    with pytest.raises(evokg.EvoKGError, match="실패 노트에만") as caught:
+        add(store, **{"severity": "minor", "evidence": evidence, **fields})
+    assert "쓴 그대로" not in str(caught.value)  # refused by record itself, not by the read-back
+
+
+def test_bad_severity_is_refused_on_read_with_the_path(store):
+    failure = add(store, title="f", body="실패", severity="minor")
+    text = failure.read_text(encoding="utf-8")
+    failure.write_text(text.replace('"minor"', '"trivial"'), encoding="utf-8")
+    with pytest.raises(evokg.EvoKGError, match="실패 노트에만") as caught:
+        evokg.load_notes(store)
+    assert str(failure) in str(caught.value)
+    failure.write_text(text, encoding="utf-8")
+    success = add(store, "success", title="s", body="통과", day=2)
+    success.write_text(success.read_text(encoding="utf-8").replace("\ntags:", '\nseverity: "minor"\ntags:'),
+                       encoding="utf-8")
+    with pytest.raises(evokg.EvoKGError, match="실패 노트에만") as caught:
+        evokg.load_notes(store)
+    assert str(success) in str(caught.value)
+    success.unlink()
+    failure.write_text(text.replace('severity: "minor"', "severity:"), encoding="utf-8")  # an emptied property
+    assert "severity" not in evokg.load_notes(store)[0]
+
+
+def test_severity_weights_a_failure_in_mastery_and_nit_only_days_are_skipped(store):
+    add(store, "success", title="s", body="통과", skill="write")
+    add(store, skill="write", title="f", body="사소한 지적", severity="minor")
+    state = evokg.skill_state(REGISTRY, evokg.load_notes(store))["write"]
+    assert state["mastery"] == evokg.mastery([1 / 1.5]) and (state["success"], state["failure"]) == (1, 1)
+    add(store, skill="write", title="n", body="오탈자", day=2, severity="nit")  # S + W == 0: not a measurement
+    state = evokg.skill_state(REGISTRY, evokg.load_notes(store))["write"]
+    assert state["mastery"] == evokg.mastery([1 / 1.5]) and state["failure"] == 2
+
+
+def test_failure_without_severity_weighs_as_major(store):
+    add(store, "success", title="s", body="통과", skill="write")
+    add(store, skill="write", title="f", body="지적")
+    add(store, "success", title="s2", body="통과 2", skill="audit")
+    add(store, skill="audit", title="f2", body="지적 2", severity="major")
+    state = evokg.skill_state(REGISTRY, evokg.load_notes(store))
+    assert state["write"]["mastery"] == state["audit"]["mastery"] == evokg.mastery([0.5])
+
+
+def test_status_shows_the_severity_breakdown_only_when_graded_failures_exist(store):
+    add(store, title="a", body="a", skill="write")
+    add(store, title="b", body="b", skill="audit", severity="minor")
+    add(store, title="c", body="c", skill="audit", severity="minor")
+    add(store, title="d", body="d", skill="audit", severity="nit")
+    add(store, title="e", body="e", skill="audit", severity="major")
+    status = evokg.format_status(store)
+    assert "실패 4 (minor 2 · nit 1)" in status
+    assert any(line.endswith("실패 1") for line in status.splitlines() if line.startswith("  write:"))
+
+
 def test_evolve_targets_drop_consolidated_failures_and_favour_stale_types(store):
     for day in (1, 2, 3):
         add(store, title=f"r{day}", body=f"리뷰 실패 {day}", day=day)
@@ -346,3 +413,7 @@ def test_cli_records_bundles_and_reports(store, capsys, monkeypatch):
     assert evokg.main(["bundle", "--task-type", "review"]) == 0 and "검증 통과" in capsys.readouterr().out
     assert evokg.main(["status"]) == 0 and "audit: 0.60 [숙달]" in capsys.readouterr().out
     assert evokg.main(["bundle", "--task-type", "nope"]) == 2 and "등록되지 않은" in capsys.readouterr().err
+    graded = ["record", "--outcome", "failure", "--title", "오탈자", "--body", "사소한 지적", "--severity", "nit"]
+    assert evokg.main([*graded, *base, "--created", "2026-01-02T00:00:00Z"]) == 0
+    with open(capsys.readouterr().out.strip(), encoding="utf-8") as written:
+        assert 'severity: "nit"' in written.read()
