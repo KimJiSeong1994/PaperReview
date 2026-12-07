@@ -1,11 +1,15 @@
 name: content-sync
-# Triggered by jiphyeonjeon-content (repository_dispatch: content-updated) or by
-# hand. Pulls the content checkout on the server and rebuilds posts.json; the
+# Triggered by jiphyeonjeon-content (repository_dispatch: content-updated), every
+# 30 minutes, or by hand. Pulls the content checkout on the server and rebuilds posts.json; the
 # app serves the new content on the next request. Separate from the release
 # pipeline on purpose: no code changes, no restart.
 on:
   repository_dispatch:
     types: [content-updated]
+  schedule:
+    # The dispatch needs a cross-repo token in the content repo. This keeps publishing
+    # working without it: a run with nothing new is a no-op pull and an index rebuild.
+    - cron: "7,37 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -19,7 +23,9 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: production
+    environment:
+      name: production
+      deployment: false  # a content sync is not a release; 48 scheduled runs a day would bury real deployments
     steps:
       - name: Prepare SSH key
         run: |
