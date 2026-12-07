@@ -280,3 +280,7 @@ docs/reviews/**/local-before.json
 docs/reviews/**/published-records.json
 docs/reviews/**/release-candidates.json
 docs/reviews/**/pdf-index.json
+
+# explainer skills: the shorts operations log and the account-specific browser setup stay local
+.agents/skills/explainer-shorts/references/series.md
+.agents/skills/explainer-character/references/flow-browser.md
