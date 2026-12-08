@@ -7,10 +7,10 @@ on:
   repository_dispatch:
     types: [content-updated]
   schedule:
-    # The dispatch needs a cross-repo token in the content repo. This keeps publishing
-    # working without it: a run with nothing new is a no-op pull and an index rebuild.
-    # GitHub starts scheduled runs hours after the cron time on this repository, so
-    # this is a safety net, not a 30-minute guarantee (docs/content-repo-sync.md).
+    # The server's own cron runs the same script every 10 minutes (docs/content-repo-sync.md).
+    # This schedule is the outside check: if syncing breaks on the server, a run fails here,
+    # where it is seen. GitHub starts scheduled runs hours after the cron time on this
+    # repository, so it is not what gets a publish onto the site.
     - cron: "7,37 * * * *"
   workflow_dispatch:
 
@@ -43,6 +43,8 @@ jobs:
           APP_ROOT="$HOME/PaperReviewAgent"
           CONTENT_DIR="${BLOG_CONTENT_DIR:-$HOME/jiphyeonjeon-content}"
           test -d "$CONTENT_DIR/.git"
-          "$APP_ROOT/venv/bin/python" "$APP_ROOT/scripts/sync_blog_content.py" --content-dir "$CONTENT_DIR"
+          # The server's cron takes the same lock (flock -n), so the two never build the index at once.
+          # Both stop a run after 120 s (a stalled git pull must not keep the lock), so 150 s of waiting is enough.
+          flock -w 150 -o "$CONTENT_DIR" timeout -v 120 "$APP_ROOT/venv/bin/python" "$APP_ROOT/scripts/sync_blog_content.py" --content-dir "$CONTENT_DIR"
           curl -fsS "http://127.0.0.1:8000/api/blog/posts?limit=1" > /dev/null
           SCRIPT
