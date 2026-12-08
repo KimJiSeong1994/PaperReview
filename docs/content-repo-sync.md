@@ -5,17 +5,27 @@
 ## 흐름
 
 1. 콘텐츠 저장소 `main` 에 `posts/`·`figures/` 변경이 푸시된다.
-2. 콘텐츠 저장소의 `notify-app` 워크플로가 PaperReview 에 `repository_dispatch`(`content-updated`)를 보낸다.
-3. PaperReview 의 `content-sync` 워크플로가 서버에 SSH 로 들어가 `scripts/sync_blog_content.py` 를 실행한다: `git pull --ff-only` → `scripts/build_posts_index.py --out posts.json` → 검증 → `/api/blog/posts` 확인.
-4. 앱은 요청마다 `posts.json` 을 읽으므로 재시작 없이 새 콘텐츠가 서빙된다.
+2. 서버의 cron 이 10분마다 `scripts/sync_blog_content.py` 를 실행한다: `git pull --ff-only` → `scripts/build_posts_index.py` 로 인덱스를 옆에 만듦 → 검증 → `posts.json` 을 바꿔 넣음. 발행은 보통 병합 뒤 10분 안에 반영된다(한 회차가 건너뛰어지거나 실패하면 다음 회차).
+3. 앱은 요청마다 `posts.json` 을 읽으므로 재시작 없이 새 콘텐츠가 서빙된다.
 
-`content-sync` 에는 주기 실행도 걸려 있다(매시 7분·37분, UTC 기준 cron). 2단계의 dispatch 가 실패해도 주기 실행이 돌면 발행이 반영된다. 다만 언제 도는지는 GitHub 가 정하고, 이 저장소의 다른 예약 워크플로는 예약 시각보다 몇 시간씩 늦게 시작해 왔다(아래 참고). 발행을 바로 반영하려면 `gh workflow run content-sync.yml --repo KimJiSeong1994/PaperReview` 로 수동 실행한다. 새 커밋이 없는 주기는 변화 없는 pull 과 인덱스 재생성으로 끝난다. 이 스크립트로 동기화하는 한, 인덱스는 옆에 만든 뒤 검증하고 바꿔 넣으므로 읽는 쪽이 반쯤 쓰인 파일을 보거나 검증에 실패한 인덱스가 서빙되는 일은 없다.
+PaperReview 의 `content-sync` 워크플로도 서버에 SSH 로 들어가 같은 스크립트를 실행하고, 끝에 `/api/blog/posts` 를 확인한다. 이 워크플로는 세 가지로 시작된다.
 
-주기 실행에 대해 알아 둘 것:
+- 수동: `gh workflow run content-sync.yml --repo KimJiSeong1994/PaperReview`. 10분을 기다리지 않고 반영하거나 반영을 확인할 때 쓴다.
+- dispatch: 콘텐츠 저장소의 `notify-app` 워크플로가 푸시마다 `repository_dispatch`(`content-updated`)를 보낸다. `CONTENT_DISPATCH_TOKEN` 이 유효해야 한다(아래 GitHub 설정).
+- 주기 실행(매시 7분·37분, UTC 기준 cron): 서버 cron 이 멈췄을 때의 안전망이고, 서버에서 동기화 스크립트가 실패하면 Actions 에 실패로 드러나게 하는 바깥 점검이다. 언제 도는지는 GitHub 가 정한다(아래 참고).
+
+어느 경로든 인덱스는 옆에 만든 뒤 검증하고 바꿔 넣으므로 읽는 쪽이 반쯤 쓰인 파일을 보거나 검증에 실패한 인덱스가 서빙되는 일은 없다. 새 커밋이 없는 실행은 변화 없는 pull 과 인덱스 재생성으로 끝난다. 서버 cron 과 워크플로는 콘텐츠 체크아웃 디렉터리에 `flock` 을 걸어 겹치지 않는다: cron 은 잠겨 있으면 그 회차를 건너뛰고, 워크플로는 2분 반까지 기다린다. 어느 쪽이든 실행이 2분을 넘기면 `timeout` 이 끝내므로(예: 네트워크가 멈춘 `git pull`) 잠금이 계속 잡혀 있지 않는다.
+
+실패를 보는 곳:
+
+- 서버 cron 은 오류 출력만 syslog 에 남긴다. 서버에서 `journalctl -t content-sync` 로 본다. 성공한 실행은 `posts.json` 의 수정 시각으로 확인한다(새 커밋이 없어도 실행마다 바뀐다).
+- 서버 쪽 원인으로 실패하면(예: 서버의 콘텐츠 체크아웃이 더럽혀져 `git pull --ff-only` 가 거부됨) cron 과 워크플로가 실행마다 같은 실패를 반복한다. Actions 의 `content-sync` 실행 목록에서도 확인한다.
+- 워크플로는 스크립트가 실패하는 경우만 드러낸다. cron 자체가 멈춘 것은 드러내지 못한다. `posts.json` 의 수정 시각이 10분보다 훨씬 오래됐으면 서버에서 `crontab -l` 을 확인한다.
+
+워크플로 주기 실행에 대해 알아 둘 것:
 
 - 기본 브랜치(`main`)의 워크플로 정의로 돈다.
-- 예약 시각에 시작한다고 기대하지 않는다. 이 저장소의 일일 예약 워크플로 네 개는 2026-12-05~07 에 예약 시각보다 5시간 20분~7시간 반 늦게 시작했다. 이 워크플로의 주기 실행은 추가(2026-12-07 13:50 UTC 병합) 뒤 예약 시각이 세 번 지난 15:29 UTC 까지 한 번도 시작되지 않았다. 확인은 `gh run list --workflow content-sync.yml --event schedule` 로 한다.
-- 서버 쪽 원인으로 실패하면(예: 서버의 콘텐츠 체크아웃이 더럽혀져 `git pull --ff-only` 가 거부됨) 주기 실행마다 같은 실패가 반복된다. Actions 의 `content-sync` 실행 목록에서 확인한다.
+- 예약 시각에 시작한다고 기대하지 않는다. 이 저장소의 일일 예약 워크플로 네 개는 2026-12-05~07 에 예약 시각보다 5시간 20분~7시간 반 늦게 시작했다. 이 워크플로의 주기 실행은 추가(2026-12-07 13:50 UTC 병합) 뒤 예약 시각이 27번 지난 2026-12-08 03:28 UTC 에 처음 시작됐다. 확인은 `gh run list --workflow content-sync.yml --event schedule` 로 한다.
 - 실행은 한 번에 하나만 돈다(`concurrency`). 수동 실행이 주기 실행 뒤에 대기 중일 때 다음 주기 실행이 그 자리를 대신할 수 있는데, 어느 쪽이든 최신 상태를 가져오므로 결과는 같다.
 - 동기화는 배포가 아니므로 `production` 환경의 배포 기록을 만들지 않는다(`deployment: false`).
 
@@ -40,11 +50,15 @@ git clone git@github-content:KimJiSeong1994/jiphyeonjeon-content.git ~/jiphyeonj
 echo "BLOG_CONTENT_DIR=$HOME/jiphyeonjeon-content" >> ~/PaperReviewAgent/.env
 sudo systemctl restart paperreview
 curl -fsS "http://127.0.0.1:8000/api/blog/posts?limit=1"
+
+# 4) 10분마다 동기화 (운영 서버에는 2026-12-08 적용). 기존 crontab 을 백업하고, 항목이 없을 때만 한 줄을 덧붙인다.
+crontab -l > ~/crontab.bak-$(date -u +%Y%m%d%H%M%S)
+crontab -l | grep -qF sync_blog_content.py || ( crontab -l; echo '*/10 * * * * flock -n -o "$HOME/jiphyeonjeon-content" timeout -v 120 "$HOME/PaperReviewAgent/venv/bin/python" "$HOME/PaperReviewAgent/scripts/sync_blog_content.py" --content-dir "$HOME/jiphyeonjeon-content" 2>&1 >/dev/null | logger -t content-sync' ) | crontab -
 ```
 
 ## GitHub 설정
 
-- 콘텐츠 저장소 secret `CONTENT_DISPATCH_TOKEN`: PaperReview 에 "Contents: read & write" 권한이 있는 fine-grained PAT (repository_dispatch 에 필요). 없거나 틀려도 주기 실행이 반영하므로 필수는 아니고, 있으면 병합 직후에 반영된다.
+- 콘텐츠 저장소 secret `CONTENT_DISPATCH_TOKEN`: PaperReview 에 "Contents: read & write" 권한이 있는 fine-grained PAT (repository_dispatch 에 필요). 없거나 틀려도 서버 cron 이 보통 10분 안에 반영하므로 필수는 아니고, 있으면 병합 직후에 반영된다. 값이 틀리면 `notify-app` 실행이 실패하는데, 발행 반영에는 영향이 없다.
 - PaperReview 의 `content-sync` 워크플로는 기존 배포 secret(`EC2_SSH_KEY`, `EC2_HOST`, `EC2_USER`)과 `production` environment 를 그대로 쓴다. 다만 배포 기록은 남기지 않는다.
 
 ## 발행 방법 (콘텐츠 저장소에서만)
