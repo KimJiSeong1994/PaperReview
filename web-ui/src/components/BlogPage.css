@@ -2382,6 +2382,29 @@
   margin: 0.75rem 0 0;
 }
 
+/* Series hero: a square mark centred on a banner of the image's own dark
+   background, so the logo reads as a full-width hero in both themes. */
+.blog-series-page .blog-series-hero {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 16 / 6;
+  margin: 1.25rem 0 0.5rem;
+  border-radius: 16px;
+  background: #0d1320;
+  overflow: hidden;
+}
+
+/* Width, not height, drives the square mark: 37.5% of the banner width is the
+   banner's full 16:6 height, and a width-based size never widens the page. */
+.blog-series-page .blog-series-hero img {
+  display: block;
+  width: min(37.5%, 280px);
+  min-width: 0;
+  height: auto;
+  aspect-ratio: 1;
+}
+
 .blog-series-page .blog-series-service {
   display: grid;
   grid-template-columns: 6rem minmax(0, 1fr) auto;

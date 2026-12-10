@@ -333,6 +333,23 @@ describe('SeriesPage reading list', () => {
     },
   );
 
+  it('shows the configured hero image above the kicker only for series that declare one', async () => {
+    vi.mocked(fetchBlogPosts).mockResolvedValue(response([post('solar-10-7b')]));
+    const { container, unmount } = mount('upstage-solar');
+    const hero = screen.getByRole('img', { name: 'Solar 모델 로고' });
+    expect(hero).toHaveAttribute('src', '/series/upstage-solar.webp');
+    const header = container.querySelector('header.blog-header')!;
+    expect(header.contains(hero)).toBe(true);
+    expect(hero.compareDocumentPosition(header.querySelector('.blog-series-kicker')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await within(reading()).findByRole('list');
+    unmount();
+
+    vi.mocked(fetchBlogPosts).mockResolvedValue(response([post('graphrag-a')]));
+    const other = mount('graphrag');
+    expect(other.container.querySelector('.blog-series-hero')).not.toBeInTheDocument();
+    await within(reading()).findByText('아직 공개된 시리즈 글이 없습니다.');
+  });
+
   it('keeps the existing noindex not-found behavior', async () => {
     mount('invalid-series');
     expect(screen.getByText('Series not found.')).toBeInTheDocument();

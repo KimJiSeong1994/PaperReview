@@ -2,10 +2,17 @@
 // builder — keep ids, titles, descriptions, and slug order in byte-sync with
 // routers/seo.py::BLOG_SERIES.
 
+/** Optional hero image shown at the top of the series pillar page. */
+export interface BlogSeriesHero {
+  src: string;
+  alt: string;
+}
+
 export interface BlogSeries {
   title: string;
   description: string;
   slugs: string[];
+  hero?: BlogSeriesHero;
 }
 
 export const BLOG_SERIES: Record<string, BlogSeries> = {
@@ -165,6 +172,26 @@ export const BLOG_SERIES: Record<string, BlogSeries> = {
       'deepseek-v2',
       'kimi-linear',
     ],
+  },
+  'upstage-solar': {
+    title: 'Upstage Solar 논문 리뷰 시리즈',
+    description:
+      'Upstage가 Solar 이름으로 공개한 논문을 공개 순서로 읽습니다. '
+      + 'SOLAR 10.7B의 깊이 확장(DUS)과 그 모델 위에서 실험한 sDPO에서 출발해, '
+      + '한국어 중심 MoE인 Solar Open, 하이브리드 선형 어텐션으로 바꾼 Solar Open 2, '
+      + '감쇠 게이트를 채널 묶음으로 바꾼 Solar Delta Attention으로 이어집니다. '
+      + '저자 보고값과 대조 실험으로 확인된 결과를 구분하고, 논문이 밝히지 않은 모델 사이의 계통은 주장하지 않습니다.',
+    slugs: [
+      'solar-10-7b',
+      'sdpo',
+      'solar-open',
+      'solar-open-2',
+      'solar-delta-attention',
+    ],
+    hero: {
+      src: '/series/upstage-solar.webp',
+      alt: 'Solar 모델 로고',
+    },
   },
 };
 
