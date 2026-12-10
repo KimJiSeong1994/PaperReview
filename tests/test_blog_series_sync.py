@@ -37,11 +37,19 @@ def _parse_ts_series() -> dict[str, dict]:
         desc_block = chunk[chunk.index("description:") : chunk.index("slugs:")]
         description = "".join(re.findall(r"'((?:[^'\\]|\\.)*)'", desc_block))
         slugs = re.findall(r"^      '([^']+)',$", chunk[chunk.index("slugs:") :], re.M)
-        out[match.group(1)] = {
+        entry: dict = {
             "title": title,
             "description": description.replace("\\'", "'"),
             "slugs": slugs,
         }
+        hero = re.search(
+            r"^    hero: \{\n      src: '([^']*)',\n      alt: '([^']*)',\n    \},$", chunk, re.M
+        )
+        if hero:
+            entry["hero"] = {"src": hero.group(1), "alt": hero.group(2)}
+        elif "hero:" in chunk:
+            raise AssertionError(f"unparsed hero block in {match.group(1)}")
+        out[match.group(1)] = entry
     return out
 
 
@@ -58,6 +66,16 @@ def test_series_titles_descriptions_and_slugs_match() -> None:
         # Order is the reading order the prev/next nav walks, so compare as a
         # list rather than a set.
         assert ts_entry["slugs"] == python_entry["slugs"], series_id
+        assert ts_entry.get("hero") == python_entry.get("hero"), series_id
+
+
+def test_series_hero_images_exist_in_the_public_dir() -> None:
+    for series_id, entry in BLOG_SERIES.items():
+        hero = entry.get("hero")
+        if hero is None:
+            continue
+        assert hero["src"].startswith("/") and hero["alt"], series_id
+        assert Path("web-ui/public", hero["src"].lstrip("/")).is_file(), series_id
 
 
 def test_every_series_slug_is_a_published_post() -> None:

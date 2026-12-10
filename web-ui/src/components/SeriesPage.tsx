@@ -151,6 +151,18 @@ function SeriesPageContent({ seriesId }: SeriesPageProps) {
       <main id="main" className="blog-content">
         <header className="blog-header">
           <nav aria-label="breadcrumb"><a href="/blog">← 블로그로</a></nav>
+          {series.hero && (
+            <figure className="blog-series-hero">
+              <img
+                src={series.hero.src}
+                alt={series.hero.alt}
+                width={480}
+                height={480}
+                decoding="async"
+                fetchPriority="high"
+              />
+            </figure>
+          )}
           <p className="blog-series-kicker">SERIES</p>
           <h1 className="blog-title">{series.title}</h1>
           <p className="blog-subtitle">{firstSentence(series.description)}</p>

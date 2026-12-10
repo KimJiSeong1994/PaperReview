@@ -423,6 +423,7 @@ describe('BlogPage series index', () => {
       '/blog/series/agent-harness',
       '/blog/series/agent-memory',
       '/blog/series/efficient-attention',
+      '/blog/series/upstage-solar',
     ]);
 
     const [sid, series] = entries[0];

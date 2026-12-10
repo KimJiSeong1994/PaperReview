@@ -296,6 +296,27 @@ BLOG_SERIES: dict[str, dict] = {
             "kimi-linear",
         ],
     },
+    "upstage-solar": {
+        "title": "Upstage Solar 논문 리뷰 시리즈",
+        "description": (
+            "Upstage가 Solar 이름으로 공개한 논문을 공개 순서로 읽습니다. "
+            "SOLAR 10.7B의 깊이 확장(DUS)과 그 모델 위에서 실험한 sDPO에서 출발해, "
+            "한국어 중심 MoE인 Solar Open, 하이브리드 선형 어텐션으로 바꾼 Solar Open 2, "
+            "감쇠 게이트를 채널 묶음으로 바꾼 Solar Delta Attention으로 이어집니다. "
+            "저자 보고값과 대조 실험으로 확인된 결과를 구분하고, 논문이 밝히지 않은 모델 사이의 계통은 주장하지 않습니다."
+        ),
+        "slugs": [
+            "solar-10-7b",
+            "sdpo",
+            "solar-open",
+            "solar-open-2",
+            "solar-delta-attention",
+        ],
+        "hero": {
+            "src": "/series/upstage-solar.webp",
+            "alt": "Solar 모델 로고",
+        },
+    },
 }
 
 
@@ -1747,10 +1768,21 @@ async def blog_series_ssr(series_id: str) -> HTMLResponse:
         if ordered else ""
     )
     reading_content = reading_list or '<p role="status">아직 공개된 시리즈 글이 없습니다.</p>'
+    hero = series.get("hero")
+    hero_html = (
+        '<figure class="blog-series-hero">'
+        f'<img src="{html.escape(hero["src"], quote=True)}" '
+        f'alt="{html.escape(hero["alt"], quote=True)}" '
+        'width="480" height="480" decoding="async" fetchpriority="high">'
+        "</figure>"
+        if hero
+        else ""
+    )
     body = (
         '<div class="blog-container blog-series-page"><main id="main" class="blog-content">'
         '<header class="blog-header">'
         '<nav aria-label="breadcrumb"><a href="/blog">← 블로그로</a></nav>'
+        f"{hero_html}"
         '<p class="blog-series-kicker">SERIES</p>'
         f'<h1 class="blog-title">{html.escape(series["title"], quote=True)}</h1>'
         f'<p class="blog-subtitle">{html.escape(_first_sentence(series["description"]))}</p>'

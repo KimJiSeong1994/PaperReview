@@ -853,7 +853,15 @@ def test_graphrag_series_preserves_method_order_then_closes_with_evaluation() ->
 
 @pytest.mark.parametrize(
     "series_id",
-    ["agent-skills", "agent-harness", "agent-memory", "efficient-attention", "gnn", "graphrag"],
+    [
+        "agent-skills",
+        "agent-harness",
+        "agent-memory",
+        "efficient-attention",
+        "gnn",
+        "graphrag",
+        "upstage-solar",
+    ],
 )
 def test_published_series_order_discovery_and_continuation(monkeypatch, series_id) -> None:
     import json
@@ -900,6 +908,29 @@ def test_published_series_order_discovery_and_continuation(monkeypatch, series_i
         else:
             assert f'href="{path}#series-reading-title"' in html
             assert 'class="blog-series-next-primary"' not in html
+
+
+def test_series_hero_renders_only_for_series_that_declare_one(monkeypatch) -> None:
+    from routers.seo import BLOG_SERIES
+
+    posts = [
+        {**_FIXED_POSTS[0], "id": slug, "slug": slug, "title": slug}
+        for slug in BLOG_SERIES["upstage-solar"]["slugs"] + BLOG_SERIES["gnn"]["slugs"]
+    ]
+    monkeypatch.setattr("routers.seo._load_posts", lambda: posts)
+    monkeypatch.setattr("routers.seo._load_deleted", lambda: set())
+    client = TestClient(app)
+
+    solar = _assert_series_main_ends_after_reading(client.get("/blog/series/upstage-solar").text)
+    header = solar[solar.index('<header class="blog-header">') : solar.index("</header>")]
+    assert (
+        '<figure class="blog-series-hero"><img src="/series/upstage-solar.webp" '
+        'alt="Solar 모델 로고" width="480" height="480"'
+    ) in header
+    assert header.index('class="blog-series-hero"') < header.index('class="blog-series-kicker"')
+
+    gnn = client.get("/blog/series/gnn").text
+    assert "blog-series-hero" not in gnn
 
 
 def test_graph_causality_series_follows_foundational_order() -> None:
