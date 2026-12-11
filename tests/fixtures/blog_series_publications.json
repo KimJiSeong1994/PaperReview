@@ -1,5 +1,5 @@
 {
-  "observed_at": "2026-12-11T09:43:51.000Z",
+  "observed_at": "2026-12-11T16:13:04.928613+00:00",
   "sources": [
     "https://jiphyeonjeon.kr/api/blog/posts?page=1&limit=100",
     "https://jiphyeonjeon.kr/api/blog/posts?page=2&limit=100",
@@ -130,6 +130,7 @@
     "lost-in-conversation",
     "mage",
     "mass",
+    "matryovid",
     "memo",
     "memory-is-reconstructed-not-retrieved-graph-memory-llm-agents",
     "mhc",
@@ -151,6 +152,7 @@
     "population-aligned-persona-generation-llm-social-simulation-review-2026",
     "power-failure",
     "procedural-graphs",
+    "processlid",
     "qwen",
     "qwen2",
     "qwen2-5",
@@ -163,6 +165,7 @@
     "rankevolve",
     "raw-rag",
     "reasoning-on-graphs",
+    "regain",
     "reproducible-science-manifesto",
     "residual-dominance",
     "rlcd",

@@ -851,6 +851,15 @@ def test_graphrag_series_preserves_method_order_then_closes_with_evaluation() ->
     assert "기초 연구부터 최초 공개 순서" in BLOG_SERIES["graphrag"]["description"]
 
 
+def test_google_research_series_preserves_temporal_video_math_order() -> None:
+    from routers.seo import BLOG_SERIES
+
+    series = BLOG_SERIES["google-research"]
+    assert series["slugs"] == ["regain", "matryovid", "processlid"]
+    assert "2026년 12월 Google Research·Google DeepMind 연구자" in series["description"]
+    assert series["hero"]["src"] == "/series/google-research.webp"
+
+
 @pytest.mark.parametrize(
     "series_id",
     [
@@ -864,6 +873,7 @@ def test_graphrag_series_preserves_method_order_then_closes_with_evaluation() ->
         "minimax",
         "qwen",
         "deepseek",
+        "google-research",
     ],
 )
 def test_published_series_order_discovery_and_continuation(monkeypatch, series_id) -> None:
