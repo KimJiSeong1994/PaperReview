@@ -1,5 +1,5 @@
 {
-  "observed_at": "2026-12-11T04:12:37.762Z",
+  "observed_at": "2026-12-11T05:26:26.943Z",
   "sources": [
     "https://jiphyeonjeon.kr/api/blog/posts?page=1&limit=100",
     "https://jiphyeonjeon.kr/api/blog/posts?page=2&limit=100"
@@ -63,6 +63,7 @@
     "fuse",
     "g-designer",
     "galactic-lattice-quantum",
+    "gated-attention",
     "gmoe",
     "gnnexplainer-gnn-subgraph-feature-mask-review-2026",
     "goa",
@@ -138,6 +139,11 @@
     "population-aligned-persona-generation-llm-social-simulation-review-2026",
     "power-failure",
     "procedural-graphs",
+    "qwen",
+    "qwen2",
+    "qwen2-5",
+    "qwen2-5-1m",
+    "qwen3",
     "qwen3-8-next",
     "r4t",
     "rag-vs-graphrag-systematic-evaluation",
