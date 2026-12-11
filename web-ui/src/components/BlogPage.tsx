@@ -1305,9 +1305,11 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
         style={{ transform: `translateX(calc(${-seriesPage} * (100% + 24px)))` }}
       >
         {Object.entries(BLOG_SERIES).map(([sid, series]) => {
-          // Cover = the first chapter's thumbnail, looked up in the whole post
-          // list: a series living in the other category still gets its image.
-          const cover = posts.find((p) => p.slug === series.slugs[0])?.thumbnail_url;
+          // Cover = the series' own hero when it declares one, else the first
+          // chapter's thumbnail, looked up in the whole post list: a series
+          // living in the other category still gets its image.
+          const thumb = posts.find((p) => p.slug === series.slugs[0])?.thumbnail_url;
+          const cover = series.hero ? series.hero.src : thumb && figureSrc(thumb, 456);
           return (
             <a
               key={sid}
@@ -1317,10 +1319,10 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
             >
               {/* The ground is painted by the wrapper either way, so a missing
                   or failed cover costs no height. */}
-              <div className="blog-series-cover">
+              <div className={series.hero ? 'blog-series-cover blog-series-cover--hero' : 'blog-series-cover'}>
                 {cover && (
                   <img
-                    src={figureSrc(cover, 456)}
+                    src={cover}
                     alt=""
                     width={190}
                     height={190}

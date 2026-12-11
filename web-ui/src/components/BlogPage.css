@@ -1289,6 +1289,16 @@
   display: block;
 }
 
+/* A series hero is a square mark drawn on its own dark ground, unlike a
+   paper figure: paint the ground behind it so it bleeds to the radius. */
+.blog-series-cover--hero {
+  background: #0d1320;
+}
+
+.blog-series-cover--hero img {
+  padding: 0;
+}
+
 .blog-series-title {
   font-size: 20px;
   font-weight: 700;

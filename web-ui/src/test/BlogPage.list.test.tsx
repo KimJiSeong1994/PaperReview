@@ -446,9 +446,11 @@ describe('BlogPage series index', () => {
     await screen.findByRole('region', { name: '아티클 시리즈' });
     expect(fetchBlogPosts).toHaveBeenNthCalledWith(2, undefined, undefined, 2, 100);
     expect(fetchBlogPosts).toHaveBeenCalledTimes(2);
-    for (const [sid] of entries) {
+    for (const [sid, series] of entries) {
       const card = section().querySelector(`a[href="/blog/series/${sid}"]`)!;
-      expect(card.querySelector('img')).toHaveAttribute('src', `/api/blog/figures/${sid}-cover.png?w=456`);
+      // A declared hero outranks the chapter image; covered by its own test.
+      const expected = series.hero ? series.hero.src : `/api/blog/figures/${sid}-cover.png?w=456`;
+      expect(card.querySelector('img')).toHaveAttribute('src', expected);
     }
   });
 
@@ -511,13 +513,36 @@ describe('BlogPage series index', () => {
     expect(image).toHaveAttribute('width', '190');
     expect(image).toHaveAttribute('height', '190');
 
-    // Every other series has no post here, so no <img> — and still a card.
-    const bare = cards.filter((c) => c !== covered);
-    expect(bare).toHaveLength(entries.length - 1);
+    // Every other series without a hero has no post here, so no <img> — and
+    // still a card.
+    const heroed = new Set(entries.filter(([, s]) => s.hero).map(([id]) => `/blog/series/${id}`));
+    const bare = cards.filter((c) => c !== covered && !heroed.has(c.getAttribute('href')!));
+    expect(bare).toHaveLength(entries.length - 1 - heroed.size);
     for (const card of bare) {
       expect(card.querySelector('img')).toBeNull();
       expect(card.querySelector('.blog-series-cover')).toBeInTheDocument();
     }
+  });
+
+  it('covers a series that declares a hero with that hero, even without its posts', async () => {
+    const [sid, series] = entries.find(([id]) => id === 'upstage-solar')!;
+    // The first chapter has a thumbnail, and the hero still wins.
+    const chapter = post('chapter', '01', {
+      slug: series.slugs[0],
+      thumbnail_url: '/api/blog/figures/cover.png',
+    });
+    vi.mocked(fetchBlogPosts).mockResolvedValue(respond([...POSTS, chapter]));
+    renderBlog();
+    await screen.findByRole('region', { name: '아티클 시리즈' });
+
+    const card = within(section()).getAllByRole('link')
+      .find((c) => c.getAttribute('href') === `/blog/series/${sid}`)!;
+    expect(card.querySelector('img')).toHaveAttribute('src', '/series/upstage-solar.webp');
+    expect(card.querySelector('.blog-series-cover--hero')).toBeInTheDocument();
+
+    const gnn = within(section()).getAllByRole('link')
+      .find((c) => c.getAttribute('href') === '/blog/series/gnn')!;
+    expect(gnn.querySelector('.blog-series-cover--hero')).toBeNull();
   });
 });
 
