@@ -862,6 +862,7 @@ def test_graphrag_series_preserves_method_order_then_closes_with_evaluation() ->
         "graphrag",
         "upstage-solar",
         "minimax",
+        "qwen",
     ],
 )
 def test_published_series_order_discovery_and_continuation(monkeypatch, series_id) -> None:

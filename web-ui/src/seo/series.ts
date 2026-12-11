@@ -214,6 +214,27 @@ export const BLOG_SERIES: Record<string, BlogSeries> = {
       alt: 'MiniMax 로고',
     },
   },
+  qwen: {
+    title: 'Qwen 논문 리뷰 시리즈',
+    description:
+      'Qwen 팀이 공개한 언어 모델 보고서를 공개 순서로 읽습니다. '
+      + '첫 Qwen에서 출발해 Qwen2·Qwen2.5, 1M 토큰 문맥으로 늘린 Qwen2.5-1M, 사고·비사고 모드를 한 모델에 합친 Qwen3, '
+      + 'SDPA 출력에 게이트를 단 Gated Attention을 거쳐 Qwen3.8-Next 구조 보고서로 이어집니다. '
+      + '저자 보고값과 대조 실험으로 확인된 결과를 구분하고, 논문이 밝히지 않은 모델 사이의 계통은 주장하지 않습니다.',
+    slugs: [
+      'qwen',
+      'qwen2',
+      'qwen2-5',
+      'qwen2-5-1m',
+      'qwen3',
+      'gated-attention',
+      'qwen3-8-next',
+    ],
+    hero: {
+      src: '/series/qwen.webp',
+      alt: 'Qwen 로고',
+    },
+  },
 };
 
 /** Return the series id containing a slug, else null. */
