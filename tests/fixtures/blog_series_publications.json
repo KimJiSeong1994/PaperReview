@@ -1,8 +1,9 @@
 {
-  "observed_at": "2026-12-11T05:26:26.943Z",
+  "observed_at": "2026-12-11T09:43:51.000Z",
   "sources": [
     "https://jiphyeonjeon.kr/api/blog/posts?page=1&limit=100",
-    "https://jiphyeonjeon.kr/api/blog/posts?page=2&limit=100"
+    "https://jiphyeonjeon.kr/api/blog/posts?page=2&limit=100",
+    "https://jiphyeonjeon.kr/api/blog/posts?page=3&limit=100"
   ],
   "published_slugs": [
     "a-mem",
@@ -44,7 +45,15 @@
     "decisionrag",
     "declarative-attention",
     "deep-graphrag",
+    "deepseek-llm",
+    "deepseek-r1",
     "deepseek-v2",
+    "deepseek-v3",
+    "deepseek-v3-2",
+    "deepseek-v4",
+    "deepseek-v4-1-flash",
+    "deepseekmath",
+    "deepseekmoe",
     "deepwalk-online-learning-social-representations-review-2026",
     "diachronic-word-embeddings-statistical-laws-semantic-change-review-2026",
     "dynaflow",
@@ -54,6 +63,7 @@
     "dynamic-word-embeddings-dsg-review-2026",
     "dynamic-word-embeddings-evolving-semantic-discovery-review-2026",
     "e-means",
+    "engram",
     "evo-ontology",
     "evolver",
     "explaining-temporal-graph-neural-networks-feature-induced-information-flow-review-2026",
@@ -122,6 +132,7 @@
     "mass",
     "memo",
     "memory-is-reconstructed-not-retrieved-graph-memory-llm-agents",
+    "mhc",
     "mid-harness",
     "minimax-01",
     "minimax-m1",
@@ -132,6 +143,7 @@
     "moemb",
     "ms-graphrag-global-query-focused-summarization",
     "multi-token-prediction",
+    "native-sparse-attention",
     "p-hacking-extent-consequences",
     "paper-network-graph-hidden-connections-f954b2866fb4",
     "pcm-partial-cross-mapping-eliminates-indirect-causal-influences",

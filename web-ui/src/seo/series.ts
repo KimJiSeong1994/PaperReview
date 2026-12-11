@@ -235,6 +235,33 @@ export const BLOG_SERIES: Record<string, BlogSeries> = {
       alt: 'Qwen 로고',
     },
   },
+  deepseek: {
+    title: 'DeepSeek 논문 리뷰 시리즈',
+    description:
+      'DeepSeek이 공개한 언어 모델 논문을 공개 순서로 읽습니다. '
+      + '스케일링 법칙을 다시 잰 DeepSeek LLM과 전문가를 잘게 나눈 DeepSeekMoE, GRPO를 처음 제안한 DeepSeekMath에서 출발해 '
+      + 'FP8 학습과 MTP의 DeepSeek-V3, 강화학습만으로 추론을 끌어낸 DeepSeek-R1을 지나 '
+      + 'NSA·DSA 희소 어텐션, mHC 잔차 연결, Engram 조건부 메모리를 거쳐 100만 토큰 문맥의 DeepSeek-V4와 V4.1-Flash로 이어집니다. '
+      + '저자 보고값과 대조 실험으로 확인된 결과를 구분하고, 논문이 밝히지 않은 모델 사이의 계통은 주장하지 않습니다. '
+      + 'MLA를 다룬 DeepSeek-V2 리뷰는 효율적 어텐션 시리즈에 있습니다.',
+    slugs: [
+      'deepseek-llm',
+      'deepseekmoe',
+      'deepseekmath',
+      'deepseek-v3',
+      'deepseek-r1',
+      'native-sparse-attention',
+      'deepseek-v3-2',
+      'mhc',
+      'engram',
+      'deepseek-v4',
+      'deepseek-v4-1-flash',
+    ],
+    hero: {
+      src: '/series/deepseek.webp',
+      alt: 'DeepSeek 로고',
+    },
+  },
 };
 
 /** Return the series id containing a slug, else null. */

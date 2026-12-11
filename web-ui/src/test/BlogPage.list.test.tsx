@@ -426,6 +426,7 @@ describe('BlogPage series index', () => {
       '/blog/series/upstage-solar',
       '/blog/series/minimax',
       '/blog/series/qwen',
+      '/blog/series/deepseek',
     ]);
 
     const [sid, series] = entries[0];
