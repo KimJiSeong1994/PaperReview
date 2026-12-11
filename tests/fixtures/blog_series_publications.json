@@ -1,5 +1,5 @@
 {
-  "observed_at": "2026-12-10T17:00:44.522Z",
+  "observed_at": "2026-12-11T04:12:37.762Z",
   "sources": [
     "https://jiphyeonjeon.kr/api/blog/posts?page=1&limit=100",
     "https://jiphyeonjeon.kr/api/blog/posts?page=2&limit=100"
@@ -122,6 +122,12 @@
     "memo",
     "memory-is-reconstructed-not-retrieved-graph-memory-llm-agents",
     "mid-harness",
+    "minimax-01",
+    "minimax-m1",
+    "minimax-m2",
+    "minimax-m4",
+    "minimax-sparse-attention",
+    "minimax-sparse-attention-2",
     "moemb",
     "ms-graphrag-global-query-focused-summarization",
     "multi-token-prediction",
