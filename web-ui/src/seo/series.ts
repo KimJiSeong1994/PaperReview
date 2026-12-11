@@ -262,6 +262,21 @@ export const BLOG_SERIES: Record<string, BlogSeries> = {
       alt: 'DeepSeek 로고',
     },
   },
+  'google-research': {
+    title: 'Google Research 논문 리뷰 시리즈',
+    description:
+      '2026년 12월 Google Research·Google DeepMind 연구자가 참여한 언어 모델 논문을 읽습니다. '
+      + '시간 추론, 비디오 토큰 압축, 단계별 수학 추론을 다룹니다.',
+    slugs: [
+      'regain',
+      'matryovid',
+      'processlid',
+    ],
+    hero: {
+      src: '/series/google-research.webp',
+      alt: 'Google 로고',
+    },
+  },
 };
 
 /** Return the series id containing a slug, else null. */
