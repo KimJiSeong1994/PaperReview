@@ -193,6 +193,27 @@ export const BLOG_SERIES: Record<string, BlogSeries> = {
       alt: 'Solar 모델 로고',
     },
   },
+  minimax: {
+    title: 'MiniMax 논문 리뷰 시리즈',
+    description:
+      'MiniMax가 공개한 기술 보고서를 공개 순서로 읽습니다. '
+      + 'lightning attention 7층마다 소프트맥스 1층을 둔 MiniMax-01과 그 위에서 CISPO로 강화학습을 한 M1에서 출발해, '
+      + '모든 층에 전체 어텐션을 쓴 M2 시리즈, GQA 위에서 블록을 골라 보는 MiniMax Sparse Attention과 그 후속 MSA2, '
+      + 'MSA2를 모든 어텐션 층에 쓴 M4로 이어집니다. '
+      + '저자 보고값과 대조 실험으로 확인된 결과를 구분하고, 논문이 밝히지 않은 설계 전환의 동기는 주장하지 않습니다.',
+    slugs: [
+      'minimax-01',
+      'minimax-m1',
+      'minimax-m2',
+      'minimax-sparse-attention',
+      'minimax-sparse-attention-2',
+      'minimax-m4',
+    ],
+    hero: {
+      src: '/series/minimax.webp',
+      alt: 'MiniMax 로고',
+    },
+  },
 };
 
 /** Return the series id containing a slug, else null. */
