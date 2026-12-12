@@ -860,6 +860,24 @@ def test_google_research_series_preserves_agent_rag_order() -> None:
     assert series["hero"]["src"] == "/series/google-research.webp"
 
 
+def test_sakana_ai_series_preserves_model_research_order() -> None:
+    from routers.seo import BLOG_SERIES
+
+    series = BLOG_SERIES["sakana-ai"]
+    assert series["title"] == "Sakana AI GNN·LLM 논문 리뷰 시리즈"
+    assert series["description"] == (
+        "그래프 신경망(GNN)과 대규모 언어 모델(LLM)을 포함한 Sakana AI의 신경망 연구를 살펴봅니다. "
+        "진화적 모델 병합부터 Transformer Squared와 HiLB-Nets까지, 모델 조합과 구조를 바꾸는 접근을 순서대로 비교합니다."
+    )
+    assert series["slugs"] == [
+        "evolutionary-model-merge",
+        "transformer-squared",
+        "hilbnets",
+    ]
+    assert series["hero"]["src"] == "/series/sakana-ai.webp"
+    assert list(BLOG_SERIES).index("sakana-ai") == list(BLOG_SERIES).index("google-research") + 1
+
+
 @pytest.mark.parametrize(
     "series_id",
     [
@@ -874,6 +892,7 @@ def test_google_research_series_preserves_agent_rag_order() -> None:
         "qwen",
         "deepseek",
         "google-research",
+        "sakana-ai",
     ],
 )
 def test_published_series_order_discovery_and_continuation(monkeypatch, series_id) -> None:
