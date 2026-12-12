@@ -392,7 +392,7 @@ BLOG_SERIES: dict[str, dict] = {
     "google-research": {
         "title": "LLM 에이전트와 RAG 논문 리뷰 시리즈",
         "description": (
-            "LLM 에이전트와 검색 증강 생성(RAG)의 설계와 평가를 다룬 연구를 읽습니다."
+            "LLM 에이전트와 검색 증강 생성(RAG)의 설계와 평가를 다룬 연구를 읽습니다. Google 연구진의 근거 선택, 지리공간 도구 활용, 웹 검색 평가를 차례로 살펴봅니다."
         ),
         "slugs": [
             "recast",
