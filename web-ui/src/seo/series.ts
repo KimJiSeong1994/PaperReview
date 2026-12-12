@@ -263,14 +263,13 @@ export const BLOG_SERIES: Record<string, BlogSeries> = {
     },
   },
   'google-research': {
-    title: 'Google Research 논문 리뷰 시리즈',
+    title: 'LLM 에이전트와 RAG 논문 리뷰 시리즈',
     description:
-      '2026년 12월 Google Research·Google DeepMind 연구자가 참여한 언어 모델 논문을 읽습니다. '
-      + '시간 추론, 비디오 토큰 압축, 단계별 수학 추론을 다룹니다.',
+      'LLM 에이전트와 검색 증강 생성(RAG)의 설계와 평가를 다룬 연구를 읽습니다. Google 연구진의 근거 선택, 지리공간 도구 활용, 웹 검색 평가를 차례로 살펴봅니다.',
     slugs: [
-      'regain',
-      'matryovid',
-      'processlid',
+      'recast',
+      'earth-ai-gra',
+      'deepsearchqa',
     ],
     hero: {
       src: '/series/google-research.webp',
