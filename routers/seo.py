@@ -404,6 +404,22 @@ BLOG_SERIES: dict[str, dict] = {
             "alt": "Google 로고",
         },
     },
+    "sakana-ai": {
+        "title": "Sakana AI GNN·LLM 논문 리뷰 시리즈",
+        "description": (
+            "그래프 신경망(GNN)과 대규모 언어 모델(LLM)을 포함한 Sakana AI의 신경망 연구를 살펴봅니다. "
+            "진화적 모델 병합부터 Transformer Squared와 HiLB-Nets까지, 모델 조합과 구조를 바꾸는 접근을 순서대로 비교합니다."
+        ),
+        "slugs": [
+            "evolutionary-model-merge",
+            "transformer-squared",
+            "hilbnets",
+        ],
+        "hero": {
+            "src": "/series/sakana-ai.webp",
+            "alt": "Sakana AI 로고",
+        },
+    },
 }
 
 

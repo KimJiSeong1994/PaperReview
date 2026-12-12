@@ -428,6 +428,7 @@ describe('BlogPage series index', () => {
       '/blog/series/qwen',
       '/blog/series/deepseek',
       '/blog/series/google-research',
+      '/blog/series/sakana-ai',
     ]);
 
     const [sid, series] = entries[0];
@@ -435,6 +436,13 @@ describe('BlogPage series index', () => {
     expect(card).toHaveAttribute('href', `/blog/series/${sid}`);
     expect(within(card).getByRole('heading', { name: series.title })).toBeInTheDocument();
     expect(within(card).getByText(`아티클 ${series.slugs.length}개`)).toBeInTheDocument();
+
+    const sakanaCard = cards.at(-1)!;
+    expect(sakanaCard).toHaveAttribute('href', '/blog/series/sakana-ai');
+    expect(within(sakanaCard).getByRole('heading', {
+      name: 'Sakana AI GNN·LLM 논문 리뷰 시리즈',
+    })).toBeInTheDocument();
+    expect(within(sakanaCard).getByText('아티클 3개')).toBeInTheDocument();
   });
 
   it('loads older pages so every series can use its actual first-chapter image', async () => {
