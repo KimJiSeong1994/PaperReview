@@ -19,6 +19,7 @@ import {
   detectLang,
   localeFor,
   OG_DEFAULT_IMAGE,
+  videoUrl,
 } from '../seo/structuredData';
 import {
   fetchBlogPosts,
@@ -35,6 +36,7 @@ import {
   invalidateBlogBootstrap,
   isBlogPostDetail,
   type BlogPostDetail,
+  type BlogPostVideo,
 } from '../utils/blogBootstrap';
 
 // ── Types ─────────────────────────────────────────────────────────────
@@ -194,6 +196,36 @@ const BLOG_REMARK_PLUGINS = [[remarkGfm, { singleTilde: false }], remarkMath] sa
 
 function normalizeBlogMarkdown(content: string): string {
   return normalizeDisplayMathFences(normalizeLatexDelimiters(stripLeadingH1(repairCorruptedLatexEscapes(content))));
+}
+
+/** The post's 영상으로 보기 block. Markup mirrors routers/seo.py::_videos_html;
+ *  BlogVideos.test.tsx compares both against one fixture. */
+export function BlogVideos({ videos }: { videos?: BlogPostVideo[] }) {
+  if (!videos?.length) return null;
+  return (
+    <section className="blog-videos">
+      <h2 className="blog-videos-title">영상으로 보기</h2>
+      <ul className="blog-videos-list">
+        {videos.map((video, i) => (
+          <li key={i}>
+            <a className="blog-video-card" href={videoUrl(video)} target="_blank" rel="noopener noreferrer">
+              <img
+                className="blog-video-thumb"
+                src={`https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`}
+                alt=""
+                width={320}
+                height={240}
+                loading="lazy"
+              />
+              {/* The space keeps the link text from reading "ShortsTitle…". */}
+              {video.kind === 'short' && <><span className="blog-video-badge">Shorts</span>{' '}</>}
+              <span className="blog-video-title">{video.title}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 function CategoryBadge({ category }: { category?: string }) {
@@ -1739,6 +1771,8 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
             {normalizeBlogMarkdown(displayedPost.content)}
           </ReactMarkdown>
         </div>
+
+        <BlogVideos videos={selectedPost.videos} />
 
         {renderSeriesNextNav(selectedPost)}
 

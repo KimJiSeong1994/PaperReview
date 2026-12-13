@@ -38,6 +38,7 @@ from .blog import (
     _merged_tag_counts,
     _posts_lock,
     _sort_posts_by_publication,
+    valid_post_videos,
 )
 from .geo_comparisons import load_geo_comparisons
 
@@ -1006,6 +1007,66 @@ def _faq_node(pairs: list[tuple[str, str]], url: str) -> dict:
     }
 
 
+def _video_url(video: dict) -> str:
+    """YouTube page for a post video: the Shorts player for shorts."""
+    if video["kind"] == "short":
+        return f"https://www.youtube.com/shorts/{video['id']}"
+    return f"https://www.youtube.com/watch?v={video['id']}"
+
+
+def _iso_duration(seconds: int) -> str:
+    """ISO 8601 duration for a non-negative second count (187 -> ``PT3M7S``)."""
+    minutes, secs = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    return (
+        "PT"
+        + (f"{hours}H" if hours else "")
+        + (f"{minutes}M" if minutes else "")
+        + (f"{secs}S" if secs or not (hours or minutes) else "")
+    )
+
+
+def _video_object_node(video: dict, excerpt: str) -> dict:
+    """schema.org VideoObject for a post video (mirrors ``videoObjectNode`` in TS)."""
+    url = _video_url(video)
+    node = {
+        "@type": "VideoObject",
+        "name": video["title"],
+        "description": video.get("description") or excerpt,
+        "thumbnailUrl": f"https://i.ytimg.com/vi/{video['id']}/hqdefault.jpg",
+    }
+    if video.get("published_at"):
+        node["uploadDate"] = video["published_at"]
+    if video.get("duration_s") is not None:
+        node["duration"] = _iso_duration(video["duration_s"])
+    node["embedUrl"] = f"https://www.youtube.com/embed/{video['id']}"
+    node["contentUrl"] = url
+    node["url"] = url
+    return node
+
+
+def _videos_html(videos: list[dict]) -> str:
+    """The post's 영상으로 보기 block (mirrors ``BlogVideos`` in BlogPage.tsx)."""
+    if not videos:
+        return ""
+    items = "".join(
+        "<li>"
+        f'<a class="blog-video-card" href="{html.escape(_video_url(v), quote=True)}" '
+        'target="_blank" rel="noopener noreferrer">'
+        '<img class="blog-video-thumb" '
+        f'src="https://i.ytimg.com/vi/{html.escape(v["id"], quote=True)}/hqdefault.jpg" '
+        'alt="" width="320" height="240" loading="lazy"/>'
+        + ('<span class="blog-video-badge">Shorts</span> ' if v["kind"] == "short" else "")
+        + f'<span class="blog-video-title">{html.escape(v["title"], quote=True)}</span>'
+        "</a></li>"
+        for v in videos
+    )
+    return (
+        '<section class="blog-videos"><h2 class="blog-videos-title">영상으로 보기</h2>'
+        f'<ul class="blog-videos-list">{items}</ul></section>'
+    )
+
+
 def _blog_posting_graph(
     post: dict, identity_post: dict | None = None, *, deep_view: bool = False
 ) -> dict:
@@ -1058,6 +1119,9 @@ def _blog_posting_graph(
         posting["isPartOf"] = {
             "@id": f"https://jiphyeonjeon.kr/blog/series/{series_id}#collection"
         }
+    videos = valid_post_videos(post.get("videos"))
+    if videos:
+        posting["video"] = [_video_object_node(v, excerpt) for v in videos]
 
     graph = [_organization_node(), posting]
     # Link the review to the paper it discusses so answer engines can connect
@@ -1557,6 +1621,7 @@ def _render_article(
         f'<div class="blog-detail-tags">{tags_html}</div>'
         f"{series_html}"
         f'<div class="blog-detail-content">{rendered_html}</div>'
+        f"{_videos_html(valid_post_videos(post.get('videos')))}"
         f"{series_next_html}"
         f"{related_html}"
         f"{prevnext_html}"
@@ -2332,6 +2397,10 @@ def _post_markdown(post: dict, canonical: str) -> str:
             f"- Category: {_category_of(post)}",
             f"- Tags: {tags}",
             f"- Excerpt: {post.get('excerpt', '')}",
+            *(
+                f"- Video: {v['title']} — {_video_url(v)}"
+                for v in valid_post_videos(post.get("videos"))
+            ),
             "",
             _demote_headings_and_rules(
                 _normalize_blog_markdown(post.get("content", "")).strip()

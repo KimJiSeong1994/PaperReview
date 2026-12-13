@@ -1,3 +1,13 @@
+/** A YouTube explainer for the post; the API drops invalid entries. */
+export interface BlogPostVideo {
+  id: string;
+  kind: 'video' | 'short';
+  title: string;
+  description?: string | null;
+  published_at?: string | null;
+  duration_s?: number | null;
+}
+
 export interface BlogPostDetail {
   id: string;
   slug: string;
@@ -16,6 +26,7 @@ export interface BlogPostDetail {
   updated_at: string | null;
   published?: boolean;
   has_thumbnail?: boolean;
+  videos?: BlogPostVideo[];
 }
 
 export interface BlogBootstrap {
@@ -75,7 +86,8 @@ export function isBlogPostDetail(
     && typeof post.created_at === 'string'
     && (post.updated_at === undefined || post.updated_at === null || typeof post.updated_at === 'string')
     && (post.published === undefined || typeof post.published === 'boolean')
-    && (post.has_thumbnail === undefined || typeof post.has_thumbnail === 'boolean');
+    && (post.has_thumbnail === undefined || typeof post.has_thumbnail === 'boolean')
+    && (post.videos === undefined || Array.isArray(post.videos));
   return valid && (!requirePublicShape || (
     post.published === true
     && typeof post.has_thumbnail === 'boolean'
