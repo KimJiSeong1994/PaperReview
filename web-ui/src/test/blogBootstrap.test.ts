@@ -48,11 +48,18 @@ describe('blog bootstrap reader', () => {
     expect(readBlogBootstrap(document)?.post).toEqual(post);
   });
 
+  it('accepts a post that carries video links', () => {
+    const withVideos = { ...post, videos: [{ id: 'qiy2MyMMTdo', kind: 'video', title: 'T' }] };
+    install({ version: 1, route: { slug: post.slug }, post: withVideos });
+    expect(readBlogBootstrap(document)?.post).toEqual(withVideos);
+  });
+
   it.each([
     { version: 2, route: { slug: post.slug }, post },
     { version: 1, route: { slug: 'other' }, post },
     { version: 1, route: { slug: post.slug }, post: { ...post, content: 42 } },
     { version: 1, route: { slug: post.slug }, post: { ...post, published: false } },
+    { version: 1, route: { slug: post.slug }, post: { ...post, videos: 'not-a-list' } },
   ])('rejects an unsupported, wrong-route, or malformed payload', (payload) => {
     install(payload);
     expect(readBlogBootstrap(document)).toBeNull();
