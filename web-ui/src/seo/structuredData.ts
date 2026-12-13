@@ -8,6 +8,7 @@ import {
   extractPrimaryPaperReference,
   type BlogPaperReference,
 } from '../utils/blogPaperReference';
+import type { BlogPostVideo } from '../utils/blogBootstrap';
 import { BLOG_SERIES, seriesOf } from './series';
 import { INTRODUCE_FAQ } from './introduceFaq';
 
@@ -45,6 +46,7 @@ export interface BlogPostLike {
   thumbnail_url?: string | null;
   created_at: string;
   updated_at?: string;
+  videos?: BlogPostVideo[];
 }
 
 /** Human-readable section name for a post category (used in JSON-LD articleSection). */
@@ -322,6 +324,38 @@ export function blogAuthorNode(byline?: string | null): Record<string, unknown> 
   return { '@type': 'Person', name };
 }
 
+/** YouTube page for a post video: the Shorts player for shorts. */
+export function videoUrl(video: BlogPostVideo): string {
+  return video.kind === 'short'
+    ? `https://www.youtube.com/shorts/${video.id}`
+    : `https://www.youtube.com/watch?v=${video.id}`;
+}
+
+/** ISO 8601 duration for a non-negative second count (187 -> PT3M7S). */
+function isoDuration(seconds: number): string {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const secs = seconds % 60;
+  return `PT${hours ? `${hours}H` : ''}${minutes ? `${minutes}M` : ''}${secs || !(hours || minutes) ? `${secs}S` : ''}`;
+}
+
+// Mirrors routers/seo.py::_video_object_node, key order included.
+function videoObjectNode(video: BlogPostVideo, excerpt: string): Record<string, unknown> {
+  const url = videoUrl(video);
+  const node: Record<string, unknown> = {
+    '@type': 'VideoObject',
+    name: video.title,
+    description: video.description || excerpt,
+    thumbnailUrl: `https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`,
+  };
+  if (video.published_at) node.uploadDate = video.published_at;
+  if (video.duration_s != null) node.duration = isoDuration(video.duration_s);
+  node.embedUrl = `https://www.youtube.com/embed/${video.id}`;
+  node.contentUrl = url;
+  node.url = url;
+  return node;
+}
+
 // Parse a '## 자주 묻는 질문' section into Q/A pairs -> FAQPage. Empty until a
 // post adds an FAQ section; mirrors routers/seo.py::_extract_faq.
 // No /m flag: $ must mean end-of-string (mirrors Python's \Z). Line starts are
@@ -378,6 +412,9 @@ export function blogPostingGraph(post: BlogPostLike, identityPost: BlogPostLike 
   const seriesId = seriesOf(post.slug);
   if (seriesId) {
     posting.isPartOf = { '@id': `${SITE_URL}/blog/series/${seriesId}#collection` };
+  }
+  if (post.videos?.length) {
+    posting.video = post.videos.map((video) => videoObjectNode(video, post.excerpt));
   }
 
   const graph: Record<string, unknown>[] = [organizationNode(), posting];
