@@ -429,6 +429,7 @@ describe('BlogPage series index', () => {
       '/blog/series/deepseek',
       '/blog/series/google-research',
       '/blog/series/sakana-ai',
+      '/blog/series/moonshot-ai',
     ]);
 
     const [sid, series] = entries[0];
@@ -437,12 +438,19 @@ describe('BlogPage series index', () => {
     expect(within(card).getByRole('heading', { name: series.title })).toBeInTheDocument();
     expect(within(card).getByText(`아티클 ${series.slugs.length}개`)).toBeInTheDocument();
 
-    const sakanaCard = cards.at(-1)!;
+    const sakanaCard = cards.find(card => card.getAttribute('href') === '/blog/series/sakana-ai')!;
     expect(sakanaCard).toHaveAttribute('href', '/blog/series/sakana-ai');
     expect(within(sakanaCard).getByRole('heading', {
       name: 'Sakana AI GNN·LLM·에이전트 논문 리뷰 시리즈',
     })).toBeInTheDocument();
     expect(within(sakanaCard).getByText('아티클 7개')).toBeInTheDocument();
+
+    const moonshotCard = cards.at(-1)!;
+    expect(moonshotCard).toHaveAttribute('href', '/blog/series/moonshot-ai');
+    expect(within(moonshotCard).getByRole('heading', {
+      name: 'Moonshot AI LLM 에이전트·어텐션 논문 리뷰 시리즈',
+    })).toBeInTheDocument();
+    expect(within(moonshotCard).getByText('아티클 3개')).toBeInTheDocument();
   });
 
   it('loads older pages so every series can use its actual first-chapter image', async () => {
