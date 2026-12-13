@@ -3,7 +3,7 @@ import './SiteFooter.css';
 
 // Maintainer profile links shown site-wide for service credibility.
 // Keep in sync with the SSR footer (routers/seo.py::_SITE_FOOTER_HTML)
-// and the Organization sameAs entries in seo/structuredData.ts.
+// and the Organization founder's sameAs entries in seo/structuredData.ts.
 export const GITHUB_PROFILE_URL = 'https://github.com/KimJiSeong1994';
 export const LINKEDIN_PROFILE_URL = 'https://www.linkedin.com/in/jiseong-kim-868218193/';
 export const YOUTUBE_CHANNEL_URL = 'https://www.youtube.com/channel/UC_MT1i-VXfY9Mbocwd3qGSw';

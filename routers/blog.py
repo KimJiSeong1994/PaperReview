@@ -18,7 +18,7 @@ import uuid
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 # Post categories. "engineering" is the default so legacy posts and
 # admin-authored product/dev writeups fall here; paper reviews are opt-in.
@@ -28,7 +28,15 @@ VALID_CATEGORIES: frozenset[str] = frozenset({"paper-review", "engineering"})
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from filelock import FileLock
-from pydantic import BaseModel, Field, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    SerializerFunctionWrapHandler,
+    ValidationError,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from .deps import get_admin_user, get_optional_user
 from .indexnow import post_url as _indexnow_post_url, submit_async as _indexnow_submit_async
@@ -400,11 +408,67 @@ class PostSummary(BaseModel):
     snippet: Optional[str] = None
 
 
+class PostVideo(BaseModel):
+    """A YouTube explainer video linked from a post (content-repo ``videos``)."""
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{11}$")
+    kind: Literal["video", "short"]
+    title: str = Field(min_length=1)
+    description: Optional[str] = None
+    published_at: Optional[str] = None
+    duration_s: Optional[int] = Field(None, ge=0, strict=True)
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def _one_line_title(cls, value: object) -> object:
+        """Collapse whitespace: a newline in a title would start a new line in the markdown."""
+        return " ".join(value.split()) if isinstance(value, str) else value
+
+
+def valid_post_videos(value: object) -> list[dict]:
+    """Return the entries of a post's ``videos`` that validate as PostVideo.
+
+    Invalid entries (bad id, unknown kind, missing title) are dropped rather
+    than failing the whole post, so one typo in the content repo cannot 500
+    the page.
+    """
+    videos: list[dict] = []
+    for item in value if isinstance(value, list) else []:
+        try:
+            videos.append(PostVideo.model_validate(item).model_dump())
+        except ValidationError:
+            continue
+    return videos
+
+
 class PostDetail(PostSummary):
     """Full post including markdown content and thumbnail."""
     content: str
     deep_content: Optional[str] = None
     deep_reading_time_min: Optional[int] = None
+    videos: Optional[list[PostVideo]] = None
+
+    @model_serializer(mode="wrap")
+    def _omit_absent_videos(self, handler: SerializerFunctionWrapHandler):  # noqa: ANN202
+        """Leave ``videos`` out when a post has none.
+
+        Posts without videos then serialize exactly as before; the SSR
+        bootstrap payload embeds this dump. A wrap serializer rather than
+        ``Field(exclude_if=...)``, which needs pydantic >= 2.11 — requirements.txt
+        does not pin pydantic, so the host may run an older 2.x.
+
+        No return annotation on purpose: with one, pydantic documents the
+        response as a bare object and OpenAPI loses every PostDetail field.
+        """
+        data: dict[str, Any] = handler(self)
+        if data.get("videos") is None:
+            data.pop("videos", None)
+        return data
+
+    @field_validator("videos", mode="before")
+    @classmethod
+    def _drop_invalid_videos(cls, value: object) -> list[dict] | None:
+        """Keep only valid video entries; none left means no ``videos`` key."""
+        return valid_post_videos(value) or None
 
     @model_validator(mode="after")
     def _derive_has_thumbnail(self) -> "PostDetail":

@@ -1,0 +1,46 @@
+{
+  "_comment": "Shared by tests/test_post_videos.py and src/test/BlogVideos.test.tsx: the SSR (routers/seo.py) and React renderers, and both BlogPosting builders, must each produce exactly these values.",
+  "excerpt": "A-MEM 논문 리뷰",
+  "videos": [
+    {
+      "id": "qiy2MyMMTdo",
+      "kind": "video",
+      "title": "AI에게 대화를 다 보여 주면 더 잘 기억할까? | A-MEM",
+      "description": "A-MEM은 LLM 에이전트의 기억을 노트로 엮습니다.",
+      "published_at": "2026-11-12T06:50:14-08:00",
+      "duration_s": 187
+    },
+    {
+      "id": "Oo_rR2nHz40",
+      "kind": "short",
+      "title": "\"기억\" & <노트> 'Zettelkasten'"
+    }
+  ],
+  "html": "<section class=\"blog-videos\"><h2 class=\"blog-videos-title\">영상으로 보기</h2><ul class=\"blog-videos-list\"><li><a class=\"blog-video-card\" href=\"https://www.youtube.com/watch?v=qiy2MyMMTdo\" target=\"_blank\" rel=\"noopener noreferrer\"><img class=\"blog-video-thumb\" src=\"https://i.ytimg.com/vi/qiy2MyMMTdo/hqdefault.jpg\" alt=\"\" width=\"320\" height=\"240\" loading=\"lazy\"/><span class=\"blog-video-title\">AI에게 대화를 다 보여 주면 더 잘 기억할까? | A-MEM</span></a></li><li><a class=\"blog-video-card\" href=\"https://www.youtube.com/shorts/Oo_rR2nHz40\" target=\"_blank\" rel=\"noopener noreferrer\"><img class=\"blog-video-thumb\" src=\"https://i.ytimg.com/vi/Oo_rR2nHz40/hqdefault.jpg\" alt=\"\" width=\"320\" height=\"240\" loading=\"lazy\"/><span class=\"blog-video-badge\">Shorts</span> <span class=\"blog-video-title\">&quot;기억&quot; &amp; &lt;노트&gt; &#x27;Zettelkasten&#x27;</span></a></li></ul></section>",
+  "video_ld": [
+    {
+      "@type": "VideoObject",
+      "name": "AI에게 대화를 다 보여 주면 더 잘 기억할까? | A-MEM",
+      "description": "A-MEM은 LLM 에이전트의 기억을 노트로 엮습니다.",
+      "thumbnailUrl": "https://i.ytimg.com/vi/qiy2MyMMTdo/hqdefault.jpg",
+      "uploadDate": "2026-11-12T06:50:14-08:00",
+      "duration": "PT3M7S",
+      "embedUrl": "https://www.youtube.com/embed/qiy2MyMMTdo",
+      "contentUrl": "https://www.youtube.com/watch?v=qiy2MyMMTdo",
+      "url": "https://www.youtube.com/watch?v=qiy2MyMMTdo"
+    },
+    {
+      "@type": "VideoObject",
+      "name": "\"기억\" & <노트> 'Zettelkasten'",
+      "description": "A-MEM 논문 리뷰",
+      "thumbnailUrl": "https://i.ytimg.com/vi/Oo_rR2nHz40/hqdefault.jpg",
+      "embedUrl": "https://www.youtube.com/embed/Oo_rR2nHz40",
+      "contentUrl": "https://www.youtube.com/shorts/Oo_rR2nHz40",
+      "url": "https://www.youtube.com/shorts/Oo_rR2nHz40"
+    }
+  ],
+  "markdown_lines": [
+    "- Video: AI에게 대화를 다 보여 주면 더 잘 기억할까? | A-MEM — https://www.youtube.com/watch?v=qiy2MyMMTdo",
+    "- Video: \"기억\" & <노트> 'Zettelkasten' — https://www.youtube.com/shorts/Oo_rR2nHz40"
+  ]
+}

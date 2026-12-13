@@ -106,6 +106,7 @@ ${faqHtml('en')}
           <p>Jiphyeonjeon Agent is an optional open-source extension installed separately from the web app.</p>
           <p><a href="https://github.com/KimJiSeong1994/jiphyeonjeon-agent">View installation instructions and source</a></p>
         </section>
+        <p id="maker">Built and run by Jiseong (AI Researcher @ BIGVALUE) · <a href="https://github.com/KimJiSeong1994" rel="me noopener noreferrer">GitHub</a> · <a href="https://www.linkedin.com/in/jiseong-kim-868218193/" rel="me noopener noreferrer">LinkedIn</a></p>
         <nav aria-label="Main pages">
           <a href="/">Home</a> · <a href="/blog">Research blog</a> · <a href="/blog/category/paper-review">Public paper reviews</a>
         </nav>
@@ -168,6 +169,7 @@ ${faqHtml('ko')}
           <p>집현전 Agent는 웹 서비스와 별도로 설치하는 오픈소스 확장입니다.</p>
           <p><a href="https://github.com/KimJiSeong1994/jiphyeonjeon-agent">집현전 Agent 설치와 소스 보기</a></p>
         </section>
+        <p id="maker">만들고 운영하는 사람: Jiseong (AI Researcher @ BIGVALUE) · <a href="https://github.com/KimJiSeong1994" rel="me noopener noreferrer">GitHub</a> · <a href="https://www.linkedin.com/in/jiseong-kim-868218193/" rel="me noopener noreferrer">LinkedIn</a></p>
         <nav aria-label="주요 페이지">
           <a href="/">홈</a> · <a href="/blog">연구 블로그</a> · <a href="/blog/category/paper-review">공개 논문 리뷰</a>
         </nav>

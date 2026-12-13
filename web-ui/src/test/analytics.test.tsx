@@ -123,6 +123,37 @@ describe('GA4 privacy-safe measurement', () => {
     ]);
   });
 
+  it('pins the title, referrer and location gtag would otherwise read from the document', () => {
+    // The consent banner promises that paper titles, search terms and private
+    // URLs are not sent; gtag attaches all three to every hit by default.
+    document.title = 'Secret Paper Title | Jiphyeonjeon Paper Viewer';
+    window.history.pushState({}, '', '/share/secret-token?q=secret-query');
+    Object.defineProperty(document, 'referrer', {
+      configurable: true,
+      value: 'https://search.example/find?q=secret-referrer',
+    });
+
+    try {
+      setAnalyticsConsent('granted');
+      trackPageView('/blog/public-slug?q=secret-query');
+    } finally {
+      Object.defineProperty(document, 'referrer', { configurable: true, value: '' });
+      window.history.pushState({}, '', '/');
+    }
+
+    const commands = pushedEvents();
+    const sets = commands.filter((command) => command[0] === 'set').map((command) => command[1]);
+    expect(sets[0]).toEqual({
+      page_title: 'Jiphyeonjeon',
+      page_location: 'http://localhost:3000/private',
+      page_referrer: 'https://search.example/',
+    });
+    // Events fired after a page view inherit that page's sanitized location.
+    expect(sets[1]).toEqual({ page_location: 'http://localhost:3000/blog/public-slug' });
+    expect(commands.findIndex((c) => c[0] === 'set')).toBeGreaterThan(commands.findIndex((c) => c[0] === 'config'));
+    expect(JSON.stringify(commands)).not.toMatch(/secret/i);
+  });
+
   it('emits deduped page_view events without raw query strings or private tokens', () => {
     setAnalyticsConsent('granted');
 
@@ -199,5 +230,12 @@ describe('GA4 privacy-safe measurement', () => {
     });
     expect(JSON.stringify(pageViews)).not.toContain('secret');
     expect(JSON.stringify(pageViews)).not.toContain('token-123');
+    // Each page view also updates the location later events inherit; the
+    // private route that followed left it on the last public page.
+    const locations = pushedEvents()
+      .filter((command) => command[0] === 'set')
+      .map((command) => (command[1] as Record<string, string>).page_location);
+    expect(locations.at(-1)).toBe('http://localhost:3000/blog/public');
+    expect(JSON.stringify(pushedEvents())).not.toContain('token-123');
   });
 });

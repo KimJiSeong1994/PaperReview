@@ -324,6 +324,17 @@ describe('BlogPage detail layout', () => {
     expect(heading.nextElementSibling!.classList.contains('body-toc-list')).toBe(true);
   });
 
+  it('places the 영상으로 보기 block after the body and before the series nav', async () => {
+    await renderDetail(post(SERIES_SLUG, CONTENT, {
+      videos: [{ id: 'qiy2MyMMTdo', kind: 'video', title: 'A-MEM 영상' }],
+    }));
+
+    const link = await screen.findByRole('link', { name: 'A-MEM 영상' });
+    expect(link).toHaveAttribute('href', 'https://www.youtube.com/watch?v=qiy2MyMMTdo');
+    expect(childIndexOf('.blog-detail-content')).toBeLessThan(childIndexOf('.blog-videos'));
+    expect(childIndexOf('.blog-videos')).toBeLessThan(childIndexOf('.blog-series-next'));
+  });
+
   it('renders no sidebar index below the wide-viewport breakpoint', async () => {
     stubViewport(false);
     await renderDetail(post('deepwalk', CONTENT));

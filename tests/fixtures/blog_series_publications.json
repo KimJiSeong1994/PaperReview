@@ -1,5 +1,5 @@
 {
-  "observed_at": "2026-12-13T10:17:56.823274+00:00",
+  "observed_at": "2026-12-13T13:34:39.777160+00:00",
   "sources": [
     "https://jiphyeonjeon.kr/api/blog/posts?page=1&limit=100",
     "https://jiphyeonjeon.kr/api/blog/posts?page=2&limit=100",
@@ -121,6 +121,8 @@
     "is-attention-interpretable",
     "jev-as-a-judge",
     "jiphyeonjeon-agent-mcp-tool-surface-a7c9e3d4b821",
+    "kimi-k2",
+    "kimi-k2-5",
     "kimi-linear",
     "knowledge-graph-prompting-multi-document-qa",
     "kronlstm",
