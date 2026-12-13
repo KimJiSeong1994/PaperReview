@@ -10,6 +10,10 @@ export const YOUTUBE_CHANNEL_URL = 'https://www.youtube.com/channel/UC_MT1i-VXfY
 
 export const SITE_FOOTER_BRAND = '© Jiphyeonjeon (집현전)';
 
+// A static file (web-ui/public/privacy/index.html), not a React route: a
+// router <Link> would land on the catch-all home route, so it needs a page load.
+export const PRIVACY_POLICY_PATH = '/privacy/';
+
 // The whole footer, mirrored byte-for-byte by _SITE_FOOTER_HTML in
 // routers/seo.py so crawlers on SSR pages see the same links.
 // tests/test_site_footer_sync.py enforces that. Every label here is Korean,
@@ -26,6 +30,7 @@ export const SITE_FOOTER_COLUMNS: {
       { href: '/', label: '논문 물어보기' },
       { href: '/ko/introduce/', label: '서비스 소개' },
       { href: YOUTUBE_CHANNEL_URL, label: 'YouTube' },
+      { href: PRIVACY_POLICY_PATH, label: '개인정보 처리방침' },
     ],
   },
   {
@@ -59,6 +64,8 @@ function SiteFooter() {
                     <a href={link.href} target="_blank" rel="me noopener noreferrer">
                       {link.label}
                     </a>
+                  ) : link.href === PRIVACY_POLICY_PATH ? (
+                    <a href={link.href}>{link.label}</a>
                   ) : (
                     <Link to={link.href}>{link.label}</Link>
                   )}

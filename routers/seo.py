@@ -114,6 +114,7 @@ _SITE_FOOTER_HTML = (
     '<li><a href="/">논문 물어보기</a></li>'
     '<li><a href="/ko/introduce/">서비스 소개</a></li>'
     f'<li><a href="{YOUTUBE_CHANNEL_URL}" target="_blank" rel="me noopener noreferrer">YouTube</a></li>'
+    '<li><a href="/privacy/">개인정보 처리방침</a></li>'
     "</ul></nav>"
     '<nav class="site-footer-column" aria-label="블로그">'
     '<p class="site-footer-heading">블로그</p><ul class="site-footer-list">'
@@ -2031,6 +2032,7 @@ async def sitemap() -> Response:
         f"  <url><loc>{SITE_URL}/</loc><priority>1.0</priority></url>",
         f"  <url><loc>{SITE_URL}/introduce/</loc><priority>0.8</priority></url>",
         f"  <url><loc>{SITE_URL}/ko/introduce/</loc><priority>0.8</priority></url>",
+        f"  <url><loc>{SITE_URL}/privacy/</loc><priority>0.3</priority></url>",
         f"  <url><loc>{SITE_URL}/blog</loc>{lm}<priority>0.8</priority></url>",
         # Tag hub: indexable (#220) but invisible to crawlers until listed here.
         f"  <url><loc>{SITE_URL}/blog/tags</loc>{lm}<priority>0.6</priority></url>",

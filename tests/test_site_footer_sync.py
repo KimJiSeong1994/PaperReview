@@ -90,6 +90,20 @@ def test_pre_hydration_footers_carry_the_same_external_links() -> None:
         link = f'<a href="{href}" rel="me noopener noreferrer">'
         assert shell.count(link) == 1, href
         assert prerender.count(link) == 2, href  # English and Korean templates
+    privacy = '<a href="/privacy/">개인정보 처리방침</a>'
+    assert shell.count(privacy) == 1
+    assert prerender.count(privacy) == 2
+
+
+def test_privacy_page_carries_the_ssr_footer_verbatim() -> None:
+    """The static /privacy/ page hand-writes the footer; it must match the SSR copy."""
+    page = Path("web-ui/public/privacy/index.html").read_text(encoding="utf-8")
+    assert _SITE_FOOTER_HTML in page
+
+
+def test_privacy_link_is_in_both_copies() -> None:
+    for _, columns in (_parse_tsx_footer(), _parse_ssr_footer()):
+        assert ("/privacy/", "개인정보 처리방침") in columns[0][1]
 
 
 def test_parsers_read_the_real_files() -> None:
@@ -97,6 +111,6 @@ def test_parsers_read_the_real_files() -> None:
     for brand, columns in (_parse_tsx_footer(), _parse_ssr_footer()):
         assert brand == "© Jiphyeonjeon (집현전)"
         assert [heading for heading, _ in columns] == ["집현전", "블로그", "만든 사람"]
-        assert sum(len(links) for _, links in columns) == 8
+        assert sum(len(links) for _, links in columns) == 9
         assert all(href and label for _, links in columns for href, label in links)
         assert ast.literal_eval(repr(columns)) == columns
