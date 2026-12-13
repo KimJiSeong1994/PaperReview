@@ -4,6 +4,8 @@ Hermetic: posts are injected by patching ``routers.seo._load_posts``; no
 network access and no real data files are read or written.
 """
 
+import json
+import re
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from pathlib import Path
@@ -19,6 +21,7 @@ from routers.seo import (
     _extract_primary_paper_reference,
     _normalize_blog_markdown,
     _normalize_latex_delimiters,
+    _organization_node,
 )
 
 PUBLISHED_SLUG = "hello-world-abc12345"
@@ -506,8 +509,58 @@ def test_blog_ssr_organization_is_grounded(client: TestClient) -> None:
     """The Organization JSON-LD on an SSR blog page carries sameAs + disambiguation."""
     html = client.get(f"/blog/{PUBLISHED_SLUG}").text
     assert "github.com/KimJiSeong1994/PaperReview" in html
-    assert '"sameAs": ["https://github.com/KimJiSeong1994/PaperReview"]' in html
+    assert "https://www.youtube.com/channel/UC_MT1i-VXfY9Mbocwd3qGSw" in html
     assert "disambiguatingDescription" in html
+
+
+def test_organization_node_is_the_same_entity_on_ssr_pages_and_the_spa_shell() -> None:
+    """One @id, one description: the SSR builder and index.html must not drift.
+
+    They had: blog pages named three sources and one sameAs link while the home
+    page named six sources and three links, under the same ``#organization`` id.
+    """
+    shell = Path("web-ui/index.html").read_text(encoding="utf-8")
+    graph = json.loads(
+        re.search(r'<script type="application/ld\+json" id="home-json-ld">(.*?)</script>', shell, re.S).group(1)
+    )
+    shell_org = next(node for node in graph["@graph"] if node["@type"] == "Organization")
+    assert shell_org == _organization_node()
+
+
+def test_blog_post_is_served_as_markdown_on_request(client: TestClient) -> None:
+    """`Accept: text/markdown` gets the post body; everyone else still gets HTML."""
+    url = f"/blog/{PUBLISHED_SLUG}"
+    html = client.get(url)
+    assert html.headers["content-type"].startswith("text/html")
+    assert "Accept" in html.headers["vary"]
+    assert html.headers["link"] == (
+        f'<https://jiphyeonjeon.kr/blog/{PUBLISHED_SLUG}>; rel="alternate"; type="text/markdown"'
+    )
+
+    markdown = client.get(url, headers={"Accept": "text/markdown, text/html;q=0.9"})
+    assert markdown.status_code == 200
+    assert markdown.headers["content-type"] == "text/markdown; charset=utf-8"
+    assert "Accept" in markdown.headers["vary"]
+    assert "<html" not in markdown.text
+    assert f"- Canonical: https://jiphyeonjeon.kr/blog/{PUBLISHED_SLUG}" in markdown.text
+    # The markdown is the post's llms-full.txt section, not a second format.
+    assert markdown.text.strip() in client.get("/llms-full.txt").text
+
+    missing = client.get("/blog/no-such-post", headers={"Accept": "text/markdown"})
+    assert missing.status_code == 404
+
+
+def test_markdown_alternate_of_a_deep_view_is_the_deep_view(monkeypatch) -> None:
+    """A deep view that is not indexed keeps the easy canonical, but its markdown is its own."""
+    post = dict(_FIXED_POSTS[0], content="# Easy\n\n쉬운 본문.", deep_content="# Deep\n\n상세 본문.")
+    monkeypatch.setattr("routers.seo._load_posts", lambda: [post])
+    monkeypatch.setattr("routers.seo._load_deleted", lambda: set())
+    client = TestClient(app)
+    url = f"/blog/{PUBLISHED_SLUG}?view=deep"
+
+    link = client.get(url).headers["link"]
+    assert link.startswith(f"<https://jiphyeonjeon.kr{url}>")
+    assert "상세 본문." in client.get(url, headers={"Accept": "text/markdown"}).text
 
 
 def test_ssr_pages_render_site_footer_with_profile_links(client: TestClient) -> None:

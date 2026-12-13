@@ -22,9 +22,10 @@ import re
 from datetime import datetime
 from email.utils import format_datetime
 from pathlib import Path
-from urllib.parse import urlencode
+from typing import Annotated
+from urllib.parse import quote, urlencode
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Header
 from fastapi.responses import HTMLResponse, Response
 from markdown_it import MarkdownIt
 
@@ -99,6 +100,8 @@ ORG_ID = "https://jiphyeonjeon.kr/#organization"
 # sync with web-ui/src/components/SiteFooter.tsx and structuredData.ts.
 GITHUB_PROFILE_URL = "https://github.com/KimJiSeong1994"
 LINKEDIN_PROFILE_URL = "https://www.linkedin.com/in/jiseong-kim-868218193/"
+# The channel-id URL is the one YouTube declares canonical; the @handle can be renamed.
+YOUTUBE_CHANNEL_URL = "https://www.youtube.com/channel/UC_MT1i-VXfY9Mbocwd3qGSw"
 
 # Pre-hydration footer appended inside #root on SSR pages so non-JS crawlers
 # and users see the same links the React SiteFooter renders. Only Korean
@@ -110,6 +113,7 @@ _SITE_FOOTER_HTML = (
     '<p class="site-footer-heading">집현전</p><ul class="site-footer-list">'
     '<li><a href="/">논문 물어보기</a></li>'
     '<li><a href="/ko/introduce/">서비스 소개</a></li>'
+    f'<li><a href="{YOUTUBE_CHANNEL_URL}" target="_blank" rel="me noopener noreferrer">YouTube</a></li>'
     "</ul></nav>"
     '<nav class="site-footer-column" aria-label="블로그">'
     '<p class="site-footer-heading">블로그</p><ul class="site-footer-list">'
@@ -875,7 +879,8 @@ def _organization_node() -> dict:
         "url": "https://jiphyeonjeon.kr",
         "description": (
             "AI-powered academic paper search and multi-agent deep-review web app "
-            "for researchers, covering arXiv, Google Scholar and OpenAlex."
+            "for researchers, covering arXiv, Google Scholar, OpenAlex, DBLP, "
+            "Connected Papers, and Korean academic search."
         ),
         "disambiguatingDescription": (
             "A modern AI research tool; not the 15th-century Joseon-dynasty royal "
@@ -883,6 +888,9 @@ def _organization_node() -> dict:
         ),
         "sameAs": [
             "https://github.com/KimJiSeong1994/PaperReview",
+            YOUTUBE_CHANNEL_URL,
+            GITHUB_PROFILE_URL,
+            LINKEDIN_PROFILE_URL,
         ],
         "logo": {
             "@type": "ImageObject",
@@ -1682,11 +1690,14 @@ async def blog_tags_ssr() -> HTMLResponse:
 async def blog_post_ssr(
     slug: str,
     view: str | None = None,
-) -> HTMLResponse:
+    accept: Annotated[str, Header()] = "",
+) -> Response:
     """Server-render a single blog post.
 
     Returns a ``noindex`` page with status 410 when the slug was deleted
     (present in the tombstone), or 404 when it is unpublished or unknown.
+    A client that asks for ``Accept: text/markdown`` gets the post as markdown
+    instead of the HTML document (the same section llms-full.txt carries).
     """
     with _posts_lock:
         posts = _load_posts()
@@ -1751,6 +1762,15 @@ async def blog_post_ssr(
         seo_title += " · 상세 읽기" if reading_view == "deep" else " · 쉬운 읽기"
         if reading_view == "deep":
             canonical += "?view=deep"
+    markdown_url = f"{SITE_URL}/blog/{slug}" + ("?view=deep" if reading_view == "deep" else "")
+    # Substring match on purpose: browsers never send text/markdown, and an
+    # agent that lists it wants it. No q-value parsing.
+    if "text/markdown" in accept.lower():
+        return Response(
+            content=_post_markdown(displayed_post, canonical) + "\n",
+            media_type="text/markdown; charset=utf-8",
+            headers={"Cache-Control": "no-store", "Vary": "Accept"},
+        )
     document = _build_document(
         title=seo_title,
         description=seo_description,
@@ -1776,7 +1796,18 @@ async def blog_post_ssr(
         modified_time=post.get("updated_at") or post.get("created_at") or None,
         blog_post=post,
     )
-    return HTMLResponse(content=document, status_code=200, headers={"Cache-Control": "no-store"})
+    return HTMLResponse(
+        content=document,
+        status_code=200,
+        headers={
+            "Cache-Control": "no-store",
+            "Vary": "Accept",
+            # This same view as markdown — not `canonical`, which stays on the
+            # easy page for a deep view that is not indexed. quote(): a
+            # non-ASCII slug must not become an unencodable header.
+            "Link": f'<{quote(markdown_url, safe=":/?=")}>; rel="alternate"; type="text/markdown"',
+        },
+    )
 
 
 @router.api_route("/blog", methods=["GET", "HEAD"], response_class=HTMLResponse)
@@ -2200,6 +2231,7 @@ async def llms_txt() -> Response:
         "tool and is unrelated to the 15th-century Joseon-dynasty royal institute "
         "(Hall of Worthies) of the same name.\n"
         "Source: https://github.com/KimJiSeong1994/PaperReview\n"
+        f"Video explainers of the reviewed papers (Korean): {YOUTUBE_CHANNEL_URL}\n"
         "\n"
         "## Capabilities\n"
         "- Conversational paper research: ask in plain language; each conversation is "
@@ -2245,6 +2277,8 @@ async def llms_txt() -> Response:
         f"- [RSS feed]({SITE_URL}/feed.xml)\n"
         f"- [Sitemap]({SITE_URL}/sitemap.xml)\n"
         f"- [Full blog text index]({SITE_URL}/llms-full.txt)\n"
+        "- Any single post as markdown: request its /blog/{slug} URL with "
+        "`Accept: text/markdown`\n"
     )
     return Response(
         content=body,
@@ -2286,6 +2320,26 @@ def _demote_headings_and_rules(markdown: str) -> str:
     return "\n".join(out)
 
 
+def _post_markdown(post: dict, canonical: str) -> str:
+    """Return one post as markdown: ``# title``, metadata list, demoted body."""
+    tags = ", ".join(str(t) for t in post.get("tags", []))
+    return "\n".join(
+        [
+            f"# {post.get('title', '')}",
+            "",
+            f"- Canonical: {canonical}",
+            f"- Date: {_format_date(post)}",
+            f"- Category: {_category_of(post)}",
+            f"- Tags: {tags}",
+            f"- Excerpt: {post.get('excerpt', '')}",
+            "",
+            _demote_headings_and_rules(
+                _normalize_blog_markdown(post.get("content", "")).strip()
+            ),
+        ]
+    )
+
+
 @router.api_route("/llms-full.txt", methods=["GET", "HEAD"])
 async def llms_full_txt() -> Response:
     """Return the complete markdown body of every published blog post.
@@ -2314,34 +2368,8 @@ async def llms_full_txt() -> Response:
         ),
     ]
     for post in published:
-        title = post.get("title", "")
-        slug = post.get("slug", "")
-        excerpt = post.get("excerpt", "")
-        tags = ", ".join(str(t) for t in post.get("tags", []))
-        category = _category_of(post)
-        date = _format_date(post)
-        canonical = f"{SITE_URL}/blog/{slug}"
-        content = _demote_headings_and_rules(
-            _normalize_blog_markdown(post.get("content", "")).strip()
-        )
-        sections.append(
-            "\n".join(
-                [
-                    "",
-                    "---",
-                    "",
-                    f"# {title}",
-                    "",
-                    f"- Canonical: {canonical}",
-                    f"- Date: {date}",
-                    f"- Category: {category}",
-                    f"- Tags: {tags}",
-                    f"- Excerpt: {excerpt}",
-                    "",
-                    content,
-                ]
-            )
-        )
+        canonical = f"{SITE_URL}/blog/{post.get('slug', '')}"
+        sections.append("\n".join(["", "---", "", _post_markdown(post, canonical)]))
 
     body = "\n".join(sections).rstrip() + "\n"
     return Response(

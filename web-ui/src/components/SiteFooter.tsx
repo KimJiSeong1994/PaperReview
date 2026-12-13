@@ -6,6 +6,7 @@ import './SiteFooter.css';
 // and the Organization sameAs entries in seo/structuredData.ts.
 export const GITHUB_PROFILE_URL = 'https://github.com/KimJiSeong1994';
 export const LINKEDIN_PROFILE_URL = 'https://www.linkedin.com/in/jiseong-kim-868218193/';
+export const YOUTUBE_CHANNEL_URL = 'https://www.youtube.com/channel/UC_MT1i-VXfY9Mbocwd3qGSw';
 
 export const SITE_FOOTER_BRAND = '© Jiphyeonjeon (집현전)';
 
@@ -24,6 +25,7 @@ export const SITE_FOOTER_COLUMNS: {
     links: [
       { href: '/', label: '논문 물어보기' },
       { href: '/ko/introduce/', label: '서비스 소개' },
+      { href: YOUTUBE_CHANNEL_URL, label: 'YouTube' },
     ],
   },
   {

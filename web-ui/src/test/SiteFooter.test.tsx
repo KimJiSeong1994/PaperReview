@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import SiteFooter, {
   GITHUB_PROFILE_URL,
   LINKEDIN_PROFILE_URL,
+  YOUTUBE_CHANNEL_URL,
 } from '../components/SiteFooter';
 
 function renderFooter(entry = '/') {
@@ -32,6 +33,7 @@ describe('SiteFooter', () => {
     expect(href('태그 전체 보기')).toBe('/blog/tags');
     expect(href('GitHub')).toBe(GITHUB_PROFILE_URL);
     expect(href('LinkedIn')).toBe(LINKEDIN_PROFILE_URL);
+    expect(href('YouTube')).toBe(YOUTUBE_CHANNEL_URL);
   });
 
   it('routes internal links through the SPA and opens profiles off-site', () => {
@@ -43,7 +45,7 @@ describe('SiteFooter', () => {
       expect(link.getAttribute('href')?.startsWith('/')).toBe(true);
       expect(link.getAttribute('target')).toBeNull();
     }
-    for (const name of ['GitHub', 'LinkedIn']) {
+    for (const name of ['GitHub', 'LinkedIn', 'YouTube']) {
       const link = screen.getByRole('link', { name });
       expect(link.getAttribute('target')).toBe('_blank');
       expect(link.getAttribute('rel')).toBe('me noopener noreferrer');

@@ -66,8 +66,12 @@ export function organizationNode(): Record<string, unknown> {
     disambiguatingDescription:
       'A modern AI research tool; not the 15th-century Joseon-dynasty royal '
       + 'research institute of the same name (the Hall of Worthies).',
+    // Same four in routers/seo.py and web-ui/index.html; tests compare all three.
     sameAs: [
       'https://github.com/KimJiSeong1994/PaperReview',
+      'https://www.youtube.com/channel/UC_MT1i-VXfY9Mbocwd3qGSw',
+      'https://github.com/KimJiSeong1994',
+      'https://www.linkedin.com/in/jiseong-kim-868218193/',
     ],
     logo: {
       '@type': 'ImageObject',

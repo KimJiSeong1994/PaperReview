@@ -62,6 +62,9 @@ describe('organizationNode', () => {
     const node = organizationNode();
     expect(node.sameAs).toEqual([
       'https://github.com/KimJiSeong1994/PaperReview',
+      'https://www.youtube.com/channel/UC_MT1i-VXfY9Mbocwd3qGSw',
+      'https://github.com/KimJiSeong1994',
+      'https://www.linkedin.com/in/jiseong-kim-868218193/',
     ]);
     expect(typeof node.description).toBe('string');
     // Must disambiguate from the historical Joseon-dynasty institute for AI engines.
@@ -157,6 +160,14 @@ describe('introduce FAQ and copies kept in sync', () => {
     const app = graph['@graph'].find((node: { '@type': string }) => node['@type'] === 'WebApplication');
     expect(app.description).toBe(APP_DESCRIPTION);
     expect(app.featureList).toEqual(APP_FEATURES);
+  });
+
+  // The shell is what crawlers that skip JavaScript read; SEOHead swaps in
+  // homeGraph() after hydration. Under one @id they have to be one entity.
+  it('keeps index.html\'s Organization node identical to organizationNode', () => {
+    const graph = JSON.parse(indexHtml.match(/<script type="application\/ld\+json" id="home-json-ld">([\s\S]*?)<\/script>/)![1]);
+    const org = graph['@graph'].find((node: { '@type': string }) => node['@type'] === 'Organization');
+    expect(org).toEqual(organizationNode());
   });
 });
 

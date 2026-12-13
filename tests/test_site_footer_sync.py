@@ -75,10 +75,21 @@ def test_external_profile_links_open_safely_in_both_copies() -> None:
         (href, tag)
         for href, tag in re.findall(r'<a href="(https?://[^"]+)"([^>]*)>', _SITE_FOOTER_HTML)
     ]
-    assert len(external) == 2
+    assert len(external) == 3
     for href, tag in external:
         assert 'rel="me noopener noreferrer"' in tag, href
         assert 'target="_blank"' in tag, href
+
+
+def test_pre_hydration_footers_carry_the_same_external_links() -> None:
+    """index.html and both prerendered introduce pages hand-write their footer."""
+    external = re.findall(r'<a href="(https?://[^"]+)"', _SITE_FOOTER_HTML)
+    shell = Path("web-ui/index.html").read_text(encoding="utf-8")
+    prerender = Path("web-ui/scripts/create-static-routes.mjs").read_text(encoding="utf-8")
+    for href in external:
+        link = f'<a href="{href}" rel="me noopener noreferrer">'
+        assert shell.count(link) == 1, href
+        assert prerender.count(link) == 2, href  # English and Korean templates
 
 
 def test_parsers_read_the_real_files() -> None:
@@ -86,6 +97,6 @@ def test_parsers_read_the_real_files() -> None:
     for brand, columns in (_parse_tsx_footer(), _parse_ssr_footer()):
         assert brand == "© Jiphyeonjeon (집현전)"
         assert [heading for heading, _ in columns] == ["집현전", "블로그", "만든 사람"]
-        assert sum(len(links) for _, links in columns) == 7
+        assert sum(len(links) for _, links in columns) == 8
         assert all(href and label for _, links in columns for href, label in links)
         assert ast.literal_eval(repr(columns)) == columns
