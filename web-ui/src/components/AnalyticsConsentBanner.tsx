@@ -44,11 +44,13 @@ export default function AnalyticsConsentBanner() {
       }}
     >
       <strong style={{ display: 'block', marginBottom: '6px', color: '#fff' }}>
-        개인정보를 보내지 않는 사용 통계
+        사용 통계 수집 안내
       </strong>
       <span>
-        집현전을 개선하는 데 쓰이는 사용 통계를 수집합니다. 검색어, 논문 제목, 비공개 URL,
-        토큰, 계정 식별자는 보내지 않습니다.
+        {/* Keep this true to routers/analytics.py: for a signed-in visitor the
+            server stores the event with the account's username. */}
+        집현전을 개선하는 데 쓰이는 사용 통계를 수집합니다. 검색어, 논문 제목, 비공개 URL은
+        보내지 않습니다. 로그인한 상태에서는 통계가 계정의 사용자 이름과 함께 저장됩니다.
       </span>
       <div style={{ display: 'flex', gap: '8px', marginTop: '12px', justifyContent: 'flex-end' }}>
         <button

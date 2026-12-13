@@ -15,7 +15,9 @@ const unsafeAnalyticsInputs: Array<[string, RegExp]> = [
   ['admin or mypage routes', /['"`]\/(admin|mypage)\b/],
   ['localStorage identity fields', /localStorage\.(getItem|setItem)\(['"`](username|user_role|access_token)['"`]\)/],
   ['paper identifiers', /\b(paper_id|paperId|arxiv_id|doi|bookmarkId|curriculumId)\b/],
-  ['paper titles or document titles', /\b(paperTitle|paper\.title|document\.title|page_title)\b/],
+  // page_title may appear only as the fixed override that stops gtag from
+  // sending the document title (analytics/ga4.ts pinPageContext).
+  ['paper titles or document titles', /\b(paperTitle|paper\.title|document\.title|page_title(?!: GA_PAGE_TITLE\b))\b/],
 ];
 
 function analyticsSourceFiles(): Array<[string, string]> {
