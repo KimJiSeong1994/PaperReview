@@ -107,7 +107,7 @@ def test_introduce_drops_hard_coded_extension_counts() -> None:
 
 def test_introduce_names_its_maker_identically_in_page_static_copy_and_schema() -> None:
     """The visible line, its static mirror and the Organization founder are one claim."""
-    page = Path("web-ui/src/components/LandingSections.tsx").read_text(encoding="utf-8")
+    page = (ROOT / "web-ui" / "src" / "components" / "LandingSections.tsx").read_text(encoding="utf-8")
     static = STATIC_ROUTE_SOURCE.read_text(encoding="utf-8")
     for line in (
         "Built and run by Jiseong (AI Researcher @ BIGVALUE)",
@@ -115,10 +115,19 @@ def test_introduce_names_its_maker_identically_in_page_static_copy_and_schema() 
     ):
         assert line in page
         assert f'<p id="maker">{line}' in static
-    founder = _organization_node()["founder"]
+    organization = _organization_node()
+    founder = organization["founder"]
     assert (founder["name"], founder["jobTitle"], founder["worksFor"]["name"]) == (
         "Jiseong", "AI Researcher", "BIGVALUE"
     )
+    assert founder["@id"] == "https://jiphyeonjeon.kr/introduce/#maker"
+    # The static lines type the profile links by hand; the React line imports them.
+    static_lines = re.findall(r'<p id="maker">.*?</p>', static, re.S)
+    assert len(static_lines) == 2
+    for line in static_lines:
+        assert re.findall(r'<a href="([^"]+)"', line) == founder["sameAs"]
+    # One entity per page: the person's profiles are not also the Organization's.
+    assert not set(founder["sameAs"]) & set(organization["sameAs"])
 
 
 def test_introduce_static_route_keeps_claude_anchor_and_avoids_sample_links() -> None:

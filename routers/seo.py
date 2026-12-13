@@ -889,17 +889,17 @@ def _organization_node() -> dict:
         "sameAs": [
             "https://github.com/KimJiSeong1994/PaperReview",
             YOUTUBE_CHANNEL_URL,
-            GITHUB_PROFILE_URL,
-            LINKEDIN_PROFILE_URL,
         ],
         "logo": {
             "@type": "ImageObject",
             "url": "https://jiphyeonjeon.kr/Jiphyeonjeon_llama.png",
         },
-        # The person who builds and runs the site, as shown on /introduce/.
+        # The person who builds and runs the site, as shown on /introduce/#maker.
+        # Their own profiles hang here, not on the Organization's sameAs: two
+        # @ids claiming the same pages would read as one entity.
         "founder": {
             "@type": "Person",
-            "@id": "https://jiphyeonjeon.kr/#maker",
+            "@id": "https://jiphyeonjeon.kr/introduce/#maker",
             "name": "Jiseong",
             "jobTitle": "AI Researcher",
             "worksFor": {"@type": "Organization", "name": "BIGVALUE"},

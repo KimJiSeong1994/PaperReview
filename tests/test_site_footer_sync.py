@@ -67,7 +67,7 @@ def test_footer_columns_and_links_match() -> None:
 
 
 def test_external_profile_links_open_safely_in_both_copies() -> None:
-    """rel="me" carries the Organization sameAs identity claim; don't drop it."""
+    """rel="me" carries the sameAs identity claims (site and founder); don't drop it."""
     # The SPA renders every off-site link through one JSX branch; SSR spells
     # each out, so check the attributes ride along with each external href.
     assert 'rel="me noopener noreferrer"' in FOOTER_TSX.read_text(encoding="utf-8")
