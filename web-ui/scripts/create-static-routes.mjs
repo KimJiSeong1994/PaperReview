@@ -111,6 +111,7 @@ ${faqHtml('en')}
         </nav>
         <footer>
           <span>© Jiphyeonjeon</span>
+          <a href="https://www.youtube.com/channel/UC_MT1i-VXfY9Mbocwd3qGSw" rel="me noopener noreferrer">YouTube</a> ·
           <a href="https://github.com/KimJiSeong1994" rel="me noopener noreferrer">GitHub</a>
           · <a href="https://www.linkedin.com/in/jiseong-kim-868218193/" rel="me noopener noreferrer">LinkedIn</a>
         </footer>
@@ -172,6 +173,7 @@ ${faqHtml('ko')}
         </nav>
         <footer>
           <span>© Jiphyeonjeon (집현전)</span>
+          <a href="https://www.youtube.com/channel/UC_MT1i-VXfY9Mbocwd3qGSw" rel="me noopener noreferrer">YouTube</a> ·
           <a href="https://github.com/KimJiSeong1994" rel="me noopener noreferrer">GitHub</a>
           · <a href="https://www.linkedin.com/in/jiseong-kim-868218193/" rel="me noopener noreferrer">LinkedIn</a>
         </footer>
