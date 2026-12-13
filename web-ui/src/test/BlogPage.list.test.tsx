@@ -440,9 +440,9 @@ describe('BlogPage series index', () => {
     const sakanaCard = cards.at(-1)!;
     expect(sakanaCard).toHaveAttribute('href', '/blog/series/sakana-ai');
     expect(within(sakanaCard).getByRole('heading', {
-      name: 'Sakana AI GNN·LLM 논문 리뷰 시리즈',
+      name: 'Sakana AI GNN·LLM·에이전트 논문 리뷰 시리즈',
     })).toBeInTheDocument();
-    expect(within(sakanaCard).getByText('아티클 3개')).toBeInTheDocument();
+    expect(within(sakanaCard).getByText('아티클 7개')).toBeInTheDocument();
   });
 
   it('loads older pages so every series can use its actual first-chapter image', async () => {
