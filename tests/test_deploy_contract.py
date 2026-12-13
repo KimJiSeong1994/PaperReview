@@ -538,3 +538,11 @@ def test_nginx_never_lets_browsers_cache_the_spa_shell() -> None:
         assert 'add_header Cache-Control "no-cache";' in block.split("}")[0], block.splitlines()[0]
     prerendered = config[config.index("location ~ \\.html$") :].split("}")[0]
     assert 'add_header Cache-Control "no-cache";' in prerendered
+
+
+def test_nginx_declares_utf8_for_the_html_it_serves() -> None:
+    """Without it the Korean home and /ko/introduce/ decode as ISO-8859-1 in header-trusting clients."""
+    config = (ROOT / "deploy" / "nginx" / "jiphyeonjeon.conf").read_text()
+    site = config[config.index("server_name jiphyeonjeon.kr;") :]
+    # Server level, i.e. before the first location block, so every location inherits it.
+    assert "    charset utf-8;\n" in site[: site.index("\n    location ")]
