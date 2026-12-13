@@ -908,8 +908,15 @@ def test_google_research_series_preserves_agent_rag_order() -> None:
     from routers.seo import BLOG_SERIES
 
     series = BLOG_SERIES["google-research"]
-    assert series["slugs"] == ["recast", "earth-ai-gra", "deepsearchqa"]
+    assert series["slugs"] == [
+        "recast",
+        "earth-ai-gra",
+        "deepsearchqa",
+        "facts-grounding",
+    ]
+    assert len(series["slugs"]) == 4
     assert "검색 증강 생성(RAG)" in series["description"]
+    assert "FACTS Grounding" in series["description"]
     assert series["hero"]["src"] == "/series/google-research.webp"
 
 
@@ -921,8 +928,8 @@ def test_sakana_ai_series_preserves_model_and_agent_research_order() -> None:
     assert series["description"] == (
         "그래프 신경망(GNN)과 대규모 언어 모델(LLM), 에이전트를 포함한 Sakana AI의 연구를 살펴봅니다. "
         "진화적 모델 병합부터 Transformer Squared와 HiLB-Nets까지, 모델 조합과 구조를 바꾸는 접근을 순서대로 비교합니다. "
-        "이어 Evolutionary Context Search, Agentic Scientist, AutoSim, Darwin Gödel Machine을 차례로 읽으며 "
-        "에이전트의 문맥 탐색, 자동화된 과학 연구, 시뮬레이션과 자기 개선을 다룹니다."
+        "이어 Evolutionary Context Search, Agentic Scientist, AutoSim, Darwin Gödel Machine, CoffeeBench를 차례로 읽으며 "
+        "에이전트의 문맥 탐색, 자동화된 과학 연구, 시뮬레이션과 자기 개선, 연구 평가를 다룹니다."
     )
     assert series["slugs"] == [
         "evolutionary-model-merge",
@@ -932,7 +939,9 @@ def test_sakana_ai_series_preserves_model_and_agent_research_order() -> None:
         "agentic-scientist",
         "autosim",
         "darwin-godel-machine",
+        "coffeebench",
     ]
+    assert len(series["slugs"]) == 8
     assert series["hero"]["src"] == "/series/sakana-ai.webp"
     assert list(BLOG_SERIES).index("sakana-ai") == list(BLOG_SERIES).index("google-research") + 1
 
@@ -946,12 +955,75 @@ def test_moonshot_ai_series_preserves_agent_and_depth_attention_order() -> None:
         "Moonshot AI의 대규모 언어 모델과 어텐션 연구를 살펴봅니다. "
         "Kimi K2는 도구 사용을 바탕으로 에이전트 능력을 확장하고, Kimi K2.5는 여러 에이전트가 작업을 병렬로 나누어 수행하는 방식을 다룹니다. "
         "Attention Residuals는 토큰 위치 사이에서 가중치를 계산하는 일반 어텐션과 달리, 층의 깊이 방향으로 이전 표현을 선택해 더하는 잔차 연결을 제안합니다. "
-        "세 논문을 통해 도구를 쓰는 에이전트, 병렬 협업, 토큰 축과 깊이 축의 정보 전달을 구분해 읽습니다."
+        "세 논문을 통해 도구를 쓰는 에이전트, 병렬 협업, 토큰 축과 깊이 축의 정보 전달을 구분하고 Kimi-Dev 코드 연구도 살펴봅니다."
     )
-    assert series["slugs"] == ["kimi-k2", "kimi-k2-5", "attention-residuals"]
+    assert series["slugs"] == ["kimi-k2", "kimi-k2-5", "attention-residuals", "kimi-dev"]
+    assert len(series["slugs"]) == 4
     assert series["hero"]["src"] == "/series/moonshot-ai.webp"
     assert list(BLOG_SERIES).index("moonshot-ai") == list(BLOG_SERIES).index("sakana-ai") + 1
     assert "kimi-linear" in BLOG_SERIES["efficient-attention"]["slugs"]
+
+
+@pytest.mark.parametrize(
+    ("series_id", "slugs", "description_phrase"),
+    [
+        (
+            "minimax",
+            [
+                "minimax-01",
+                "minimax-m1",
+                "minimax-m2",
+                "minimax-sparse-attention",
+                "minimax-sparse-attention-2",
+                "minimax-m4",
+                "minimax-code",
+                "tree-msa",
+            ],
+            "MiniMax-Code와 Tree-MSA",
+        ),
+        (
+            "qwen",
+            [
+                "qwen",
+                "qwen2",
+                "qwen2-5",
+                "qwen2-5-1m",
+                "qwen3",
+                "gated-attention",
+                "qwen3-8-next",
+                "tongyi-deepresearch",
+            ],
+            "Qwen 계열과 별도로 Alibaba의 Tongyi DeepResearch",
+        ),
+        (
+            "deepseek",
+            [
+                "deepseek-llm",
+                "deepseekmoe",
+                "deepseekmath",
+                "deepseek-v3",
+                "deepseek-r1",
+                "native-sparse-attention",
+                "deepseek-v3-2",
+                "mhc",
+                "engram",
+                "deepseek-v4",
+                "deepseek-v4-1-flash",
+                "deepseekmath-v2",
+            ],
+            "DeepSeekMath-V2",
+        ),
+    ],
+)
+def test_frontier_ai_series_appends_reports_without_reordering(
+    series_id: str, slugs: list[str], description_phrase: str
+) -> None:
+    from routers.seo import BLOG_SERIES
+
+    series = BLOG_SERIES[series_id]
+    assert series["slugs"] == slugs
+    assert len(series["slugs"]) == len(slugs)
+    assert description_phrase in series["description"]
 
 
 @pytest.mark.parametrize(
@@ -969,6 +1041,7 @@ def test_moonshot_ai_series_preserves_agent_and_depth_attention_order() -> None:
         "deepseek",
         "google-research",
         "sakana-ai",
+        "moonshot-ai",
     ],
 )
 def test_published_series_order_discovery_and_continuation(monkeypatch, series_id) -> None:
