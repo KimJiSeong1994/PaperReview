@@ -16,6 +16,7 @@ export type AnalyticsEnv = {
 type GtagCommand = [command: 'js', date: Date]
   | [command: 'config', targetId: string, config?: Record<string, unknown>]
   | [command: 'consent', consentCommand: 'default' | 'update', params: Record<string, string>]
+  | [command: 'set', params: Record<string, string>]
   | [command: 'event', eventName: string, params?: Record<string, unknown>];
 
 type AnalyticsWindow = Window & {
@@ -157,6 +158,34 @@ function applyConsentDefault(win: AnalyticsWindow, storage?: Pick<Storage, 'getI
   consentDefaultApplied = true;
 }
 
+/** Sent in place of the document title, which on a post or in the paper viewer is a paper title. */
+const GA_PAGE_TITLE = 'Jiphyeonjeon';
+
+/**
+ * gtag fills the page title, referrer and location of every hit from the
+ * document unless told otherwise. The consent banner promises that paper
+ * titles, search terms and private URLs are not sent, so all three are pinned:
+ * a fixed title, the referrer's origin only, and the sanitized route (or
+ * /private where the route has none). trackPageView then keeps the location
+ * current, so later events on the page inherit the sanitized one.
+ */
+function pinPageContext(win: AnalyticsWindow, doc: Document): void {
+  const origin = win.location?.origin ?? '';
+  const sanitized = sanitizeRouteForAnalytics(win.location?.pathname ?? '/', origin);
+  const context: Record<string, string> = {
+    page_title: GA_PAGE_TITLE,
+    page_location: sanitized?.pageLocation ?? `${origin}/private`,
+  };
+  if (doc.referrer) {
+    try {
+      context.page_referrer = `${new URL(doc.referrer).origin}/`;
+    } catch {
+      context.page_referrer = `${origin}/`;
+    }
+  }
+  win.gtag?.('set', context);
+}
+
 function loadGtagScript(doc: Document, measurementId: string): void {
   const existingScript = doc.querySelector<HTMLScriptElement>(
     `script[data-ga4-measurement-id="${measurementId}"]`,
@@ -202,6 +231,7 @@ export function initGA4(options: GA4Options = {}): boolean {
     send_page_view: false,
     ...(isEnabled(env.VITE_GA_DEBUG) ? { debug_mode: true } : {}),
   });
+  pinPageContext(win, doc);
   initializedMeasurementId = measurementId;
 
   return true;
@@ -259,6 +289,7 @@ export function trackPageView(pageViewOrPath: PageViewPayload | string, optionsO
     const sanitized = sanitizeRouteForAnalytics(pageViewOrPath, origin, title);
     if (!sanitized || sanitized.pagePath === lastPagePath) return false;
 
+    win?.gtag?.('set', { page_location: sanitized.pageLocation });
     win?.gtag?.('event', 'page_view', {
       page_location: sanitized.pageLocation,
       page_path: sanitized.pagePath,
@@ -280,6 +311,7 @@ export function trackPageView(pageViewOrPath: PageViewPayload | string, optionsO
   // config for an already-configured id, so a config here emits no hit and GA4
   // records nothing. This branch (used by AnalyticsRouteTracker) must mirror
   // the string overload above.
+  win?.gtag?.('set', { page_location: pageViewOrPath.page_location });
   win?.gtag?.('event', 'page_view', {
     page_path: pageViewOrPath.page_path,
     page_location: pageViewOrPath.page_location,
