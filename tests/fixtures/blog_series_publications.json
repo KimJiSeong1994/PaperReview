@@ -1,5 +1,5 @@
 {
-  "observed_at": "2026-12-12T15:35:37.305598+00:00",
+  "observed_at": "2026-12-13T10:17:56.823274+00:00",
   "sources": [
     "https://jiphyeonjeon.kr/api/blog/posts?page=1&limit=100",
     "https://jiphyeonjeon.kr/api/blog/posts?page=2&limit=100",
@@ -12,6 +12,7 @@
     "agent-memory-distillation",
     "agent-plasticity",
     "agentic-reasoning-survey",
+    "agentic-scientist",
     "agentprune",
     "agentworld",
     "amortized-mips",
@@ -21,6 +22,7 @@
     "attention-based-pca",
     "attention-residuals",
     "auto-highlight-ai-scholarly-annotation-f6a5ccb4ce6b",
+    "autosim",
     "beyond-power-calculations",
     "causal-foundation-models",
     "causalrag-causal-graph-retrieval",
@@ -42,6 +44,7 @@
     "control-maximization",
     "curriculum-generator-jiphyeonjeon-9fdf6c688749",
     "daily-recommendations-research-persona-dailyrec2026",
+    "darwin-godel-machine",
     "decisionrag",
     "declarative-attention",
     "deep-graphrag",
@@ -67,6 +70,7 @@
     "earth-ai-gra",
     "engram",
     "evo-ontology",
+    "evolutionary-context-search",
     "evolutionary-model-merge",
     "evolver",
     "explaining-temporal-graph-neural-networks-feature-induced-information-flow-review-2026",
