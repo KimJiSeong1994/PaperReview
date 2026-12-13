@@ -297,6 +297,23 @@ export const BLOG_SERIES: Record<string, BlogSeries> = {
       alt: 'Sakana AI 로고',
     },
   },
+  'moonshot-ai': {
+    title: 'Moonshot AI LLM 에이전트·어텐션 논문 리뷰 시리즈',
+    description:
+      'Moonshot AI의 대규모 언어 모델과 어텐션 연구를 살펴봅니다. '
+      + 'Kimi K2는 도구 사용을 바탕으로 에이전트 능력을 확장하고, Kimi K2.5는 여러 에이전트가 작업을 병렬로 나누어 수행하는 방식을 다룹니다. '
+      + 'Attention Residuals는 토큰 위치 사이에서 가중치를 계산하는 일반 어텐션과 달리, 층의 깊이 방향으로 이전 표현을 선택해 더하는 잔차 연결을 제안합니다. '
+      + '세 논문을 통해 도구를 쓰는 에이전트, 병렬 협업, 토큰 축과 깊이 축의 정보 전달을 구분해 읽습니다.',
+    slugs: [
+      'kimi-k2',
+      'kimi-k2-5',
+      'attention-residuals',
+    ],
+    hero: {
+      src: '/series/moonshot-ai.webp',
+      alt: 'Moonshot AI 로고',
+    },
+  },
 };
 
 /** Return the series id containing a slug, else null. */
