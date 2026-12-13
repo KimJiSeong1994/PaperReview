@@ -39,6 +39,16 @@ describe('AnalyticsConsentBanner', () => {
     __resetAnalyticsForTests();
   });
 
+  it('tells a signed-in visitor that statistics are stored with their account', () => {
+    // routers/analytics.py stores the username taken from the login token, so the
+    // banner must not promise that no account identifier is involved.
+    render(<AnalyticsConsentBanner />);
+    const banner = screen.getByLabelText('사용 통계 수집 동의');
+    expect(banner).toHaveTextContent('로그인한 상태에서는 통계가 계정의 사용자 이름과 함께 저장됩니다');
+    expect(banner).not.toHaveTextContent('계정 식별자는 보내지 않습니다');
+    expect(banner).not.toHaveTextContent('개인정보를 보내지 않는');
+  });
+
   it('renders an opt-in choice and wires Allow analytics to Consent Mode update', async () => {
     const user = userEvent.setup();
 
