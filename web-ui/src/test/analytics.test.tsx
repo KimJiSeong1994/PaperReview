@@ -133,8 +133,13 @@ describe('GA4 privacy-safe measurement', () => {
       value: 'https://search.example/find?q=secret-referrer',
     });
 
-    setAnalyticsConsent('granted');
-    trackPageView('/blog/public-slug?q=secret-query');
+    try {
+      setAnalyticsConsent('granted');
+      trackPageView('/blog/public-slug?q=secret-query');
+    } finally {
+      Object.defineProperty(document, 'referrer', { configurable: true, value: '' });
+      window.history.pushState({}, '', '/');
+    }
 
     const commands = pushedEvents();
     const sets = commands.filter((command) => command[0] === 'set').map((command) => command[1]);
@@ -147,9 +152,6 @@ describe('GA4 privacy-safe measurement', () => {
     expect(sets[1]).toEqual({ page_location: 'http://localhost:3000/blog/public-slug' });
     expect(commands.findIndex((c) => c[0] === 'set')).toBeGreaterThan(commands.findIndex((c) => c[0] === 'config'));
     expect(JSON.stringify(commands)).not.toMatch(/secret/i);
-
-    Object.defineProperty(document, 'referrer', { configurable: true, value: '' });
-    window.history.pushState({}, '', '/');
   });
 
   it('emits deduped page_view events without raw query strings or private tokens', () => {
@@ -228,5 +230,12 @@ describe('GA4 privacy-safe measurement', () => {
     });
     expect(JSON.stringify(pageViews)).not.toContain('secret');
     expect(JSON.stringify(pageViews)).not.toContain('token-123');
+    // Each page view also updates the location later events inherit; the
+    // private route that followed left it on the last public page.
+    const locations = pushedEvents()
+      .filter((command) => command[0] === 'set')
+      .map((command) => (command[1] as Record<string, string>).page_location);
+    expect(locations.at(-1)).toBe('http://localhost:3000/blog/public');
+    expect(JSON.stringify(pushedEvents())).not.toContain('token-123');
   });
 });
