@@ -50,6 +50,14 @@
   text-decoration-color: currentColor;
 }
 
+/* Closing line under the last section: who builds and runs the site. */
+.landing-maker {
+  margin: 0 0 48px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
 /* ── Workflow: four step cards, each with a fragment of the hero conversation ── */
 .intro-steps {
   display: grid;

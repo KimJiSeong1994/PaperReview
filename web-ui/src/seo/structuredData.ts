@@ -68,16 +68,27 @@ export function organizationNode(): Record<string, unknown> {
     disambiguatingDescription:
       'A modern AI research tool; not the 15th-century Joseon-dynasty royal '
       + 'research institute of the same name (the Hall of Worthies).',
-    // Same four in routers/seo.py and web-ui/index.html; tests compare all three.
+    // Same in routers/seo.py and web-ui/index.html; tests compare all three.
     sameAs: [
       'https://github.com/KimJiSeong1994/PaperReview',
       'https://www.youtube.com/channel/UC_MT1i-VXfY9Mbocwd3qGSw',
-      'https://github.com/KimJiSeong1994',
-      'https://www.linkedin.com/in/jiseong-kim-868218193/',
     ],
     logo: {
       '@type': 'ImageObject',
       url: `${SITE_URL}/Jiphyeonjeon_llama.png`,
+    },
+    // The person who builds and runs the site, as shown on /introduce/#maker.
+    // Their own profiles hang here, not on the Organization's sameAs.
+    founder: {
+      '@type': 'Person',
+      '@id': `${INTRODUCE_URL}#maker`,
+      name: 'Jiseong',
+      jobTitle: 'AI Researcher',
+      worksFor: { '@type': 'Organization', name: 'BIGVALUE' },
+      sameAs: [
+        'https://github.com/KimJiSeong1994',
+        'https://www.linkedin.com/in/jiseong-kim-868218193/',
+      ],
     },
   };
 }
