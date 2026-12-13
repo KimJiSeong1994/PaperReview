@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { copyToClipboard } from '../utils/clipboard';
 import { INTRODUCE_FAQ } from '../seo/introduceFaq';
+import { GITHUB_PROFILE_URL, LINKEDIN_PROFILE_URL } from './SiteFooter';
 import './LandingSections.css';
 
 type Locale = 'en' | 'ko';
@@ -152,6 +153,13 @@ function SectionHeading({ kicker, title, body }: { kicker: string; title: string
   );
 }
 
+// Mirrored in web-ui/scripts/create-static-routes.mjs and, as the Organization's
+// founder, in seo/structuredData.ts; tests/test_introduce_claims.py compares them.
+const MAKER = {
+  en: 'Built and run by Jiseong (AI Researcher @ BIGVALUE)',
+  ko: '만들고 운영하는 사람: Jiseong (AI Researcher @ BIGVALUE)',
+} as const;
+
 function LandingSections({ locale = 'en' }: LandingSectionsProps) {
   const workflow = WORKFLOW[locale];
   const outputs = OUTPUTS[locale];
@@ -256,6 +264,13 @@ function LandingSections({ locale = 'en' }: LandingSectionsProps) {
         </div>
       </section>
 
+      <p className="landing-maker" id="maker">
+        {MAKER[locale]}
+        {' · '}
+        <a className="landing-link" href={GITHUB_PROFILE_URL} target="_blank" rel="me noopener noreferrer">GitHub</a>
+        {' · '}
+        <a className="landing-link" href={LINKEDIN_PROFILE_URL} target="_blank" rel="me noopener noreferrer">LinkedIn</a>
+      </p>
     </div>
   );
 }

@@ -540,6 +540,18 @@ def test_nginx_never_lets_browsers_cache_the_spa_shell() -> None:
     assert 'add_header Cache-Control "no-cache";' in prerendered
 
 
+def test_nginx_static_locations_send_the_backend_security_headers() -> None:
+    """The SPA shell and prerendered pages had HSTS only; blog pages had all four."""
+    from src.middleware import _SECURITY_HEADERS as SECURITY_HEADERS
+
+    config = (ROOT / "deploy" / "nginx" / "jiphyeonjeon.conf").read_text()
+    static = [block.split("}")[0] for block in config.split("location ")[1:] if "Strict-Transport-Security" in block.split("}")[0]]
+    assert len(static) == 8
+    for block in static:
+        for name in ("X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy"):
+            assert f'add_header {name} "{SECURITY_HEADERS[name]}" always;' in block, (name, block.splitlines()[0])
+
+
 def test_nginx_declares_utf8_for_the_html_it_serves() -> None:
     """Without it the Korean home and /ko/introduce/ decode as ISO-8859-1 in header-trusting clients."""
     config = (ROOT / "deploy" / "nginx" / "jiphyeonjeon.conf").read_text()

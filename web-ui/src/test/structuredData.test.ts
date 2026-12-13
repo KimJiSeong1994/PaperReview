@@ -63,6 +63,9 @@ describe('organizationNode', () => {
     expect(node.sameAs).toEqual([
       'https://github.com/KimJiSeong1994/PaperReview',
       'https://www.youtube.com/channel/UC_MT1i-VXfY9Mbocwd3qGSw',
+    ]);
+    // The maintainer's own profiles belong to the founder, not the Organization.
+    expect((node.founder as { sameAs: string[] }).sameAs).toEqual([
       'https://github.com/KimJiSeong1994',
       'https://www.linkedin.com/in/jiseong-kim-868218193/',
     ]);

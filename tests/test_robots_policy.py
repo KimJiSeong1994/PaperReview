@@ -246,6 +246,15 @@ def test_effective_policy_disallows_private_paths_for_representative_agents() ->
                 assert not _is_allowed(agent, path, text), f"{agent} should disallow {path} in {robots_path}"
 
 
+def test_content_signal_is_declared_in_every_group_without_a_training_claim() -> None:
+    """A named group does not inherit from `*`, so each group states it itself."""
+    text = ROBOTS_PATH.read_text(encoding="utf-8")
+    signals = [line for line in text.splitlines() if line.lower().startswith("content-signal:")]
+    assert signals == ["Content-Signal: search=yes, ai-input=yes"] * len(_parse_groups(text))
+    # Each one opens its group's rules, so it cannot sit outside a group.
+    assert text.count("\nContent-Signal: search=yes, ai-input=yes\nAllow: /\n") == len(signals) == 2
+
+
 def test_sitemap_directive_exists() -> None:
     for robots_path in ROBOTS_PATHS:
         assert "Sitemap: https://jiphyeonjeon.kr/sitemap.xml" in robots_path.read_text(encoding="utf-8")

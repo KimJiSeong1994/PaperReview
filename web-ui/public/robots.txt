@@ -20,8 +20,15 @@
 # though blocked by robots.txt". Letting the fetch through lets the noindex do
 # its job, and `follow` returns the link equity to the cited posts.
 
+# Content-Signal (contentsignals.org, IETF aipref draft) states what fetched
+# content may be used for: search indexing and AI answers that cite the page.
+# ai-train is deliberately left unstated — reviews reproduce figures under
+# their authors' licences, and that is not ours to declare. Crawler access
+# above/below is unchanged; a signal is a preference, not an access rule.
+
 # Default policy for all crawlers: public pages allowed, private paths blocked.
 User-agent: *
+Content-Signal: search=yes, ai-input=yes
 Allow: /
 Allow: /blog
 Allow: /blog/
@@ -74,6 +81,7 @@ User-agent: Bytespider
 User-agent: Amazonbot
 User-agent: Meta-ExternalAgent
 User-agent: meta-externalfetcher
+Content-Signal: search=yes, ai-input=yes
 Allow: /
 Allow: /blog
 Allow: /blog/
