@@ -77,6 +77,18 @@ export function organizationNode(): Record<string, unknown> {
       '@type': 'ImageObject',
       url: `${SITE_URL}/Jiphyeonjeon_llama.png`,
     },
+    // The person who builds and runs the site, as shown on /introduce/.
+    founder: {
+      '@type': 'Person',
+      '@id': `${SITE_URL}/#maker`,
+      name: 'Jiseong',
+      jobTitle: 'AI Researcher',
+      worksFor: { '@type': 'Organization', name: 'BIGVALUE' },
+      sameAs: [
+        'https://github.com/KimJiSeong1994',
+        'https://www.linkedin.com/in/jiseong-kim-868218193/',
+      ],
+    },
   };
 }
 

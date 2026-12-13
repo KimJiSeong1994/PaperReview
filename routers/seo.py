@@ -896,6 +896,15 @@ def _organization_node() -> dict:
             "@type": "ImageObject",
             "url": "https://jiphyeonjeon.kr/Jiphyeonjeon_llama.png",
         },
+        # The person who builds and runs the site, as shown on /introduce/.
+        "founder": {
+            "@type": "Person",
+            "@id": "https://jiphyeonjeon.kr/#maker",
+            "name": "Jiseong",
+            "jobTitle": "AI Researcher",
+            "worksFor": {"@type": "Organization", "name": "BIGVALUE"},
+            "sameAs": [GITHUB_PROFILE_URL, LINKEDIN_PROFILE_URL],
+        },
     }
 
 

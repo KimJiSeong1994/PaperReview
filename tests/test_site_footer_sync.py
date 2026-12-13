@@ -84,12 +84,15 @@ def test_external_profile_links_open_safely_in_both_copies() -> None:
 def test_pre_hydration_footers_carry_the_same_external_links() -> None:
     """index.html and both prerendered introduce pages hand-write their footer."""
     external = re.findall(r'<a href="(https?://[^"]+)"', _SITE_FOOTER_HTML)
-    shell = Path("web-ui/index.html").read_text(encoding="utf-8")
-    prerender = Path("web-ui/scripts/create-static-routes.mjs").read_text(encoding="utf-8")
-    for href in external:
-        link = f'<a href="{href}" rel="me noopener noreferrer">'
-        assert shell.count(link) == 1, href
-        assert prerender.count(link) == 2, href  # English and Korean templates
+    footers = [
+        footer
+        for path in ("web-ui/index.html", "web-ui/scripts/create-static-routes.mjs")
+        for footer in re.findall(r"<footer>.*?</footer>", Path(path).read_text(encoding="utf-8"), re.S)
+    ]
+    assert len(footers) == 3  # the shell, and the English and Korean introduce templates
+    for footer in footers:
+        for href in external:
+            assert footer.count(f'<a href="{href}" rel="me noopener noreferrer">') == 1, href
 
 
 def test_parsers_read_the_real_files() -> None:
