@@ -470,7 +470,7 @@ describe('BlogPage series index', () => {
     expect(within(deepmindCard).getByRole('heading', {
       name: 'Google DeepMind GNN 논문 리뷰 시리즈',
     })).toBeInTheDocument();
-    expect(within(deepmindCard).getByText('아티클 3개')).toBeInTheDocument();
+    expect(within(deepmindCard).getByText('아티클 4개')).toBeInTheDocument();
     expect(deepmindCard.querySelector('img')).toHaveAttribute('src', '/series/google-research.webp');
   });
 
