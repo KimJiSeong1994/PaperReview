@@ -333,16 +333,19 @@ export const BLOG_SERIES: Record<string, BlogSeries> = {
   'deepmind-gnn': {
     title: 'Google DeepMind GNN 논문 리뷰 시리즈',
     description:
-      'Google DeepMind의 그래프 신경망(GNN) 연구를 물리 시뮬레이션에서 전 지구 기상 예보까지 살펴봅니다. '
+      'Google DeepMind의 그래프 신경망(GNN) 연구를 물리 시뮬레이션, 전 지구 기상 예보, 결정 소재 탐색에 걸쳐 살펴봅니다. '
       + 'MeshGraphNets는 메시의 에지를 따라 이웃 노드의 정보를 모아 물리 상태를 한 단계씩 예측합니다. '
       + 'GraphCast는 여러 해상도의 메시에서 메시지를 전달해 하나의 결정론적 예보 경로를 만들고, '
       + 'GenCast는 확산 모델로 가능한 미래 경로를 여러 개 생성해 확률적 앙상블 예보를 만듭니다. '
+      + 'GNoME는 결정 구조를 그래프로 표현해 안정할 가능성이 높은 후보를 선별합니다. '
       + '시뮬레이션 궤적의 오차, HRES와 비교한 결정론적 예보 정확도, '
-      + 'ECMWF ENS와 비교한 확률적 예보 성능은 서로 다른 평가로 구분해 읽습니다.',
+      + 'ECMWF ENS와 비교한 확률적 예보 성능, '
+      + '밀도 범함수 이론(DFT) 계산으로 평가한 결정의 열역학적 안정성을 구분해 읽습니다.',
     slugs: [
       'meshgraphnets',
       'graphcast',
       'gencast',
+      'gnome',
     ],
     hero: {
       src: '/series/google-research.webp',

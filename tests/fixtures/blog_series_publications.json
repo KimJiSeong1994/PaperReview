@@ -1,5 +1,5 @@
 {
-  "observed_at": "2026-12-14T16:00:13.017945+00:00",
+  "observed_at": "2026-12-14T16:50:57.604690+00:00",
   "sources": [
     "https://jiphyeonjeon.kr/api/blog/posts?page=1&limit=100",
     "https://jiphyeonjeon.kr/api/blog/posts?page=2&limit=100",
@@ -73,6 +73,7 @@
     "e-means",
     "earth-ai-gra",
     "engram",
+    "equiformerv2",
     "evo-ontology",
     "evolutionary-context-search",
     "evolutionary-model-merge",
@@ -89,6 +90,7 @@
     "gencast",
     "gmoe",
     "gnnexplainer-gnn-subgraph-feature-mask-review-2026",
+    "gnome",
     "goa",
     "gqa",
     "gqml-graphs",
@@ -98,6 +100,7 @@
     "graphcert",
     "graphchain",
     "graphnorm",
+    "graphormer",
     "graphsage-inductive-representation-learning-large-graphs-review-2026",
     "graphwiz",
     "grasp",
@@ -228,11 +231,13 @@
     "tree-msa",
     "ttpo",
     "ultrabert",
+    "uma",
     "veriharness",
     "wfm",
     "where-reasoning-matters-latent-reasoning-semantic-id-generative-recommendation",
     "wikiprofile-empty-shelves-lost-keys",
     "wikiskill-compiling-agent-experience-persistent-knowledge-skill-evolution",
+    "x-meshgraphnet",
     "you-dont-need-long-context"
   ]
 }

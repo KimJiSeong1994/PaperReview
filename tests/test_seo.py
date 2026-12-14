@@ -967,17 +967,19 @@ def test_moonshot_ai_series_preserves_agent_and_depth_attention_order() -> None:
     assert "kimi-linear" in BLOG_SERIES["efficient-attention"]["slugs"]
 
 
-def test_deepmind_gnn_series_distinguishes_simulation_and_forecast_evaluations() -> None:
+def test_deepmind_gnn_series_distinguishes_simulation_forecast_and_materials_evaluations() -> None:
     from routers.seo import BLOG_SERIES
 
     series = BLOG_SERIES["deepmind-gnn"]
     assert series["title"] == "Google DeepMind GNN 논문 리뷰 시리즈"
-    assert series["slugs"] == ["meshgraphnets", "graphcast", "gencast"]
+    assert series["slugs"] == ["meshgraphnets", "graphcast", "gencast", "gnome"]
     assert list(BLOG_SERIES).index("deepmind-gnn") == list(BLOG_SERIES).index("moonshot-ai") + 1
     assert series["hero"] == {"src": "/series/google-research.webp", "alt": "Google 로고"}
     assert "시뮬레이션 궤적의 오차" in series["description"]
     assert "HRES와 비교한 결정론적 예보 정확도" in series["description"]
     assert "ECMWF ENS와 비교한 확률적 예보 성능" in series["description"]
+    assert "GNoME는 결정 구조를 그래프로 표현" in series["description"]
+    assert "(DFT) 계산으로 평가한 결정의 열역학적 안정성" in series["description"]
 
 
 @pytest.mark.parametrize(
