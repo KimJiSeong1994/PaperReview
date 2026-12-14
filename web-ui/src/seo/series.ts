@@ -222,7 +222,8 @@ export const BLOG_SERIES: Record<string, BlogSeries> = {
       'Qwen 팀이 공개한 언어 모델 보고서를 공개 순서로 읽습니다. '
       + '첫 Qwen에서 출발해 Qwen2·Qwen2.5, 1M 토큰 문맥으로 늘린 Qwen2.5-1M, 사고·비사고 모드를 한 모델에 합친 Qwen3, '
       + 'SDPA 출력에 게이트를 단 Gated Attention을 거쳐 Qwen3.8-Next 구조 보고서로 이어집니다. '
-      + 'Qwen 계열과 별도로 Alibaba의 Tongyi DeepResearch 연구 보고서도 살펴봅니다. '
+      + 'Qwen 계열과 별도로 Alibaba의 Tongyi DeepResearch 연구 보고서와 '
+      + 'Tongyi가 공동으로 수행한 모바일 에이전트 메모리 연구인 Recall or Recheck도 살펴봅니다. '
       + '저자 보고값과 대조 실험으로 확인된 결과를 구분하고, 논문이 밝히지 않은 모델 사이의 계통은 주장하지 않습니다.',
     slugs: [
       'qwen',
@@ -233,6 +234,7 @@ export const BLOG_SERIES: Record<string, BlogSeries> = {
       'gated-attention',
       'qwen3-8-next',
       'tongyi-deepresearch',
+      'recall-or-recheck',
     ],
     hero: {
       src: '/series/qwen.webp',
@@ -271,12 +273,15 @@ export const BLOG_SERIES: Record<string, BlogSeries> = {
   'google-research': {
     title: 'LLM 에이전트와 RAG 논문 리뷰 시리즈',
     description:
-      'LLM 에이전트와 검색 증강 생성(RAG)의 설계와 평가를 다룬 연구를 읽습니다. Google 연구진의 근거 선택, 지리공간 도구 활용, 웹 검색 평가와 FACTS Grounding을 차례로 살펴봅니다.',
+      'LLM 에이전트와 검색 증강 생성(RAG)의 설계와 평가를 다룬 연구를 읽습니다. '
+      + 'Google 연구진의 근거 선택, 지리공간 도구 활용, 웹 검색 평가와 FACTS Grounding을 차례로 살펴보고, '
+      + '에이전트의 자기 개선을 위한 메모리 연구로 이어집니다.',
     slugs: [
       'recast',
       'earth-ai-gra',
       'deepsearchqa',
       'facts-grounding',
+      'self-improvement-memory',
     ],
     hero: {
       src: '/series/google-research.webp',
@@ -311,12 +316,14 @@ export const BLOG_SERIES: Record<string, BlogSeries> = {
       'Moonshot AI의 대규모 언어 모델과 어텐션 연구를 살펴봅니다. '
       + 'Kimi K2는 도구 사용을 바탕으로 에이전트 능력을 확장하고, Kimi K2.5는 여러 에이전트가 작업을 병렬로 나누어 수행하는 방식을 다룹니다. '
       + 'Attention Residuals는 토큰 위치 사이에서 가중치를 계산하는 일반 어텐션과 달리, 층의 깊이 방향으로 이전 표현을 선택해 더하는 잔차 연결을 제안합니다. '
-      + '세 논문을 통해 도구를 쓰는 에이전트, 병렬 협업, 토큰 축과 깊이 축의 정보 전달을 구분하고 Kimi-Dev 코드 연구도 살펴봅니다.',
+      + '도구를 쓰는 에이전트, 병렬 협업, 토큰 축과 깊이 축의 정보 전달을 구분하고 '
+      + 'Kimi-Dev의 코드 연구와 Kimi K3 기술 보고서도 살펴봅니다.',
     slugs: [
       'kimi-k2',
       'kimi-k2-5',
       'attention-residuals',
       'kimi-dev',
+      'kimi-k3',
     ],
     hero: {
       src: '/series/moonshot-ai.webp',

@@ -913,10 +913,12 @@ def test_google_research_series_preserves_agent_rag_order() -> None:
         "earth-ai-gra",
         "deepsearchqa",
         "facts-grounding",
+        "self-improvement-memory",
     ]
-    assert len(series["slugs"]) == 4
+    assert len(series["slugs"]) == 5
     assert "검색 증강 생성(RAG)" in series["description"]
     assert "FACTS Grounding" in series["description"]
+    assert "에이전트의 자기 개선을 위한 메모리" in series["description"]
     assert series["hero"]["src"] == "/series/google-research.webp"
 
 
@@ -955,10 +957,11 @@ def test_moonshot_ai_series_preserves_agent_and_depth_attention_order() -> None:
         "Moonshot AI의 대규모 언어 모델과 어텐션 연구를 살펴봅니다. "
         "Kimi K2는 도구 사용을 바탕으로 에이전트 능력을 확장하고, Kimi K2.5는 여러 에이전트가 작업을 병렬로 나누어 수행하는 방식을 다룹니다. "
         "Attention Residuals는 토큰 위치 사이에서 가중치를 계산하는 일반 어텐션과 달리, 층의 깊이 방향으로 이전 표현을 선택해 더하는 잔차 연결을 제안합니다. "
-        "세 논문을 통해 도구를 쓰는 에이전트, 병렬 협업, 토큰 축과 깊이 축의 정보 전달을 구분하고 Kimi-Dev 코드 연구도 살펴봅니다."
+        "도구를 쓰는 에이전트, 병렬 협업, 토큰 축과 깊이 축의 정보 전달을 구분하고 "
+        "Kimi-Dev의 코드 연구와 Kimi K3 기술 보고서도 살펴봅니다."
     )
-    assert series["slugs"] == ["kimi-k2", "kimi-k2-5", "attention-residuals", "kimi-dev"]
-    assert len(series["slugs"]) == 4
+    assert series["slugs"] == ["kimi-k2", "kimi-k2-5", "attention-residuals", "kimi-dev", "kimi-k3"]
+    assert len(series["slugs"]) == 5
     assert series["hero"]["src"] == "/series/moonshot-ai.webp"
     assert list(BLOG_SERIES).index("moonshot-ai") == list(BLOG_SERIES).index("sakana-ai") + 1
     assert "kimi-linear" in BLOG_SERIES["efficient-attention"]["slugs"]
@@ -992,8 +995,10 @@ def test_moonshot_ai_series_preserves_agent_and_depth_attention_order() -> None:
                 "gated-attention",
                 "qwen3-8-next",
                 "tongyi-deepresearch",
+                "recall-or-recheck",
             ],
-            "Qwen 계열과 별도로 Alibaba의 Tongyi DeepResearch",
+            "Qwen 계열과 별도로 Alibaba의 Tongyi DeepResearch 연구 보고서와 "
+            "Tongyi가 공동으로 수행한 모바일 에이전트 메모리 연구인 Recall or Recheck",
         ),
         (
             "deepseek",
