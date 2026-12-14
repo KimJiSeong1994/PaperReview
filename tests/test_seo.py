@@ -967,6 +967,19 @@ def test_moonshot_ai_series_preserves_agent_and_depth_attention_order() -> None:
     assert "kimi-linear" in BLOG_SERIES["efficient-attention"]["slugs"]
 
 
+def test_deepmind_gnn_series_distinguishes_simulation_and_forecast_evaluations() -> None:
+    from routers.seo import BLOG_SERIES
+
+    series = BLOG_SERIES["deepmind-gnn"]
+    assert series["title"] == "Google DeepMind GNN 논문 리뷰 시리즈"
+    assert series["slugs"] == ["meshgraphnets", "graphcast", "gencast"]
+    assert list(BLOG_SERIES).index("deepmind-gnn") == list(BLOG_SERIES).index("moonshot-ai") + 1
+    assert series["hero"] == {"src": "/series/google-research.webp", "alt": "Google 로고"}
+    assert "시뮬레이션 궤적의 오차" in series["description"]
+    assert "HRES와 비교한 결정론적 예보 정확도" in series["description"]
+    assert "ECMWF ENS와 비교한 확률적 예보 성능" in series["description"]
+
+
 @pytest.mark.parametrize(
     ("series_id", "slugs", "description_phrase"),
     [
@@ -1047,6 +1060,7 @@ def test_frontier_ai_series_appends_reports_without_reordering(
         "google-research",
         "sakana-ai",
         "moonshot-ai",
+        "deepmind-gnn",
     ],
 )
 def test_published_series_order_discovery_and_continuation(monkeypatch, series_id) -> None:

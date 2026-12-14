@@ -251,7 +251,7 @@ Content after the formula.`,
     // bottom; this still asks the one place series links live.
     const sidebar = await screen.findByRole('region', { name: '아티클 시리즈' });
     expect(within(sidebar).getByRole('link', {
-      name: /GNN 논문 리뷰 시리즈/,
+      name: /^GNN 논문 리뷰 시리즈/,
     })).toBeInTheDocument();
     expect(within(sidebar).getByRole('link', {
       name: /GraphRAG 논문 리뷰 시리즈/,

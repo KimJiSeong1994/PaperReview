@@ -1,5 +1,5 @@
 {
-  "observed_at": "2026-12-14T09:40:26.252140+00:00",
+  "observed_at": "2026-12-14T16:00:13.017945+00:00",
   "sources": [
     "https://jiphyeonjeon.kr/api/blog/posts?page=1&limit=100",
     "https://jiphyeonjeon.kr/api/blog/posts?page=2&limit=100",
@@ -86,6 +86,7 @@
     "g-designer",
     "galactic-lattice-quantum",
     "gated-attention",
+    "gencast",
     "gmoe",
     "gnnexplainer-gnn-subgraph-feature-mask-review-2026",
     "goa",
@@ -93,6 +94,7 @@
     "gqml-graphs",
     "graph-attention-networks-gat-review-2026",
     "graph-mediated-llm-systems",
+    "graphcast",
     "graphcert",
     "graphchain",
     "graphnorm",
@@ -149,6 +151,7 @@
     "mass",
     "memo",
     "memory-is-reconstructed-not-retrieved-graph-memory-llm-agents",
+    "meshgraphnets",
     "mhc",
     "mid-harness",
     "minimax-01",
