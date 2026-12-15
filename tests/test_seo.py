@@ -982,6 +982,22 @@ def test_deepmind_gnn_series_distinguishes_simulation_forecast_and_materials_eva
     assert "(DFT) 계산으로 평가한 결정의 열역학적 안정성" in series["description"]
 
 
+def test_gnn_llm_series_distinguishes_language_model_roles_and_prediction_targets() -> None:
+    from routers.seo import BLOG_SERIES
+
+    series = BLOG_SERIES["gnn-llm"]
+    assert series["title"] == "GNN과 언어 모델 논문 리뷰 시리즈"
+    assert series["slugs"] == ["glem", "tape-gnn", "graphgpt", "llaga", "g-retriever"]
+    assert list(BLOG_SERIES).index("gnn-llm") == list(BLOG_SERIES).index("deepmind-gnn") + 1
+    assert "hero" not in series
+    description = series["description"]
+    assert "인코더 언어 모델(LM)" in description
+    assert "생성형 대규모 언어 모델(LLM)" in description
+    assert "최종 목표는 여전히 노드 분류" in description
+    assert "노드 분류와 링크 예측의 결과를 텍스트로" in description
+    assert "그 내용을 바탕으로 자연어 답변을 생성" in description
+
+
 @pytest.mark.parametrize(
     ("series_id", "slugs", "description_phrase"),
     [
@@ -1063,6 +1079,7 @@ def test_frontier_ai_series_appends_reports_without_reordering(
         "sakana-ai",
         "moonshot-ai",
         "deepmind-gnn",
+        "gnn-llm",
     ],
 )
 def test_published_series_order_discovery_and_continuation(monkeypatch, series_id) -> None:
@@ -1117,7 +1134,8 @@ def test_series_hero_renders_only_for_series_that_declare_one(monkeypatch) -> No
 
     posts = [
         {**_FIXED_POSTS[0], "id": slug, "slug": slug, "title": slug}
-        for slug in BLOG_SERIES["upstage-solar"]["slugs"] + BLOG_SERIES["gnn"]["slugs"]
+        for series_id in ("upstage-solar", "gnn", "gnn-llm")
+        for slug in BLOG_SERIES[series_id]["slugs"]
     ]
     monkeypatch.setattr("routers.seo._load_posts", lambda: posts)
     monkeypatch.setattr("routers.seo._load_deleted", lambda: set())
@@ -1131,8 +1149,8 @@ def test_series_hero_renders_only_for_series_that_declare_one(monkeypatch) -> No
     ) in header
     assert header.index('class="blog-series-hero"') < header.index('class="blog-series-kicker"')
 
-    gnn = client.get("/blog/series/gnn").text
-    assert "blog-series-hero" not in gnn
+    for series_id in ("gnn", "gnn-llm"):
+        assert "blog-series-hero" not in client.get(f"/blog/series/{series_id}").text
 
 
 def test_graph_causality_series_follows_foundational_order() -> None:
