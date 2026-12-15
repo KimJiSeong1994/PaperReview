@@ -484,7 +484,7 @@ describe('BlogPage series index', () => {
     expect(within(gnnLlmCard).getByRole('heading', {
       name: 'GNN과 언어 모델 논문 리뷰 시리즈',
     })).toBeInTheDocument();
-    expect(within(gnnLlmCard).getByText('아티클 5개')).toBeInTheDocument();
+    expect(within(gnnLlmCard).getByText('아티클 8개')).toBeInTheDocument();
     expect(gnnLlmCard.querySelector('img')).toHaveAttribute('src', '/api/blog/figures/glem.png?w=456');
     expect(gnnLlmCard.querySelector('.blog-series-cover--hero')).toBeNull();
   });

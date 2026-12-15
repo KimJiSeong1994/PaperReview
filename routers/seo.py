@@ -488,7 +488,16 @@ BLOG_SERIES: dict[str, dict] = {
             "LLaGA는 노드 설명도 생성합니다. "
             "G-Retriever는 질문에 맞는 부분 그래프를 검색하고, 그 내용을 바탕으로 자연어 답변을 생성합니다."
         ),
-        "slugs": ["glem", "tape-gnn", "graphgpt", "llaga", "g-retriever"],
+        "slugs": [
+            "glem",
+            "tape-gnn",
+            "graphgpt",
+            "llaga",
+            "g-retriever",
+            "gfm-rag",
+            "qa-gnn",
+            "greaselm",
+        ],
     },
 }
 
