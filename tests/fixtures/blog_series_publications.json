@@ -1,5 +1,5 @@
 {
-  "observed_at": "2026-12-15T02:02:27.534183+00:00",
+  "observed_at": "2026-12-15T09:29:34.230629+00:00",
   "sources": [
     "https://jiphyeonjeon.kr/api/blog/posts?page=1&limit=100",
     "https://jiphyeonjeon.kr/api/blog/posts?page=2&limit=100",
@@ -89,6 +89,7 @@
     "galactic-lattice-quantum",
     "gated-attention",
     "gencast",
+    "gfm-rag",
     "glem",
     "gmoe",
     "gnnexplainer-gnn-subgraph-feature-mask-review-2026",
@@ -107,6 +108,7 @@
     "graphsage-inductive-representation-learning-large-graphs-review-2026",
     "graphwiz",
     "grasp",
+    "greaselm",
     "harmony-harness",
     "harness-aware-distillation",
     "harness-squared",
@@ -148,6 +150,7 @@
     "lightgcn",
     "lightrag-dual-level-graph-rag",
     "linearrag-linear-graph-retrieval-augmented-generation",
+    "linkedin-text-to-sql",
     "lion-self-evolving-memory",
     "llaga",
     "llm-based-social-simulations-require-boundary-review-2026",
@@ -179,6 +182,7 @@
     "population-aligned-persona-generation-llm-social-simulation-review-2026",
     "power-failure",
     "procedural-graphs",
+    "qa-gnn",
     "qwen",
     "qwen2",
     "qwen2-5",

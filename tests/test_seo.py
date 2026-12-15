@@ -987,7 +987,16 @@ def test_gnn_llm_series_distinguishes_language_model_roles_and_prediction_target
 
     series = BLOG_SERIES["gnn-llm"]
     assert series["title"] == "GNN과 언어 모델 논문 리뷰 시리즈"
-    assert series["slugs"] == ["glem", "tape-gnn", "graphgpt", "llaga", "g-retriever"]
+    assert series["slugs"] == [
+        "glem",
+        "tape-gnn",
+        "graphgpt",
+        "llaga",
+        "g-retriever",
+        "gfm-rag",
+        "qa-gnn",
+        "greaselm",
+    ]
     assert list(BLOG_SERIES).index("gnn-llm") == list(BLOG_SERIES).index("deepmind-gnn") + 1
     assert "hero" not in series
     description = series["description"]

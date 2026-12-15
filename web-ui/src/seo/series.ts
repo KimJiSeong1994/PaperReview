@@ -368,6 +368,9 @@ export const BLOG_SERIES: Record<string, BlogSeries> = {
       'graphgpt',
       'llaga',
       'g-retriever',
+      'gfm-rag',
+      'qa-gnn',
+      'greaselm',
     ],
   },
 };
