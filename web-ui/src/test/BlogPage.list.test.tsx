@@ -408,6 +408,11 @@ describe('BlogPage series index', () => {
   });
 
   it('renders one card per series with its title, count and link', async () => {
+    vi.mocked(fetchBlogPosts).mockResolvedValue(respond([
+      ...POSTS,
+      post('tape-gnn', '02', { category: 'paper-review' }),
+      post('glem', '01', { category: 'paper-review' }),
+    ]));
     renderBlog();
     await screen.findByRole('region', { name: '아티클 시리즈' });
 
@@ -431,6 +436,7 @@ describe('BlogPage series index', () => {
       '/blog/series/sakana-ai',
       '/blog/series/moonshot-ai',
       '/blog/series/deepmind-gnn',
+      '/blog/series/gnn-llm',
     ]);
 
     const [sid, series] = entries[0];
@@ -458,20 +464,29 @@ describe('BlogPage series index', () => {
     })).toBeInTheDocument();
     expect(within(sakanaCard).getByText('아티클 8개')).toBeInTheDocument();
 
-    const moonshotCard = cards.at(-2)!;
+    const moonshotCard = cards.at(-3)!;
     expect(moonshotCard).toHaveAttribute('href', '/blog/series/moonshot-ai');
     expect(within(moonshotCard).getByRole('heading', {
       name: 'Moonshot AI LLM 에이전트·어텐션 논문 리뷰 시리즈',
     })).toBeInTheDocument();
     expect(within(moonshotCard).getByText('아티클 5개')).toBeInTheDocument();
 
-    const deepmindCard = cards.at(-1)!;
+    const deepmindCard = cards.at(-2)!;
     expect(deepmindCard).toHaveAttribute('href', '/blog/series/deepmind-gnn');
     expect(within(deepmindCard).getByRole('heading', {
       name: 'Google DeepMind GNN 논문 리뷰 시리즈',
     })).toBeInTheDocument();
     expect(within(deepmindCard).getByText('아티클 4개')).toBeInTheDocument();
     expect(deepmindCard.querySelector('img')).toHaveAttribute('src', '/series/google-research.webp');
+
+    const gnnLlmCard = cards.at(-1)!;
+    expect(gnnLlmCard).toHaveAttribute('href', '/blog/series/gnn-llm');
+    expect(within(gnnLlmCard).getByRole('heading', {
+      name: 'GNN과 언어 모델 논문 리뷰 시리즈',
+    })).toBeInTheDocument();
+    expect(within(gnnLlmCard).getByText('아티클 5개')).toBeInTheDocument();
+    expect(gnnLlmCard.querySelector('img')).toHaveAttribute('src', '/api/blog/figures/glem.png?w=456');
+    expect(gnnLlmCard.querySelector('.blog-series-cover--hero')).toBeNull();
   });
 
   it('loads older pages so every series can use its actual first-chapter image', async () => {
