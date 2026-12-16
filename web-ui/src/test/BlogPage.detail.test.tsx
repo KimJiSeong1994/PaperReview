@@ -159,6 +159,51 @@ describe('BlogPage detail layout', () => {
     vi.unstubAllGlobals();
   });
 
+  it('renders punctuated Korean bold spans without detaching their particles', async () => {
+    await renderDetail(post('korean-bold', [
+      '반도체 **195문항**으로 **15.4–22.6%**를 맞혔고, **gpt-6-astra는 87.7%**였습니다.',
+      '',
+      '> 검증:',
+      '> **모델 (실험)**은 **“인용”**이라고 했다.',
+    ].join('\n')));
+
+    const body = document.querySelector('.blog-detail-content')!;
+    expect(Array.from(body.querySelectorAll('strong'), (node) => node.textContent)).toEqual([
+      '195문항', '15.4–22.6%', 'gpt-6-astra는 87.7%', '모델 (실험)', '“인용”',
+    ]);
+    expect(body.querySelector('p')?.textContent).toBe('반도체 195문항으로 15.4–22.6%를 맞혔고, gpt-6-astra는 87.7%였습니다.');
+  });
+
+  it('leaves escaped delimiters, code, math, and Markdown and HTML links untouched', async () => {
+    const math = String.raw`\text{**45\%**는}`;
+    await renderDetail(post('korean-bold-literal', [
+      String.raw`\*\*이스케이프%**는, &ast;&ast;엔티티%**는, 실제로 **12%**를.`,
+      '',
+      String.raw`**닫는 별%\*\*는.`,
+      '',
+      '`**인라인 코드%**는`와 [**링크%**는](https://example.org/study).',
+      '',
+      '<a href="#source">**HTML 링크%**는</a>와 <code>**HTML 코드%**는</code>.',
+      '',
+      '```text',
+      '**펜스 코드%**는',
+      '```',
+      '',
+      `인라인 수식 $${math}$입니다.`,
+    ].join('\n')));
+
+    const body = document.querySelector('.blog-detail-content')!;
+    expect(Array.from(body.querySelectorAll('strong'), (node) => node.textContent)).toEqual(['12%']);
+    expect(body).toHaveTextContent('**이스케이프%**는, **엔티티%**는, 실제로 12%를.');
+    expect(body).toHaveTextContent('**닫는 별%**는.');
+    expect(body).toHaveTextContent('**인라인 코드%**는');
+    expect(body).toHaveTextContent('**HTML 코드%**는');
+    expect(body.querySelector('pre code')).toHaveTextContent('**펜스 코드%**는');
+    expect(within(body as HTMLElement).getByRole('link', { name: '**링크%**는' })).toHaveAttribute('href', 'https://example.org/study');
+    expect(within(body as HTMLElement).getByRole('link', { name: '**HTML 링크%**는' })).toHaveAttribute('href', '#source');
+    expect(body.querySelector('annotation[encoding="application/x-tex"]')?.textContent).toBe(math);
+  });
+
   it('lists the navigable h2s and skips the structural ones', async () => {
     await renderDetail(post('deepwalk', CONTENT));
 
