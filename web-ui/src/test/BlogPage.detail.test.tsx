@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import BlogPage from '../components/BlogPage';
 import { chooseActiveId } from '../components/BlogTableOfContents';
@@ -199,14 +199,33 @@ describe('BlogPage detail layout', () => {
     expect(document.querySelector('.body-toc-list')).toBeNull();
   });
 
-  it('puts the meta row above the title and the tags below the dek', async () => {
-    await renderDetail(post('deepwalk', CONTENT));
+  it('puts the exact title and Korean standfirst ahead of the byline and tags', async () => {
+    const fixture = await renderDetail(post('deepwalk', CONTENT));
 
-    expect(childIndexOf('.blog-detail-meta')).toBeLessThan(childIndexOf('.blog-detail-title'));
-    expect(childIndexOf('.blog-detail-dek')).toBeLessThan(childIndexOf('.blog-detail-tags'));
-    expect(childIndexOf('.blog-detail-title')).toBeLessThan(childIndexOf('.blog-detail-dek'));
-    expect(screen.getByText('DeepWalk 심층 분석')).toBeInTheDocument();
-    expect(screen.getByText('GNN')).toBeInTheDocument();
+    const article = screen.getByRole('article');
+    const title = within(article).getByRole('heading', { level: 1, name: fixture.title });
+    const dek = within(article).getByRole('heading', { level: 2, name: 'DeepWalk 심층 분석' });
+    const lead = within(article).getByText(fixture.excerpt);
+    const author = within(article).getByText(fixture.author);
+    const tag = within(article).getByText('GNN');
+    expect(title.textContent).toBe(fixture.title);
+    expect(title.compareDocumentPosition(dek) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(dek.compareDocumentPosition(lead) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(lead.compareDocumentPosition(author) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(author.compareDocumentPosition(tag) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(article.querySelector('time')).toHaveAttribute('datetime', fixture.created_at);
+    expect(within(article).getByText('12 min read')).toBeInTheDocument();
+  });
+
+  it('keeps the original linked figure, alt text and caption attribution', async () => {
+    const figure = '/api/blog/figures/deepwalk-karate.png';
+    await renderDetail(post('deepwalk-figure', `${CONTENT}\n\n[![Karate network](${figure})](${figure})\n\n*그림 1. [Perozzi et al. (2014)](https://arxiv.org/abs/1403.6652), 원도판 인용.*`));
+
+    const article = within(screen.getByRole('article'));
+    expect(article.getByRole('img', { name: 'Karate network' })).toHaveAttribute('src', figure);
+    expect(article.getByRole('link', { name: 'Karate network' })).toHaveAttribute('href', figure);
+    expect(article.getByRole('link', { name: 'Perozzi et al. (2014)' })).toHaveAttribute('href', 'https://arxiv.org/abs/1403.6652');
+    expect(article.getByText('그림 1.', { exact: false })).toHaveTextContent('그림 1. Perozzi et al. (2014), 원도판 인용.');
   });
 
   it('keeps the series nav and the post title intact', async () => {
