@@ -1675,76 +1675,77 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
     const displayedPost = readingPost!;
     const paperReference = extractPrimaryPaperReference(selectedPost);
     const paperViewerHref = paperReference ? buildPaperViewerHref(paperReference) : null;
+    const dek = leadingH1Text(displayedPost.content);
 
     return (
-      <div className="blog-detail" data-reading-view={isDeepReading ? 'deep' : 'default'}>
-        <button className="blog-detail-back" onClick={closeDetail}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14">
+      <article className="blog-detail" data-reading-view={isDeepReading ? 'deep' : 'default'}>
+        <button type="button" className="blog-detail-back" onClick={closeDetail}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14" aria-hidden="true">
             <line x1="19" y1="12" x2="5" y2="12" />
             <polyline points="12 19 5 12 12 5" />
           </svg>
           Back to Blog
         </button>
 
-        <div className="blog-detail-meta">
-          <CategoryBadge category={selectedPost.category} />
-          <span className="blog-card-dot" aria-hidden="true" />
-          <span className="blog-detail-author">{selectedPost.author}</span>
-          <span className="blog-card-dot" aria-hidden="true" />
-          <span>{formatDate(selectedPost.created_at)}</span>
-          <span className="blog-card-dot" aria-hidden="true" />
-          <span>{displayedPost.reading_time_min} min read</span>
-          {hasDeepContent && (
-            <>
-              <span className="blog-detail-reading-mode" aria-live="polite">
-                {isDeepReading ? '상세 읽기' : '쉬운 읽기'}
-              </span>
-              <Link
-                className="blog-detail-pdf-link blog-detail-reading-link"
-                to={`/blog/${selectedPost.slug}${isDeepReading ? '' : '?view=deep'}`}
-                aria-label={`${selectedPost.title} ${isDeepReading ? '쉬운 읽기' : '상세 읽기'}`}
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14" aria-hidden="true">
-                  <path d="M4 4h6a2 2 0 0 1 2 2v15a3 3 0 0 0-3-3H4z" />
-                  <path d="M20 4h-6a2 2 0 0 0-2 2v15a3 3 0 0 1 3-3h5z" />
-                </svg>
-                {isDeepReading ? '쉬운 읽기' : '상세 읽기'}
-              </Link>
-            </>
-          )}
-          {paperViewerHref && (
-            <a className="blog-detail-pdf-link" href={paperViewerHref} aria-label={`${paperReference?.title ?? selectedPost.title} PDF 보기`}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14" aria-hidden="true">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-                <line x1="16" y1="13" x2="8" y2="13" />
-                <line x1="16" y1="17" x2="8" y2="17" />
-              </svg>
-              PDF 보기
-            </a>
-          )}
-        </div>
-
-        <h1 className="blog-detail-title">{selectedPost.title}</h1>
-
-        {(() => {
-          const dek = leadingH1Text(displayedPost.content);
-          return dek && dek !== selectedPost.title ? (
+        <header>
+          <h1 className="blog-detail-title">{selectedPost.title}</h1>
+          {dek && dek !== selectedPost.title && (
             <h2 className="blog-detail-dek">{dek}</h2>
-          ) : null;
-        })()}
+          )}
+          {selectedPost.excerpt && (
+            <p className="blog-detail-lead">{selectedPost.excerpt}</p>
+          )}
 
-        {selectedPost.tags.length > 0 && (
-          <div className="blog-detail-tags">
-            {selectedPost.tags.map((tag) => (
-              <span key={tag} className="blog-tag">{tag}</span>
-            ))}
+          <div className="blog-detail-meta">
+            <div className="blog-detail-byline">
+              <CategoryBadge category={selectedPost.category} />
+              <span className="blog-detail-author">{selectedPost.author}</span>
+              <time dateTime={selectedPost.created_at}>{formatDate(selectedPost.created_at)}</time>
+              <span>{displayedPost.reading_time_min} min read</span>
+            </div>
+            {(hasDeepContent || paperViewerHref) && (
+              <div className="blog-detail-actions">
+                {hasDeepContent && (
+                  <>
+                    <span className="blog-detail-reading-mode" aria-live="polite">
+                      {isDeepReading ? '상세 읽기' : '쉬운 읽기'}
+                    </span>
+                    <Link
+                      className="blog-detail-pdf-link blog-detail-reading-link"
+                      to={`/blog/${selectedPost.slug}${isDeepReading ? '' : '?view=deep'}`}
+                      aria-label={`${selectedPost.title} ${isDeepReading ? '쉬운 읽기' : '상세 읽기'}`}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14" aria-hidden="true">
+                        <path d="M4 4h6a2 2 0 0 1 2 2v15a3 3 0 0 0-3-3H4z" />
+                        <path d="M20 4h-6a2 2 0 0 0-2 2v15a3 3 0 0 1 3-3h5z" />
+                      </svg>
+                      {isDeepReading ? '쉬운 읽기' : '상세 읽기'}
+                    </Link>
+                  </>
+                )}
+                {paperViewerHref && (
+                  <a className="blog-detail-pdf-link" href={paperViewerHref} aria-label={`${paperReference?.title ?? selectedPost.title} PDF 보기`}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14" aria-hidden="true">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                      <polyline points="14 2 14 8 20 8" />
+                      <line x1="16" y1="13" x2="8" y2="13" />
+                      <line x1="16" y1="17" x2="8" y2="17" />
+                    </svg>
+                    PDF 보기
+                  </a>
+                )}
+              </div>
+            )}
           </div>
-        )}
 
-        {selectedPost.excerpt && (
-          <p className="blog-detail-lead">{selectedPost.excerpt}</p>
-        )}
+          {selectedPost.tags.length > 0 && (
+            <div className="blog-detail-tags">
+              {selectedPost.tags.map((tag) => (
+                <span key={tag} className="blog-tag">{tag}</span>
+              ))}
+            </div>
+          )}
+        </header>
 
         {(() => {
           const seriesId = seriesOf(selectedPost.slug);
@@ -1802,7 +1803,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
             </button>
           </div>
         )}
-      </div>
+      </article>
     );
   };
 

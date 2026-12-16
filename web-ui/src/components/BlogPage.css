@@ -1526,156 +1526,165 @@
 }
 
 /* ===== Blog Post Detail View ===== */
+.blog-content:has(> .blog-detail-layout, > .blog-detail) {
+  box-sizing: border-box;
+  padding-top: clamp(1.5rem, 4vw, 3.5rem);
+}
+
+.blog-detail-layout,
 .blog-detail {
-  --article-measure: 820px;
+  --article-measure: 46rem;
+}
+
+.blog-detail {
+  width: 100%;
   max-width: var(--article-measure);
-  margin: 0 auto;
+  min-width: 0;
+  margin-inline: auto;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 .blog-detail-back {
   display: inline-flex;
+  min-height: 44px;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: 0.875rem;
   cursor: pointer;
-  padding: 7px 10px;
-  margin: 0 0 28px -10px;
+  padding: 0 8px;
+  margin: 0 0 clamp(1rem, 3vw, 2rem) -8px;
   background: transparent;
-  border: 1px solid transparent;
-  border-radius: 999px;
+  border: 0;
+  border-radius: 8px;
   font-family: inherit;
-  transition: color 0.15s, background 0.15s, border-color 0.15s, transform 0.15s;
+  transition: color 0.15s, background 0.15s;
 }
 
 .blog-detail-back:hover {
-  color: var(--indigo);
+  color: var(--text-hi);
   background: var(--wov-04);
-  border-color: var(--wov-08);
-  transform: translateX(-2px);
 }
 
 .blog-detail-tags {
   display: flex;
-  gap: 7px;
+  gap: 6px;
   flex-wrap: wrap;
-  margin-bottom: 18px;
 }
 
-/* Tag pill and meta separator — the list rows dropped both, so these two now
-   belong to the detail view alone. Unchanged from what it was using. */
-.blog-tag {
-  background: rgba(99, 102, 241, 0.12);
-  color: var(--indigo);
-  font-size: 11px;
-  font-weight: 500;
-  padding: 2px 10px;
-  border-radius: 100px;
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-}
-
-.blog-card-dot {
-  color: var(--wov-20);
-  user-select: none;
+.blog-detail-tags .blog-tag {
+  background: var(--wov-03);
+  color: var(--text-muted);
+  border: 1px solid var(--wov-06);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.75rem;
 }
 
 .blog-detail-title {
-  font-size: clamp(34px, 6vw, 52px);
-  font-weight: 760;
+  font-size: clamp(1.75rem, 1.25rem + 2vw, 2.5rem);
+  font-weight: 700;
   color: var(--text-hi);
-  line-height: 1.12;
-  margin: 0 0 20px;
-  letter-spacing: -0.045em;
+  line-height: 1.23;
+  margin: 0 0 0.75rem;
+  letter-spacing: -0.03em;
   text-wrap: balance;
 }
 
 /* Korean subtitle dek: the stripped leading H1, surfaced under the English
    title as a real <h2> so the page has a Korean heading. */
 .blog-detail-dek {
-  font-size: clamp(18px, 3vw, 23px);
-  font-weight: 650;
-  line-height: 1.3;
+  font-size: clamp(1.125rem, 1rem + 0.4vw, 1.3125rem);
+  font-weight: 600;
+  line-height: 1.5;
   color: var(--text-soft);
-  margin: -8px 0 14px;
-  letter-spacing: -0.02em;
-  text-wrap: balance;
+  margin: 0 0 0.625rem;
+  letter-spacing: -0.015em;
 }
 
 /* Lead/deck: the (usually Korean) excerpt surfaced under the title. First
    natural-language summary on the page — reads as a standfirst and carries the
    Korean search terms the English <h1> lacks. */
 .blog-detail-lead {
-  font-size: 19px;
-  line-height: 1.7;
+  font-size: 1.0625rem;
+  line-height: 1.75;
   color: var(--text-soft);
-  margin: -6px 0 26px;
-  letter-spacing: -0.011em;
+  margin: 0 0 1rem;
   text-wrap: pretty;
 }
 
-.blog-detail-meta {
+.blog-detail-meta,
+.blog-detail-byline,
+.blog-detail-actions {
   display: flex;
-  align-items: center;
-  gap: 10px 12px;
-  font-size: 13px;
-  color: var(--text-faint);
-  margin: 0 0 18px;
   flex-wrap: wrap;
+  align-items: center;
 }
 
-.blog-detail-author {
+.blog-detail-meta {
+  gap: 4px 16px;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+  margin: 0 0 0.625rem;
+}
+
+.blog-detail-byline {
+  gap: 4px 12px;
+}
+
+.blog-detail-actions {
+  gap: 0 4px;
+}
+
+.blog-detail-byline .blog-cat-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.blog-detail-author,
+.blog-detail-reading-mode {
   color: var(--text-soft);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .blog-detail-pdf-link {
   display: inline-flex;
   min-height: 44px;
-  box-sizing: border-box;
   align-items: center;
   gap: 6px;
-  margin-left: 4px;
-  padding: 7px 11px;
-  border: 1px solid rgba(79, 70, 229, 0.22);
-  border-radius: 999px;
-  background: rgba(79, 70, 229, 0.08);
-  color: var(--indigo);
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--indigo-strong);
+  font-size: 0.875rem;
+  font-weight: 600;
   text-decoration: none;
-  transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.15s;
+  text-underline-offset: 3px;
+  transition: background 0.15s;
 }
 
 .blog-detail-pdf-link:hover {
-  background: rgba(79, 70, 229, 0.14);
-  border-color: rgba(79, 70, 229, 0.36);
-  color: var(--indigo);
-  transform: translateY(-1px);
+  background: var(--wov-04);
+  text-decoration: underline;
 }
 
+.blog-detail-back:focus-visible,
 .blog-detail-pdf-link:focus-visible {
   outline: 2px solid var(--indigo);
   outline-offset: 3px;
 }
 
-.blog-detail-reading-mode {
-  color: var(--text-soft);
-  font-weight: 650;
-}
-
 /* ===== Markdown Rendered Content ===== */
 .blog-detail-content {
-  max-width: none;
-  margin-top: 8px;
-  padding-top: 36px;
+  --figure-space: clamp(1.75rem, 4vw, 3rem);
+  margin-top: clamp(1.75rem, 4vw, 2.75rem);
+  padding-top: clamp(1.75rem, 3.5vw, 2.5rem);
   border-top: 1px solid var(--wov-08);
-  font-size: 17px;
-  line-height: 1.9;
+  font-size: clamp(1.0625rem, 1rem + 0.2vw, 1.125rem);
+  line-height: 1.85;
   color: var(--text-soft);
-  word-break: keep-all;
-  overflow-wrap: break-word;
   letter-spacing: -0.006em;
 }
 
@@ -1684,35 +1693,20 @@
 }
 
 .blog-detail-content h2 {
-  position: relative;
-  font-size: clamp(25px, 3.5vw, 32px);
-  font-weight: 750;
+  font-size: clamp(1.4375rem, 1.25rem + 0.65vw, 1.75rem);
+  font-weight: 700;
   color: var(--text-hi);
-  line-height: 1.25;
-  margin: 64px 0 22px;
-  padding: 18px 0 12px;
-  border-bottom: 1px solid var(--wov-10);
-  letter-spacing: -0.03em;
-  text-wrap: balance;
-}
-
-.blog-detail-content h2::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  bottom: -1px;
-  width: 56px;
-  height: 2px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--indigo), transparent);
+  line-height: 1.35;
+  margin: clamp(3rem, 6vw, 4.25rem) 0 0.875rem;
+  letter-spacing: -0.025em;
 }
 
 .blog-detail-content h3 {
-  font-size: clamp(20px, 2.6vw, 23px);
+  font-size: clamp(1.1875rem, 1.0625rem + 0.5vw, 1.375rem);
   font-weight: 700;
   color: var(--text-strong);
-  line-height: 1.35;
-  margin: 42px 0 16px;
+  line-height: 1.4;
+  margin: 2.25rem 0 0.75rem;
   letter-spacing: -0.02em;
 }
 
@@ -1724,7 +1718,7 @@
 }
 
 .blog-detail-content p {
-  margin: 0 0 22px;
+  margin: 0 0 1.25em;
 }
 
 .blog-detail-content a {
@@ -1743,8 +1737,8 @@
 .blog-detail-content hr {
   border: none;
   height: 1px;
-  background: linear-gradient(90deg, transparent, var(--wov-12), transparent);
-  margin: 56px 0;
+  background: var(--wov-08);
+  margin: clamp(2rem, 5vw, 3.5rem) 0;
 }
 
 .blog-detail-content strong {
@@ -1752,14 +1746,10 @@
   font-weight: 700;
 }
 
-.blog-detail-content em {
-  color: var(--text);
-}
-
 .blog-detail-content ul,
 .blog-detail-content ol {
   margin: 0 0 24px;
-  padding-left: 28px;
+  padding-inline-start: 1.5em;
 }
 
 .blog-detail-content li {
@@ -1768,8 +1758,7 @@
 }
 
 .blog-detail-content li::marker {
-  color: var(--indigo);
-  font-weight: 700;
+  color: var(--text-muted);
 }
 
 .blog-detail-content li > p {
@@ -1789,11 +1778,10 @@
 .blog-detail-content pre {
   background: var(--wov-04);
   border: 1px solid var(--wov-10);
-  border-radius: 14px;
-  padding: 18px 20px;
+  border-radius: 10px;
+  padding: 1rem;
   overflow-x: auto;
-  margin: 30px 0;
-  box-shadow: inset 0 1px 0 var(--wov-04);
+  margin: 1.75rem 0;
 }
 
 .blog-detail-content pre code {
@@ -1806,15 +1794,11 @@
 }
 
 .blog-detail-content blockquote {
-  position: relative;
-  border: 1px solid var(--indigo-bd-20);
-  border-left: 4px solid var(--indigo-bd-55);
+  border-inline-start: 3px solid var(--wov-20);
   background: var(--wov-04);
-  border-radius: 14px;
-  padding: 18px 22px;
-  margin: 30px 0;
+  padding: 1rem 1.25rem;
+  margin: 1.75rem 0;
   color: var(--text-soft);
-  font-style: normal;
 }
 
 .blog-detail-content blockquote p:last-child {
@@ -1832,9 +1816,8 @@
   font-size: 14px;
   line-height: 1.65;
   border: 1px solid var(--wov-10);
-  border-radius: 14px;
+  border-radius: 10px;
   background: var(--wov-02);
-  box-shadow: inset 0 1px 0 var(--wov-03);
 }
 
 .blog-detail-content thead,
@@ -1867,9 +1850,8 @@
   min-width: 9rem;
 }
 
-/* Six cells at the 9rem floor need 864px, more than the 820px article column, so the right-hand
-   columns (often the average) sat behind a scrollbar. From 900px up, where the column is at its
-   full width, rows that wide size to their content; narrower screens keep the floor and scroll. */
+/* Wide tables can size to their content on desktop. On smaller screens,
+   keep cells readable at their minimum width and scroll inside the table. */
 @media (min-width: 900px) {
   .blog-detail-content tr:has(> td:nth-child(6)) > td {
     min-width: 0;
@@ -1884,30 +1866,47 @@
   background: var(--wov-03);
 }
 
-/* The figure is the artwork, not a framed exhibit: no border, plate, inset or
-   drop shadow, and no bleed past the text column. A paper figure already has
-   its own white ground and its own frame lines, so ours only competed. */
+/* Keep the original artwork at its natural size, without cropping or a frame. */
 .blog-detail-content img {
   display: block;
-  width: 100%;
   max-width: 100%;
   height: auto;
-  margin: 34px auto 10px;
-  border-radius: 16px;
+  margin-inline: auto;
+  border-radius: 8px;
 }
 
-.blog-detail-content .blog-figure-caption {
+.blog-detail-content :is(figure, p:has(> img:first-child, > a:first-child > img:only-child)) {
+  margin: var(--figure-space) 0;
+}
+
+.blog-detail-content :is(p, figure) > a:first-child:has(> img:only-child) {
   display: block;
-  color: var(--text-muted);
-  font-size: 14px;
-  line-height: 1.65;
-  text-align: center;
-  margin: 10px auto 34px;
-  max-width: 760px;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
 }
 
-.blog-detail-content .blog-figure-caption em {
-  color: inherit;
+/* Markdown authors place captions next to an image in the same paragraph
+   or in their own emphasized paragraph. Preserve both forms and their links. */
+.blog-detail-content p:has(> img:first-child, > a:first-child > img:only-child):has(+ .blog-figure-caption, + p > em:only-child) {
+  margin-bottom: 0;
+}
+
+.blog-detail-content :is(figcaption, .blog-figure-caption),
+.blog-detail-content p:has(> img:first-child, > a:first-child > img:only-child) + p:has(> em:only-child),
+.blog-detail-content p > :is(img:first-child, a:first-child:has(> img:only-child)) ~ em:last-child {
+  display: block;
+  max-width: 38rem;
+  margin: 0.625rem auto var(--figure-space);
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  line-height: 1.65;
+  text-align: start;
+}
+
+.blog-detail-content figcaption,
+.blog-detail-content p > :is(img:first-child, a:first-child:has(> img:only-child)) ~ em:last-child {
+  margin-bottom: 0;
 }
 
 .blog-detail-content .katex-display {
@@ -1922,7 +1921,7 @@
   padding: 1px 5px;
   border-radius: 6px;
   background: rgba(148, 163, 184, 0.12);
-  color: var(--color-text-primary);
+  color: var(--text-strong);
   font-family: "SFMono-Regular", "Cascadia Code", "Roboto Mono", monospace;
   font-size: 0.92em;
   line-height: 1.45;
@@ -1934,9 +1933,9 @@
   max-width: 100%;
   margin: 18px 0;
   padding: 14px 16px;
-  border: 1px solid rgba(148, 163, 184, 0.2);
-  border-radius: 14px;
-  background: rgba(15, 23, 42, 0.22);
+  border: 1px solid var(--wov-10);
+  border-radius: 10px;
+  background: var(--wov-04);
   overflow-x: auto;
 }
 
@@ -1945,57 +1944,13 @@
   min-width: max-content;
   background: transparent;
   padding: 0;
-  color: var(--color-text-primary);
+  color: var(--text-strong);
   font-family: "SFMono-Regular", "Cascadia Code", "Roboto Mono", monospace;
   font-size: 0.95em;
   line-height: 1.55;
   white-space: pre;
 }
 
-
-@media (min-width: 1100px) {
-  .blog-detail-content table,
-  .blog-detail-content pre {
-    max-width: calc(100vw - 96px);
-  }
-}
-
-@media (max-width: 640px) {
-  .blog-detail {
-    --article-measure: 100%;
-  }
-
-  .blog-detail-back {
-    margin-bottom: 22px;
-  }
-
-  .blog-detail-title {
-    font-size: clamp(30px, 10vw, 38px);
-  }
-
-  .blog-detail-meta {
-    margin-bottom: 34px;
-    padding-bottom: 22px;
-  }
-
-  .blog-detail-content {
-    font-size: 16px;
-    line-height: 1.86;
-  }
-
-  .blog-detail-content h2 {
-    margin-top: 52px;
-  }
-
-  .blog-detail-content table {
-    margin-left: -2px;
-    width: calc(100% + 4px);
-  }
-
-  .blog-detail-content img {
-    border-radius: 12px;
-  }
-}
 
 .blog-detail-admin-bar {
   display: flex;
@@ -2588,7 +2543,7 @@
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.02em;
-  color: var(--text-faint);
+  color: var(--text-muted);
   margin-bottom: 12px;
 }
 
@@ -2608,6 +2563,7 @@
   color: var(--text-muted);
   text-decoration: none;
   word-break: keep-all;
+  overflow-wrap: anywhere;
   transition: color 0.15s;
 }
 
@@ -2621,26 +2577,27 @@
 }
 
 @media (min-width: 1200px) {
-  /* The detail column is capped at 960px, which cannot hold 820 + 40 + 240.
-     Widen it to exactly the grid's width so the article keeps its measure
-     instead of being squeezed to make room for the index. Matched through the
-     layout wrapper so it cannot outrank .blog-content--list, which sets 1280px
-     with the same specificity a few hundred lines earlier. */
-  .blog-content:has(.blog-detail-layout) {
-    max-width: 1148px;
+  /* Matched rails keep the article itself centered, with or without a TOC. */
+  .blog-content:has(> .blog-detail-layout) {
+    max-width: 1320px;
   }
 
   .blog-detail-layout {
     display: grid;
-    grid-template-columns: minmax(0, 820px) 240px;
-    gap: 40px;
-    justify-content: center;
+    grid-template-columns: minmax(0, 1fr) minmax(0, var(--article-measure)) minmax(0, 1fr);
+    column-gap: clamp(24px, 3vw, 40px);
   }
 
-  /* The sticky index says the same thing — the body's own 목차 is redundant
-     here, but stays on narrower screens where no sidebar renders. */
-  .body-toc-heading,
-  .body-toc-list {
+  .blog-detail-layout > .blog-detail {
+    grid-column: 2;
+  }
+
+  .blog-detail-layout > .blog-toc {
+    grid-column: 3;
+  }
+
+  /* Only hide the manuscript's 목차 when a sidebar actually renders. */
+  .blog-detail-layout:has(> .blog-toc) :is(.body-toc-heading, .body-toc-list) {
     display: none;
   }
 }
