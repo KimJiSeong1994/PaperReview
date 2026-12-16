@@ -1679,6 +1679,7 @@
 /* ===== Markdown Rendered Content ===== */
 .blog-detail-content {
   --figure-space: clamp(1.75rem, 4vw, 3rem);
+  --figure-inset: clamp(0.375rem, 1.6vw, 1rem);
   margin-top: clamp(1.75rem, 4vw, 2.75rem);
   padding-top: clamp(1.75rem, 3.5vw, 2.5rem);
   border-top: 1px solid var(--wov-08);
@@ -1746,6 +1747,13 @@
   font-weight: 700;
 }
 
+/* Keep the marker on prose emphasis, not on linked text, code, or captions. */
+.blog-detail-content > p:not(.blog-figure-caption, :has(img)) > strong:not(:has(a, code, .katex)) {
+  background-image: linear-gradient(transparent 56%, rgba(255, 195, 66, 0.24) 56%);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
 .blog-detail-content ul,
 .blog-detail-content ol {
   margin: 0 0 24px;
@@ -1807,66 +1815,59 @@
 
 .blog-detail-content table {
   display: block;
-  width: 100%;
+  box-sizing: border-box;
+  width: fit-content;
   max-width: 100%;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   border-collapse: separate;
   border-spacing: 0;
-  margin: 30px 0;
-  font-size: 14px;
-  line-height: 1.65;
-  border: 1px solid var(--wov-10);
-  border-radius: 10px;
+  margin: clamp(1.5rem, 3.5vw, 2.25rem) 0;
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+  border: 1px solid var(--wov-12);
+  border-radius: 0.875rem;
   background: var(--wov-02);
 }
 
-.blog-detail-content thead,
-.blog-detail-content tbody,
-.blog-detail-content tr {
-  width: 100%;
+.blog-detail-content table:focus-visible {
+  outline: 2px solid var(--indigo);
+  outline-offset: 2px;
+}
+
+.blog-detail-content :is(th, td) {
+  min-width: 7rem;
+  padding: 0.75rem clamp(0.625rem, 2vw, 1rem);
+  border-bottom: 1px solid var(--wov-06);
+  vertical-align: top;
+  overflow-wrap: anywhere;
 }
 
 .blog-detail-content th {
   background: var(--wov-07);
   color: var(--text-strong);
   font-weight: 700;
-  text-align: left;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--wov-12);
-  vertical-align: top;
-  white-space: nowrap;
+  text-align: start;
+  border-bottom-color: var(--wov-12);
 }
 
-.blog-detail-content th:not(:last-child),
-.blog-detail-content td:not(:last-child) {
+.blog-detail-content :is(th, td):not(:last-child) {
   border-right: 1px solid var(--wov-06);
 }
 
-.blog-detail-content td {
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--wov-06);
-  color: var(--text-soft);
-  vertical-align: top;
-  min-width: 9rem;
+.blog-detail-content tbody tr:nth-child(even) {
+  background: var(--wov-02);
 }
 
-/* Wide tables can size to their content on desktop. On smaller screens,
-   keep cells readable at their minimum width and scroll inside the table. */
-@media (min-width: 900px) {
-  .blog-detail-content tr:has(> td:nth-child(6)) > td {
-    min-width: 0;
-  }
-}
-
-.blog-detail-content tr:last-child td {
+.blog-detail-content tbody tr:last-child td {
   border-bottom: none;
 }
 
-.blog-detail-content tr:hover {
-  background: var(--wov-03);
+.blog-detail-content tbody tr:hover {
+  background: var(--wov-04);
 }
 
-/* Keep the original artwork at its natural size, without cropping or a frame. */
 .blog-detail-content img {
   display: block;
   max-width: 100%;
@@ -1875,8 +1876,22 @@
   border-radius: 8px;
 }
 
-.blog-detail-content :is(figure, p:has(> img:first-child, > a:first-child > img:only-child)) {
+/* A white backing preserves dark labels in transparent artwork in either theme. */
+.blog-detail-content :is(figure img, p > img:first-child, p > a:first-child > img:only-child) {
+  box-sizing: border-box;
+  padding: var(--figure-inset);
+  border: 1px solid var(--wov-12);
+  border-radius: clamp(0.75rem, 2vw, 1rem);
+  background: linear-gradient(#fff, #fff) content-box, var(--wov-06) padding-box;
+}
+
+.blog-detail-content figure,
+.blog-detail-content p:where(:not(figure *):has(> img:first-child, > a:first-child > img:only-child)) {
   margin: var(--figure-space) 0;
+}
+
+.blog-detail-content figure > p:has(> img:first-child, > a:first-child > img:only-child) {
+  margin-bottom: 0;
 }
 
 .blog-detail-content :is(p, figure) > a:first-child:has(> img:only-child) {
@@ -1888,6 +1903,10 @@
 
 /* Markdown authors place captions next to an image in the same paragraph
    or in their own emphasized paragraph. Preserve both forms and their links. */
+.blog-detail-content p > :is(img:first-child, a:first-child:has(> img:only-child)) + br:has(+ em:last-child) {
+  display: none;
+}
+
 .blog-detail-content p:has(> img:first-child, > a:first-child > img:only-child):has(+ .blog-figure-caption, + p > em:only-child) {
   margin-bottom: 0;
 }
@@ -1896,12 +1915,22 @@
 .blog-detail-content p:has(> img:first-child, > a:first-child > img:only-child) + p:has(> em:only-child),
 .blog-detail-content p > :is(img:first-child, a:first-child:has(> img:only-child)) ~ em:last-child {
   display: block;
-  max-width: 38rem;
-  margin: 0.625rem auto var(--figure-space);
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: min(100%, 38rem);
+  margin: 0.75rem auto var(--figure-space);
+  padding-inline: var(--figure-inset);
   color: var(--text-muted);
   font-size: 0.875rem;
-  line-height: 1.65;
+  font-style: normal;
+  line-height: 1.6;
   text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.blog-detail-content :is(figcaption, .blog-figure-caption) > em:only-child,
+.blog-detail-content p:has(> img:first-child, > a:first-child > img:only-child) + p > em:only-child {
+  font-style: normal;
 }
 
 .blog-detail-content figcaption,

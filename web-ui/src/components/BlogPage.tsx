@@ -6,6 +6,7 @@ import remarkMath from 'remark-math';
 import rehypeRaw from 'rehype-raw';
 import rehypeSlug from 'rehype-slug';
 import rehypeKatex from 'rehype-katex';
+import rehypeKoreanStrong from '../utils/rehypeKoreanStrong';
 import './BlogPage.css';
 import SEOHead from './SEOHead';
 import BlogTableOfContents, { BODY_TOC_HEADINGS } from './BlogTableOfContents';
@@ -1767,7 +1768,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
         <div className="blog-detail-content">
           <ReactMarkdown
             remarkPlugins={BLOG_REMARK_PLUGINS}
-            rehypePlugins={[rehypeRaw, rehypeSlug, rehypeKatex]}
+            rehypePlugins={[rehypeRaw, rehypeKoreanStrong, rehypeSlug, rehypeKatex]}
           >
             {normalizeBlogMarkdown(displayedPost.content)}
           </ReactMarkdown>
