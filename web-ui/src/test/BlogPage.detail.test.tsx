@@ -174,6 +174,18 @@ describe('BlogPage detail layout', () => {
     expect(body.querySelector('p')?.textContent).toBe('반도체 195문항으로 15.4–22.6%를 맞혔고, gpt-6-astra는 87.7%였습니다.');
   });
 
+  it('renders the continuation after a Markdown hard break in a blockquote', async () => {
+    await renderDetail(post('blockquote-hard-break', [
+      '> **현재 구현 범위 먼저 보기**  ',
+      '> 이 글에서 말하는 집현전 Agent는 완성된 MCP 서버 전체가 아니다.',
+    ].join('\n')));
+
+    const quote = document.querySelector('.blog-detail-content blockquote')!;
+    expect(quote.querySelector('strong')).toHaveTextContent('현재 구현 범위 먼저 보기');
+    expect(quote.querySelector('br')).toBeInTheDocument();
+    expect(quote).toHaveTextContent('이 글에서 말하는 집현전 Agent는 완성된 MCP 서버 전체가 아니다.');
+  });
+
   it('leaves escaped delimiters, code, math, and Markdown and HTML links untouched', async () => {
     const math = String.raw`\text{**45\%**는}`;
     await renderDetail(post('korean-bold-literal', [
