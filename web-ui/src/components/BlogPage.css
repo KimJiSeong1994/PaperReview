@@ -1,3 +1,6 @@
+/* Self-host the article face without replacing the site's existing Pretendard. */
+@import '@fontsource-variable/pretendard/dynamic-subset.css';
+
 /* ===== Theme tokens — dark default, light override via html[data-theme] =====
    Only neutrals + accent text/borders flip; translucent accent tints and the
    logo background stay literal (they read correctly on both grounds). */
@@ -1537,12 +1540,24 @@
 }
 
 .blog-detail {
+  --article-prose-font: 'Pretendard Variable', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --article-prose-leading: 1.8;
+  --article-prose-tracking: -0.018em;
+  --article-paragraph-gap: 1.75em;
   width: 100%;
   max-width: var(--article-measure);
   min-width: 0;
   margin-inline: auto;
   word-break: keep-all;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .blog-detail {
+    --article-prose-leading: 1.75;
+    --article-prose-tracking: -0.012em;
+    --article-paragraph-gap: 1.625em;
+  }
 }
 
 .blog-detail-back {
@@ -1608,7 +1623,6 @@
    Korean search terms the English <h1> lacks. */
 .blog-detail-lead {
   font-size: 1.0625rem;
-  line-height: 1.75;
   color: var(--text-soft);
   margin: 0 0 1rem;
   text-wrap: pretty;
@@ -1720,6 +1734,23 @@
 
 .blog-detail-content p {
   margin: 0 0 1.25em;
+}
+
+.blog-detail-lead,
+.blog-detail-content > p:where(:not(.blog-figure-caption, :has(img, > .katex-display))) {
+  font-family: var(--article-prose-font);
+  line-height: var(--article-prose-leading);
+  letter-spacing: var(--article-prose-tracking);
+}
+
+/* The larger gap is for prose pairs, not image, caption or equation blocks. */
+.blog-detail-content > p:where(:not(.blog-figure-caption, :has(img, > .katex-display), p:has(img) + :has(> em:only-child)))
+  + p:where(:not(.blog-figure-caption, :has(img, > .katex-display))) {
+  margin-block-start: var(--article-paragraph-gap);
+}
+
+.blog-detail-content > p :is(code, .katex) {
+  letter-spacing: normal;
 }
 
 .blog-detail-content a {
@@ -1921,9 +1952,11 @@
   margin: 0.75rem auto var(--figure-space);
   padding-inline: var(--figure-inset);
   color: var(--text-muted);
+  font-family: var(--article-prose-font);
   font-size: 0.875rem;
   font-style: normal;
   line-height: 1.6;
+  letter-spacing: 0.005em;
   text-align: start;
   overflow-wrap: anywhere;
 }
