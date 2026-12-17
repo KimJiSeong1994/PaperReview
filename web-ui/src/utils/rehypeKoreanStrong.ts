@@ -24,8 +24,10 @@ function literalDelimiters(raw: string, value: string, sourceStart: number) {
 
 function splitText(node: Text, source: string): (Text | Element)[] | undefined {
   const { value, position } = node;
-  const start = position?.start.offset;
-  const end = position?.end.offset;
+  // rehype-raw can merge a generated newline after a Markdown hard break
+  // with source text, producing a position without a start point.
+  const start = position?.start?.offset;
+  const end = position?.end?.offset;
   if (start === undefined || end === undefined || !/\*\*\p{Script=Hangul}/u.test(value)) return;
   const delimiters = literalDelimiters(source.slice(start, end), value, start);
   if (!delimiters) return;
