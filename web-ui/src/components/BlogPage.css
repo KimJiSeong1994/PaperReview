@@ -1971,6 +1971,17 @@
   margin-bottom: 0;
 }
 
+/* KaTeX's unbreakable inline math can be wider than the prose column.
+   Scroll the formula itself, with room for glyph overhang and descenders. */
+.blog-detail-content .katex:not(.katex-display > .katex) {
+  display: inline-flex;
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  margin-block: -0.375em;
+  padding: 0.375em 0.125em;
+  overflow-x: auto;
+}
+
 .blog-detail-content .katex-display {
   overflow-x: auto;
   overflow-y: hidden;
