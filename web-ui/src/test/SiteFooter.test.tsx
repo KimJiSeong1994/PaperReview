@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import SiteFooter, {
   GITHUB_PROFILE_URL,
@@ -50,6 +50,17 @@ describe('SiteFooter', () => {
       expect(link.getAttribute('target')).toBe('_blank');
       expect(link.getAttribute('rel')).toBe('me noopener noreferrer');
     }
+  });
+
+  it('loads the static privacy page instead of routing in the SPA', () => {
+    renderFooter();
+    const internal = screen.getByRole('link', { name: '서비스 소개' });
+    const privacy = screen.getByRole('link', { name: '개인정보 처리방침' });
+    expect(privacy.getAttribute('href')).toBe('/privacy/');
+    // fireEvent returns false when a handler called preventDefault — which a
+    // router <Link> does and a plain anchor must not.
+    expect(fireEvent.click(internal)).toBe(false);
+    expect(fireEvent.click(privacy)).toBe(true);
   });
 
   // Every label in this footer is Korean, so every destination is too. The
