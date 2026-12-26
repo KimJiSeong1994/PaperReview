@@ -1,8 +1,8 @@
 """Compatibility helpers for supported models via the Responses API.
 
 Most of this codebase still expects the Chat Completions response shape
-(`choices[0].message.content`). The GPT-5 family and the API-verified
-gpt-6-luna model use the Responses routing supported here. These helpers
+(`choices[0].message.content`). The GPT-5 family, gpt-6-luna, and
+gpt-6.1-sol use the Responses routing supported here. These helpers
 route supported calls through `client.responses.create(...)` and adapt
 the result back to the small Chat-Completions-shaped surface the existing code
 consumes.
@@ -21,7 +21,7 @@ from src.utils.model_defaults import DEFAULT_SEARCH_MODEL
 def _supports_responses_api_model(model: Optional[str]) -> bool:
     """Return whether a confirmed model ID is supported by Responses routing."""
     model_id = str(model) if model is not None else ""
-    return model_id.startswith("gpt-5") or model_id == "gpt-6-luna"
+    return model_id.startswith("gpt-5") or model_id in {"gpt-6-luna", "gpt-6.1-sol"}
 
 
 def _is_mock(obj: Any) -> bool:
@@ -54,6 +54,9 @@ def _reasoning_for_model(model: Optional[str]) -> Dict[str, str]:
     model_s = str(model)
     if "mini" in model_s or "nano" in model_s:
         return {"effort": os.getenv("TOOL_REASONING_EFFORT", "none")}
+    if model_s == "gpt-6.1-sol":
+        # This model requires at least low effort, including for short routing calls.
+        return {"effort": "low"}
     if model_s == DEFAULT_SEARCH_MODEL:
         # JSON planning/extraction calls: reasoning only adds latency and output tokens.
         return {"effort": os.getenv("SEARCH_REASONING_EFFORT", "none")}
