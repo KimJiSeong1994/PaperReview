@@ -59,4 +59,30 @@ describe('PaperViewerPanel with tool-made highlights', () => {
     await screen.findByTestId('pdf-document');
     expect(screen.getByRole('button', { name: /자동 하이라이트/ })).toBeTruthy();
   });
+
+  it('resets the selected document when the paper collection changes', async () => {
+    const first = { papers: [{ title: 'HippoRAG', authors: [], pdf_url: 'https://arxiv.org/pdf/2405.14831' }] };
+    const second = { papers: [{ title: 'GraphRAG', authors: [], pdf_url: 'https://arxiv.org/pdf/2404.16130' }] };
+    const { rerender } = render(
+      <PaperViewerPanel
+        bookmarkDetail={first}
+        loadingDetail={false}
+        hasSelectedBookmark
+        autoSelectFirst
+      />,
+    );
+    expect((await screen.findByTestId('pdf-document')).getAttribute('data-file'))
+      .toContain(encodeURIComponent(first.papers[0].pdf_url));
+
+    rerender(
+      <PaperViewerPanel
+        bookmarkDetail={second}
+        loadingDetail={false}
+        hasSelectedBookmark
+        autoSelectFirst
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId('pdf-document').getAttribute('data-file'))
+      .toContain(encodeURIComponent(second.papers[0].pdf_url)));
+  });
 });

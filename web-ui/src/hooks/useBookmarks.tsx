@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useState, useRef, useMemo, useCallback } from 'react';
 import {
   useSensor, useSensors, PointerSensor, KeyboardSensor,
   type DragStartEvent, type DragEndEvent, type DragOverEvent,
@@ -107,15 +107,11 @@ export function useBookmarks() {
   // No load on mount here: MyPage's tab effect fires on mount and on every
   // return to a bookmark tab, so a mount load in the hook doubled the first request.
 
-  useEffect(() => {
-    setTopicAccordionOpen(prev => {
-      const next = { ...prev };
-      allTopics.forEach(topic => {
-        if (!(topic in next)) next[topic] = true;
-      });
-      return next;
-    });
-  }, [allTopics]);
+  // Topics are open by default. State only records explicit user overrides,
+  // so adding a topic does not require a state-sync effect.
+  const visibleTopicAccordionOpen = useMemo(() => Object.fromEntries(
+    allTopics.map(topic => [topic, topicAccordionOpen[topic] ?? true]),
+  ), [allTopics, topicAccordionOpen]);
 
   // ── Handlers ──
 
@@ -226,7 +222,7 @@ export function useBookmarks() {
   }, [newTopicInput]);
 
   const toggleTopicAccordion = useCallback((topic: string) => {
-    setTopicAccordionOpen(prev => ({ ...prev, [topic]: !prev[topic] }));
+    setTopicAccordionOpen(prev => ({ ...prev, [topic]: !(prev[topic] ?? true) }));
   }, []);
 
   // Bulk selection
@@ -283,7 +279,7 @@ export function useBookmarks() {
 
   const handleDragOver = useCallback((event: DragOverEvent) => {
     const overId = event.over?.id as string | undefined;
-    let topicId: string | null = overId?.startsWith('topic:') ? overId : null;
+    const topicId: string | null = overId?.startsWith('topic:') ? overId : null;
 
     setOverTopicId(topicId);
 
@@ -392,7 +388,7 @@ export function useBookmarks() {
     selectedIds,
     searchQuery, setSearchQuery,
     allNotesMode, setAllNotesMode,
-    topicAccordionOpen, toggleTopicAccordion,
+    topicAccordionOpen: visibleTopicAccordionOpen, toggleTopicAccordion,
     showNewTopicInput, setShowNewTopicInput,
     newTopicInput, setNewTopicInput,
     // Computed

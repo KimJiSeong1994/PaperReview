@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef, Suspense, lazy } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Suspense, lazy } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import PaperList from './PaperList';
 import DetailPanel from './DetailPanel';
@@ -203,7 +203,6 @@ function SearchPage() {
   const [prevAuthenticated, setPrevAuthenticated] = useState(isAuthenticated);
   if (prevAuthenticated !== isAuthenticated) {
     setPrevAuthenticated(isAuthenticated);
-    invalidateSearchLifetime();
     setPapers([]);
     setSelectedPaper(null);
     setGraphData(null);
@@ -219,9 +218,6 @@ function SearchPage() {
     setGuidanceSticky(false);
     setPosterHtml(null);
     setPosterOpen(false);
-    // A PDF request already in flight would otherwise land as a download on
-    // the next user's device, which is exactly what this block exists to stop.
-    posterPdfAbortRef.current?.abort();
     setPosterPdfLoading(false);
     setPosterPdfError(null);
     resetReview();
@@ -279,9 +275,12 @@ function SearchPage() {
     return () => clearTimeout(timer);
   }, [guidanceMessage]);
 
-  useEffect(() => () => {
+  // Keep render pure. Cancel work for the outgoing session at commit,
+  // before a new user's UI can paint or a pending download can complete.
+  useLayoutEffect(() => () => {
     invalidateSearchLifetime();
-  }, [invalidateSearchLifetime]);
+    posterPdfAbortRef.current?.abort();
+  }, [invalidateSearchLifetime, isAuthenticated]);
 
   const newImpressionId = () => (
     globalThis.crypto?.randomUUID?.() ?? `s_${Math.random().toString(36).slice(2)}`

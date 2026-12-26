@@ -1,4 +1,4 @@
-export function copyToClipboard(text: string): Promise<void> {
+export async function copyToClipboard(text: string): Promise<void> {
   if (navigator.clipboard && window.isSecureContext) {
     return navigator.clipboard.writeText(text);
   }
@@ -9,10 +9,11 @@ export function copyToClipboard(text: string): Promise<void> {
   textArea.style.left = '-999999px';
   textArea.style.top = '-999999px';
   document.body.appendChild(textArea);
-  textArea.focus();
-  textArea.select();
-  return new Promise<void>((resolve, reject) => {
-    document.execCommand('copy') ? resolve() : reject();
+  try {
+    textArea.focus();
+    textArea.select();
+    if (!document.execCommand('copy')) throw new Error('Copy failed');
+  } finally {
     textArea.remove();
-  });
+  }
 }

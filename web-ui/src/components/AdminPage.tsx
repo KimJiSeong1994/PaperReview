@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import './AdminPage.css';
 
 const AdminOverviewTab = lazy(() => import('./AdminOverviewTab'));
@@ -59,7 +59,9 @@ export default function AdminPage() {
 
   // Users
   const [users, setUsers] = useState<AdminUser[]>([]);
-  const [usersLoading, setUsersLoading] = useState(false);
+  // Until the request for this visit settles, keep the list in its loading state.
+  const { key: visit } = useLocation();
+  const [loadedVisit, setLoadedVisit] = useState<string | null>(null);
 
   // Confirm dialog
   const [confirm, setConfirm] = useState<{
@@ -113,20 +115,23 @@ export default function AdminPage() {
 
   // ── Data loaders ─────────────────────────────────────────────────
 
-  const loadUsers = useCallback(async () => {
-    setUsersLoading(true);
-    try {
-      const data = await getAdminUsers();
-      setUsers(data.users);
-    } catch {
-      /* ignore */
-    } finally {
-      setUsersLoading(false);
-    }
-  }, []);
+  const usersRequest = useRef(0);
+  const loadUsers = useCallback(() => {
+    const request = ++usersRequest.current;
+    return getAdminUsers()
+      .then(data => {
+        if (request === usersRequest.current) setUsers(data.users);
+      })
+      .catch(() => { /* keep the last known list */ })
+      .finally(() => {
+        if (request === usersRequest.current) setLoadedVisit(visit);
+      });
+  }, [visit]);
 
   useEffect(() => {
-    if (activeTab === 'members') loadUsers();
+    if (activeTab !== 'members') return;
+    void loadUsers();
+    return () => { usersRequest.current += 1; };
   }, [activeTab, loadUsers]);
 
   // ── User actions ─────────────────────────────────────────────────
@@ -159,6 +164,7 @@ export default function AdminPage() {
           const result = await deleteUser(username);
           // Refresh from backend rather than optimistically splicing so
           // partial failures don't produce a stale-but-"gone" row.
+          setLoadedVisit(null);
           await loadUsers();
 
           const partials: string[] = Array.isArray(result?.partial_failures)
@@ -262,7 +268,7 @@ export default function AdminPage() {
             <AdminMembersReport
               days={days}
               users={users}
-              loading={usersLoading}
+              loading={loadedVisit !== visit}
               currentUsername={currentUsername}
               onToggleRole={handleToggleRole}
               onDeleteUser={handleDeleteUser}

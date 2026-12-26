@@ -50,6 +50,10 @@ def test_required_check_names_remain_and_main_always_builds_artifact() -> None:
     scripts = json.loads((ROOT / "web-ui/package.json").read_text())["scripts"]
     assert scripts["build"].startswith("tsc -b &&")
     assert "run: npm run build" in frontend
+    # A lint failure must fail the job that gates deployment.
+    lint = frontend[frontend.index("- name: Lint") : frontend.index("- name: Run tests")]
+    assert lint.strip().splitlines()[-1].strip() == "run: npx eslint src/ --max-warnings 100"
+    assert "continue-on-error" not in lint
     assert "run: npx tsc --noEmit" not in frontend
 
 

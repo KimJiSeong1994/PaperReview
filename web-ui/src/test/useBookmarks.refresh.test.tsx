@@ -19,6 +19,23 @@ const list = (bookmarks: Bookmark[]) => ({ bookmarks } as unknown as ListRespons
 beforeEach(() => vi.clearAllMocks());
 
 describe('useBookmarks loading', () => {
+  it('opens new topics by default while preserving a collapsed topic override', () => {
+    const { result } = renderHook(() => useBookmarks());
+    act(() => { result.current.setBookmarks([bookmark]); });
+    expect(result.current.topicAccordionOpen.RAG).toBe(true);
+
+    act(() => { result.current.toggleTopicAccordion('RAG'); });
+    expect(result.current.topicAccordionOpen.RAG).toBe(false);
+
+    act(() => {
+      result.current.setBookmarks([
+        bookmark,
+        { ...bookmark, id: 'bm_2', topic: 'Memory' },
+      ]);
+    });
+    expect(result.current.topicAccordionOpen).toMatchObject({ RAG: false, Memory: true });
+  });
+
   it('leaves the first request to the page, and a refresh keeps the list on screen', async () => {
     vi.mocked(getBookmarks).mockResolvedValue(list([bookmark]));
     const { result } = renderHook(() => useBookmarks());

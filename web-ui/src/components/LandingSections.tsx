@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { copyToClipboard } from '../utils/clipboard';
 import { INTRODUCE_FAQ } from '../seo/introduceFaq';
-import { GITHUB_PROFILE_URL, LINKEDIN_PROFILE_URL } from './SiteFooter';
+import { GITHUB_PROFILE_URL, LINKEDIN_PROFILE_URL } from './siteFooterData';
 import './LandingSections.css';
 
 type Locale = 'en' | 'ko';

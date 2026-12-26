@@ -47,12 +47,15 @@ export function useCurriculum() {
   const [forking, setForking] = useState(false);
   const [generateProgress, setGenerateProgress] = useState<CurriculumGenerateProgress | null>(null);
 
-  // Refs for stable access in callbacks
-  const readPapersRef = useRef(readPapers);
-  readPapersRef.current = readPapers;
+  // The ref owns the current course ID used by async callbacks. Update it in
+  // the same action as state so a request can safely inspect it immediately.
   const selectedCourseIdRef = useRef(selectedCourseId);
-  selectedCourseIdRef.current = selectedCourseId;
   const generateAbortRef = useRef<AbortController | null>(null);
+
+  const selectCourseId = useCallback((courseId: string | null) => {
+    selectedCourseIdRef.current = courseId;
+    setSelectedCourseId(courseId);
+  }, []);
 
   // Auth state is checked at call sites via localStorage directly
   // to avoid stale closure issues
@@ -60,7 +63,6 @@ export function useCurriculum() {
   // Load course list on mount
   useEffect(() => {
     let ignore = false;
-    setLoadingCourses(true);
     fetchCurricula()
       .then((data) => { if (!ignore) setCourses(data.curricula || []); })
       .catch((err) => console.error('Failed to load curricula:', err))
@@ -79,7 +81,7 @@ export function useCurriculum() {
   const handleSelectCourse = useCallback(async (courseId: string) => {
     if (courseId === selectedCourseIdRef.current && courseDetail) return;
 
-    setSelectedCourseId(courseId);
+    selectCourseId(courseId);
     setSelectedPaperId(null);
     setLoadingCourse(true);
 
@@ -136,7 +138,7 @@ export function useCurriculum() {
     } finally {
       setLoadingCourse(false);
     }
-  }, [courseDetail]);
+  }, [courseDetail, selectCourseId]);
 
   // Toggle paper read (optimistic update)
   const handleToggleRead = useCallback((paperId: string) => {
@@ -282,7 +284,7 @@ export function useCurriculum() {
       setCourses(data.curricula || []);
       // Clear selection if deleted course was selected
       if (selectedCourseIdRef.current === courseId) {
-        setSelectedCourseId(null);
+        selectCourseId(null);
         setCourseDetail(null);
         setSelectedModuleId(null);
         setSelectedPaperId(null);
@@ -291,7 +293,7 @@ export function useCurriculum() {
       console.error('Failed to delete curriculum:', err);
       throw err;
     }
-  }, []);
+  }, [selectCourseId]);
 
   // Generate custom curriculum (3-step pipeline with SSE streaming)
   const handleGenerate = useCallback(async (
@@ -349,8 +351,7 @@ export function useCurriculum() {
   const [reviewingModuleId, setReviewingModuleId] = useState<string | null>(null);
   const reviewPapersRef = useRef<CurriculumPaper[]>([]);
 
-  const resetReviewState = useCallback(() => {
-    resetReview();
+  const clearReviewSelection = useCallback(() => {
     setReviewingPaperIds(new Set());
     setReviewingModuleId(null);
   }, []);
@@ -382,12 +383,17 @@ export function useCurriculum() {
       } catch (err) {
         console.error('Failed to save bookmark after review:', err);
       }
-      setTimeout(resetReviewState, 3000);
+      setTimeout(clearReviewSelection, 3000);
     },
     onFailed: () => {
-      setTimeout(resetReviewState, 3000);
+      setTimeout(clearReviewSelection, 3000);
     },
   });
+
+  const resetReviewState = useCallback(() => {
+    resetReview();
+    clearReviewSelection();
+  }, [clearReviewSelection, resetReview]);
 
   const handleDeepReviewPaper = useCallback(async (paper: CurriculumPaper) => {
     if (reviewStatus === 'processing') return;

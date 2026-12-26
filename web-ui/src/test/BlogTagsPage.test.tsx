@@ -77,6 +77,22 @@ describe('BlogTagsPage', () => {
     expect(screen.getByTestId('location').textContent).toBe('/blog/tags?page=2');
   });
 
+  it('does not show the previous page while the next page is loading', async () => {
+    let resolve!: (value: TagsResponse) => void;
+    const nextPage = new Promise<TagsResponse>((done) => { resolve = done; });
+    vi.mocked(fetchBlogTags)
+      .mockResolvedValueOnce(respond(TAGS, 2))
+      .mockReturnValueOnce(nextPage);
+    renderTags();
+    fireEvent.click(await screen.findByRole('button', { name: '다음' }));
+
+    expect(screen.queryByRole('link', { name: 'GraphRAG' })).toBeNull();
+    expect(document.querySelector('.blog-tags-skeleton')).toBeInTheDocument();
+
+    resolve(respond([{ tag: 'Memory', count: 1 }], 2, 2));
+    expect(await screen.findByRole('link', { name: 'Memory' })).toBeInTheDocument();
+  });
+
   it('Prev returns to page 1 and drops ?page= from the URL', async () => {
     vi.mocked(fetchBlogTags).mockResolvedValue(respond(TAGS, 3, 2));
     renderTags('/blog/tags?page=2');

@@ -1,14 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
+import { BODY_TOC_HEADINGS, chooseActiveId } from './blogToc';
 
 /** Scroll-spy line, in px from the viewport top. Also the sticky offset. */
 const SPY_OFFSET = 80;
-
-/**
- * The body's own table of contents, under either heading the corpus uses.
- * Shared with BlogPage, which hides these on wide screens.
- */
-export const BODY_TOC_HEADINGS = new Set(['목차', 'Table of Contents']);
 
 /**
  * H2s that are structural, not sections a reader would navigate to. Posts are
@@ -26,11 +21,14 @@ const SKIP_HEADINGS = new Set([
 ]);
 
 interface TocItem {
+  heading: HTMLHeadingElement;
   id: string;
   text: string;
   /** 2 or 3 — drives the indent, and nothing else. */
   level: number;
 }
+
+const EMPTY_ITEMS: TocItem[] = [];
 
 interface TableOfContentsProps {
   /** Re-extracts when the reader moves to another post or report. */
@@ -52,22 +50,6 @@ interface TableOfContentsProps {
 }
 
 /**
- * Last heading to cross the line wins: of the headings at or above `offset`,
- * the one closest to it is the section currently being read. Returns null when
- * every heading is still below the line (caller keeps the previous value).
- */
-export function chooseActiveId(
-  positions: { id: string; top: number }[],
-  offset: number,
-): string | null {
-  let best: { id: string; top: number } | null = null;
-  for (const position of positions) {
-    if (position.top <= offset && (!best || position.top > best.top)) best = position;
-  }
-  return best ? best.id : null;
-}
-
-/**
  * Sticky section index, built from the rendered markdown rather than the source
  * (rehype-slug has already assigned the ids we link to). `postKey` re-extracts
  * when the reader moves to another post or report.
@@ -79,30 +61,53 @@ function BlogTableOfContents({
   scrollRootSelector,
   classPrefix = 'blog-toc',
 }: TableOfContentsProps) {
-  const [items, setItems] = useState<TocItem[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [itemState, setItemState] = useState<{ postKey: string; items: TocItem[] }>({
+    postKey: '',
+    items: [],
+  });
+  const [activeState, setActiveState] = useState<{ postKey: string; id: string | null }>({
+    postKey: '',
+    id: null,
+  });
+  const items = itemState.postKey === postKey ? itemState.items : EMPTY_ITEMS;
+  const activeId = activeState.postKey === postKey ? activeState.id : null;
 
   // Inside a scroll container the line sits just below its top edge; on the page
   // it clears the sticky header.
   const spyOffset = scrollRootSelector ? 8 : SPY_OFFSET;
-  const findScroller = () =>
-    (scrollRootSelector ? document.querySelector<HTMLElement>(scrollRootSelector) : null);
+  const findScroller = useCallback(
+    () => (scrollRootSelector ? document.querySelector<HTMLElement>(scrollRootSelector) : null),
+    [scrollRootSelector],
+  );
+
+  // The markdown renderer owns these DOM nodes. Reconnect the scroll spy
+  // if it replaces headings while the same post stays open.
+  useEffect(() => {
+    const container = document.querySelector(containerSelector);
+    if (!container) return;
+    const selector = depth >= 3 ? 'h2, h3' : 'h2';
+    const readHeadings = () => {
+      const items = Array.from(container.querySelectorAll<HTMLHeadingElement>(selector))
+        .filter(heading => heading.id && !SKIP_HEADINGS.has(heading.textContent?.trim() ?? ''))
+        .map(heading => ({
+          heading,
+          id: heading.id,
+          text: heading.textContent?.trim() ?? '',
+          level: heading.tagName === 'H3' ? 3 : 2,
+        }));
+      setItemState(prev => prev.postKey === postKey && prev.items.length === items.length
+        && items.every((item, i) => item.heading === prev.items[i].heading
+          && item.id === prev.items[i].id && item.text === prev.items[i].text)
+        ? prev : { postKey, items });
+    };
+    readHeadings();
+    const observer = new MutationObserver(readHeadings);
+    observer.observe(container, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['id'] });
+    return () => observer.disconnect();
+  }, [postKey, containerSelector, depth]);
 
   useEffect(() => {
-    setActiveId(null);
-
-    const selector = depth >= 3
-      ? `${containerSelector} h2, ${containerSelector} h3`
-      : `${containerSelector} h2`;
-    const headings = Array.from(
-      document.querySelectorAll<HTMLHeadingElement>(selector),
-    ).filter((heading) => heading.id && !SKIP_HEADINGS.has(heading.textContent?.trim() ?? ''));
-
-    setItems(headings.map((heading) => ({
-      id: heading.id,
-      text: heading.textContent?.trim() ?? '',
-      level: heading.tagName === 'H3' ? 3 : 2,
-    })));
+    const headings = items.map(item => item.heading);
     if (headings.length === 0) return undefined;
 
     const scroller = findScroller();
@@ -121,7 +126,7 @@ function BlogTableOfContents({
     // index highlighted where the reader last was, not blank.
     const update = () => {
       const next = chooseActiveId(topsRelativeToScroller(), spyOffset);
-      if (next) setActiveId(next);
+      if (next) setActiveState(prev => prev.postKey === postKey && prev.id === next ? prev : { postKey, id: next });
     };
 
     if (scroller) {
@@ -156,7 +161,7 @@ function BlogTableOfContents({
     );
     headings.forEach((heading) => observer.observe(heading));
     return () => observer.disconnect();
-  }, [postKey, containerSelector, depth, scrollRootSelector, spyOffset]);
+  }, [postKey, items, spyOffset, findScroller]);
 
   if (items.length === 0) return null;
 
@@ -175,7 +180,7 @@ function BlogTableOfContents({
     if (!heading) return;
     const delta = heading.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
     scroller.scrollTop += delta - spyOffset;
-    setActiveId(id);
+    setActiveState({ postKey, id });
   };
 
   return (

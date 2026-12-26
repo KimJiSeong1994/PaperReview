@@ -6,10 +6,10 @@ import { useHighlights } from '../hooks/useHighlights';
 import { useExploration } from '../hooks/useExploration';
 import { createShareLink, revokeShareLink } from '../api/client';
 import { createConversation } from '../api/conversations';
-import type { ShareInfo } from '../api/client';
 import type { Bookmark } from './mypage/types';
 import BookmarkSidebar from './mypage/BookmarkSidebar';
 import ReportViewer from './mypage/ReportViewer';
+import { paramsWithBookmark } from './mypage/urlState';
 import AgentKeyButton from './AgentKeyButton';
 
 interface MyPageProps {
@@ -17,13 +17,6 @@ interface MyPageProps {
 }
 
 const CURRICULUM_ICON = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></svg>;
-
-/** Records the open bookmark in the URL; carries the rest of the query string through. */
-export function paramsWithBookmark(prev: URLSearchParams, id: string): URLSearchParams {
-  const next = new URLSearchParams(prev);
-  next.set('bookmark', id);
-  return next;
-}
 
 function MyPage({ onBack }: MyPageProps) {
   const reportScrollRef = useRef<HTMLDivElement>(null);
@@ -34,7 +27,6 @@ function MyPage({ onBack }: MyPageProps) {
   const [conversationAttempt, setConversationAttempt] = useState<{ bookmarkId: string; error: string | null } | null>(null);
 
   // ── Share state ──
-  const [shareInfo, setShareInfo] = useState<ShareInfo | null>(null);
   const [shareLoading, setShareLoading] = useState(false);
 
   // ── Hooks ──
@@ -72,22 +64,16 @@ function MyPage({ onBack }: MyPageProps) {
     if (found) selectBookmarkAndInitHighlights(found);
   }, [bm.bookmarks, searchParams, selectBookmarkAndInitHighlights]);
 
-  // Sync share info when bookmark detail loads
-  useEffect(() => {
-    if (bm.bookmarkDetail?.share) {
-      setShareInfo(bm.bookmarkDetail.share);
-    } else {
-      setShareInfo(null);
-    }
-  }, [bm.bookmarkDetail]);
+  // Share mutations update bookmarkDetail, so the displayed value can stay a
+  // direct projection of the selected bookmark instead of synchronized state.
+  const shareInfo = bm.bookmarkDetail?.share ?? null;
 
   const handleCreateShare = useCallback(async () => {
     if (!bm.selectedBookmark || shareLoading) return;
     setShareLoading(true);
     try {
       const info = await createShareLink(bm.selectedBookmark.id);
-      setShareInfo(info);
-      bm.setBookmarkDetail((prev: any) => prev ? { ...prev, share: info } : prev);
+      bm.setBookmarkDetail((prev: any) => prev?.id === bm.selectedBookmark?.id ? { ...prev, share: info } : prev);
       bm.setBookmarks((prev: Bookmark[]) => prev.map(b =>
         b.id === bm.selectedBookmark!.id ? { ...b, has_share: true } : b
       ));
@@ -122,11 +108,11 @@ function MyPage({ onBack }: MyPageProps) {
     setShareLoading(true);
     try {
       await revokeShareLink(bm.selectedBookmark.id);
-      setShareInfo(null);
       bm.setBookmarkDetail((prev: any) => {
-        if (!prev) return prev;
-        const { share: _, ...rest } = prev;
-        return rest;
+        if (!prev || prev.id !== bm.selectedBookmark?.id) return prev;
+        const next = { ...prev };
+        delete next.share;
+        return next;
       });
       bm.setBookmarks((prev: Bookmark[]) => prev.map(b =>
         b.id === bm.selectedBookmark!.id ? { ...b, has_share: false } : b

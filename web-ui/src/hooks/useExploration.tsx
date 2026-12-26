@@ -6,119 +6,97 @@ import {
 } from '../api/client';
 import type { Bookmark, CitationTreeData } from '../components/mypage/types';
 
+function skippedWarning(tree: CitationTreeData | null): string | null {
+  const skipped = tree?.skipped_papers ?? [];
+  if (!skipped.length) return null;
+  if (tree?.nodes.length) return `${skipped.length} paper(s) could not be found and were excluded.`;
+  const titles = skipped.slice(0, 3).join(', ') + (skipped.length > 3 ? ` and ${skipped.length - 3} more` : '');
+  return `Could not find on Semantic Scholar: ${titles}`;
+}
+
 export function useExploration(
   selectedBookmark: Bookmark | null,
   setBookmarks: React.Dispatch<React.SetStateAction<Bookmark[]>>,
-  bookmarkDetail: any,
+  bookmarkDetail: { id: string; citation_tree?: unknown } | null,
 ) {
-  const [citationTreeData, setCitationTreeData] = useState<CitationTreeData | null>(null);
-  const [citationTreeLoading, setCitationTreeLoading] = useState(false);
-  const [citationTreeError, setCitationTreeError] = useState<string | null>(null);
-  const [citationTreeWarning, setCitationTreeWarning] = useState<string | null>(null);
-
-  // Track which bookmark the current data belongs to
-  const dataBookmarkIdRef = useRef<string | null>(null);
-
-  // Extract citation tree from bookmark detail when it loads.
-  // This eliminates the separate GET request and provides instant data on bookmark select.
+  const [operation, setOperation] = useState<{
+    bookmarkId: string;
+    detailAnchor: unknown;
+    data: CitationTreeData | null;
+    error: string | null;
+    warning: string | null;
+    loading: boolean;
+  } | null>(null);
+  const requestVersionRef = useRef(0);
+  const selectedBookmarkIdRef = useRef(selectedBookmark?.id ?? null);
   useEffect(() => {
-    const newId = selectedBookmark?.id || null;
-    const prevId = dataBookmarkIdRef.current;
+    selectedBookmarkIdRef.current = selectedBookmark?.id ?? null;
+  }, [selectedBookmark?.id]);
 
-    // Bookmark changed — reset state
-    if (prevId && prevId !== newId) {
-      setCitationTreeData(null);
-      setCitationTreeError(null);
-      setCitationTreeWarning(null);
-    }
-    dataBookmarkIdRef.current = newId;
-
-    // Extract citation_tree from bookmarkDetail if available
-    if (bookmarkDetail && newId && bookmarkDetail.id === newId) {
-      const tree = bookmarkDetail.citation_tree as CitationTreeData | undefined;
-      if (tree && tree.nodes) {
-        setCitationTreeData(tree);
-        // Reconstruct warning from skipped_papers
-        const skipped = tree.skipped_papers || [];
-        if (skipped.length > 0) {
-          if (!tree.nodes.length) {
-            const titles = skipped.slice(0, 3).join(', ') + (skipped.length > 3 ? ` and ${skipped.length - 3} more` : '');
-            setCitationTreeWarning(`Could not find on Semantic Scholar: ${titles}`);
-          } else {
-            setCitationTreeWarning(`${skipped.length} paper(s) could not be found and were excluded.`);
-          }
-        } else {
-          setCitationTreeWarning(null);
-        }
-      } else if (!citationTreeLoading) {
-        // Detail loaded but no tree — ensure clean state
-        setCitationTreeData(null);
-        setCitationTreeWarning(null);
-      }
-    }
-  }, [selectedBookmark?.id, bookmarkDetail]);
+  const bookmarkId = selectedBookmark?.id ?? null;
+  const storedTree = bookmarkDetail && bookmarkId && bookmarkDetail.id === bookmarkId
+    ? bookmarkDetail.citation_tree as CitationTreeData | undefined
+    : undefined;
+  const embeddedTree = storedTree && Array.isArray(storedTree.nodes) ? storedTree : null;
+  const operationForBookmark = operation?.bookmarkId === bookmarkId && operation.detailAnchor === bookmarkDetail
+    ? operation
+    : null;
+  const citationTreeData = operationForBookmark ? operationForBookmark.data : embeddedTree;
+  const citationTreeLoading = operationForBookmark?.loading ?? false;
+  const citationTreeError = operationForBookmark?.error ?? null;
+  const citationTreeWarning = operationForBookmark?.warning ?? skippedWarning(citationTreeData);
 
   const handleGenerateCitationTree = useCallback(async (bookmarkId: string) => {
-    if (citationTreeLoading) return;
-    setCitationTreeLoading(true);
-    setCitationTreeError(null);
-    setCitationTreeWarning(null);
-    dataBookmarkIdRef.current = bookmarkId;
+    if (operationForBookmark?.bookmarkId === bookmarkId && operationForBookmark.loading) return;
+    const requestVersion = ++requestVersionRef.current;
+    const detailAnchor = bookmarkDetail;
+    setOperation({ bookmarkId, detailAnchor, data: null, error: null, warning: null, loading: true });
     try {
       const result = await generateCitationTree(bookmarkId);
-      setCitationTreeData(result.citation_tree);
-      setCitationTreeWarning(result.warning || null);
+      if (requestVersionRef.current !== requestVersion || selectedBookmarkIdRef.current !== bookmarkId) return;
+      setOperation({ bookmarkId, detailAnchor, data: result.citation_tree, error: null, warning: result.warning || null, loading: false });
       setBookmarks(prev => prev.map(bm =>
         bm.id === bookmarkId ? { ...bm, has_citation_tree: true } : bm
       ));
     } catch (error: any) {
+      if (requestVersionRef.current !== requestVersion || selectedBookmarkIdRef.current !== bookmarkId) return;
       const msg = error?.response?.data?.detail || 'Failed to generate citation tree';
-      setCitationTreeError(msg);
-    } finally {
-      setCitationTreeLoading(false);
+      setOperation({ bookmarkId, detailAnchor, data: null, error: msg, warning: null, loading: false });
     }
-  }, [citationTreeLoading, setBookmarks]);
+  }, [bookmarkDetail, operationForBookmark, setBookmarks]);
 
   // Keep handleLoadCitationTree for manual reload if needed
   const handleLoadCitationTree = useCallback(async (bookmarkId: string) => {
-    setCitationTreeLoading(true);
-    setCitationTreeError(null);
-    setCitationTreeWarning(null);
-    dataBookmarkIdRef.current = bookmarkId;
+    const requestVersion = ++requestVersionRef.current;
+    const detailAnchor = bookmarkDetail;
+    setOperation({ bookmarkId, detailAnchor, data: null, error: null, warning: null, loading: true });
     try {
       const data = await getCitationTree(bookmarkId);
-      setCitationTreeData(data);
-      const skipped = data?.skipped_papers || [];
-      if (skipped.length > 0) {
-        if (!data?.nodes?.length) {
-          const titles = skipped.slice(0, 3).join(', ') + (skipped.length > 3 ? ` and ${skipped.length - 3} more` : '');
-          setCitationTreeWarning(`Could not find on Semantic Scholar: ${titles}`);
-        } else {
-          setCitationTreeWarning(`${skipped.length} paper(s) could not be found and were excluded.`);
-        }
-      }
+      if (requestVersionRef.current !== requestVersion || selectedBookmarkIdRef.current !== bookmarkId) return;
+      setOperation({ bookmarkId, detailAnchor, data, error: null, warning: null, loading: false });
     } catch (error: any) {
+      if (requestVersionRef.current !== requestVersion || selectedBookmarkIdRef.current !== bookmarkId) return;
       const msg = error?.response?.data?.detail || 'Failed to load citation tree';
-      setCitationTreeError(msg);
-    } finally {
-      setCitationTreeLoading(false);
+      setOperation({ bookmarkId, detailAnchor, data: null, error: msg, warning: null, loading: false });
     }
-  }, []);
+  }, [bookmarkDetail]);
 
   const handleDeleteCitationTree = useCallback(async () => {
-    const id = selectedBookmark?.id || dataBookmarkIdRef.current;
+    const id = selectedBookmark?.id;
     if (!id) return;
+    const requestVersion = ++requestVersionRef.current;
     try {
       await deleteCitationTree(id);
-      setCitationTreeData(null);
-      setCitationTreeWarning(null);
+      if (requestVersionRef.current === requestVersion && selectedBookmarkIdRef.current === id) {
+        setOperation({ bookmarkId: id, detailAnchor: bookmarkDetail, data: null, error: null, warning: null, loading: false });
+      }
       setBookmarks(prev => prev.map(bm =>
         bm.id === id ? { ...bm, has_citation_tree: false } : bm
       ));
     } catch (error) {
       console.error('Failed to delete citation tree:', error);
     }
-  }, [selectedBookmark, setBookmarks]);
+  }, [bookmarkDetail, selectedBookmark, setBookmarks]);
 
   return {
     citationTreeData, citationTreeLoading, citationTreeError, citationTreeWarning,

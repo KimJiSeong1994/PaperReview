@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import SiteFooter, {
+import SiteFooter from '../components/SiteFooter';
+import {
   GITHUB_PROFILE_URL,
   LINKEDIN_PROFILE_URL,
   YOUTUBE_CHANNEL_URL,
-} from '../components/SiteFooter';
+} from '../components/siteFooterData';
 
 function renderFooter(entry = '/') {
   return render(

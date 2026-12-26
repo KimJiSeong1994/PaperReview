@@ -309,7 +309,7 @@ jobs:
         run: npm ci
 
       - name: Lint
-        run: npx eslint src/ --max-warnings 100 || echo "Lint warnings found (non-blocking)"
+        run: npx eslint src/ --max-warnings 100
 
       - name: Run tests
         run: npm run test

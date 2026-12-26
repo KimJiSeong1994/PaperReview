@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import BlogPage from '../components/BlogPage';
-import { chooseActiveId } from '../components/BlogTableOfContents';
+import { chooseActiveId } from '../components/blogToc';
 import { fetchBlogPosts, fetchBlogPost } from '../api/client';
 
 vi.mock('../api/client', async () => {
