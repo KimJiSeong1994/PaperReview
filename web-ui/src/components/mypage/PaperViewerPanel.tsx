@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useEffect, memo } from 'react';
+import { useState, useCallback, useRef, useEffect, useMemo, memo } from 'react';
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
@@ -189,7 +189,19 @@ function IconBookOpen() {
 
 // ── Component ──────────────────────────────────────────────────────────
 
-export default function PaperViewerPanel({
+function viewerIdentity(bookmarkDetail: PaperViewerPanelProps['bookmarkDetail']): string {
+  const papers: BookmarkPaper[] = bookmarkDetail?.papers ?? [];
+  return JSON.stringify([
+    bookmarkDetail?.id ?? null,
+    papers.map((paper) => [paper.title, paper.doi, paper.arxiv_id, paper.pdf_url]),
+  ]);
+}
+
+export default function PaperViewerPanel(props: PaperViewerPanelProps) {
+  return <PaperViewerPanelContent key={viewerIdentity(props.bookmarkDetail)} {...props} />;
+}
+
+function PaperViewerPanelContent({
   bookmarkDetail,
   loadingDetail,
   hasSelectedBookmark,
@@ -197,8 +209,8 @@ export default function PaperViewerPanel({
   canAnnotate = true,
   highlights,
 }: PaperViewerPanelProps) {
-  const papers: BookmarkPaper[] = bookmarkDetail?.papers ?? [];
-
+  const papers: BookmarkPaper[] = useMemo(() => bookmarkDetail?.papers ?? [], [bookmarkDetail?.papers]);
+  const needResolve = useMemo(() => papers.filter((paper) => !paper.pdf_url), [papers]);
 
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [numPages, setNumPages] = useState<number | null>(null);
@@ -219,8 +231,10 @@ export default function PaperViewerPanel({
 
   // Auto-resolve: cache of resolved pdf_urls keyed by paper title
   const [resolvedUrls, setResolvedUrls] = useState<Record<string, ResolvedUrl>>({});
-  const [resolving, setResolving] = useState(false);
-  const [resolveProgress, setResolveProgress] = useState<{ done: number; total: number } | null>(null);
+  const [resolving, setResolving] = useState(needResolve.length > 0);
+  const [resolveProgress, setResolveProgress] = useState<{ done: number; total: number } | null>(
+    needResolve.length > 0 ? { done: 0, total: needResolve.length } : null,
+  );
 
   // PDF highlight popover state
   const [hlPopover, setHlPopover] = useState<{ hl: HighlightItem; x: number; y: number } | null>(null);
@@ -238,7 +252,6 @@ export default function PaperViewerPanel({
   const docScrollRef = useRef<HTMLDivElement>(null);
   const pdfDocRef = useRef<any>(null);
   const pageRefs = useRef<Map<number, HTMLDivElement>>(new Map());
-  const pageHeights = useRef<Map<number, number>>(new Map());
   const isScrollingToPage = useRef(false);
   const [visiblePages, setVisiblePages] = useState<Set<number>>(new Set([1, 2, 3]));
   const zoomRafRef = useRef<number | null>(null);
@@ -250,38 +263,12 @@ export default function PaperViewerPanel({
   // H-5: track whether auto-select has fired for the current bookmarkDetail
   const autoSelectTriggered = useRef(false);
 
-  // Reset viewer state AND auto-resolve PDF URLs in a single effect
-  // to avoid race conditions between separate reset/resolve effects
+  // The keyed wrapper resets viewer state when the paper collection changes.
+  // This effect only resolves missing PDF URLs for the current collection.
   useEffect(() => {
-    // ── Reset all viewer state ──
-    setSelectedIndex(null);
-    setNumPages(null);
-    setCurrentPage(1);
-    setPageInputValue('1');
-    setZoom(ZOOM_DEFAULT);
-    setFitWidth(false);
-    setPdfError(null);
-    setPdfLoading(false);
-    setDocumentKey(0);
-    setResolvedUrls({});
-    setResolving(false);
-    setResolveProgress(null);
-    setReaderUrl(null);
-    // H-5: reset auto-select trigger so the first paper is re-selected on new bookmark
-    autoSelectTriggered.current = false;
-    resolveRequestIndexRef.current = null;
-
-    // ── Auto-resolve PDF URLs for papers without pdf_url ──
-    const currentPapers: BookmarkPaper[] = bookmarkDetail?.papers ?? [];
-    if (currentPapers.length === 0) return;
-
-    const needResolve = currentPapers.filter(p => !p.pdf_url);
     if (needResolve.length === 0) return;
 
     let cancelled = false;
-    setResolving(true);
-    setResolveProgress({ done: 0, total: needResolve.length });
-
     (async () => {
       try {
         const data = await batchResolvePdfUrls(
@@ -308,7 +295,7 @@ export default function PaperViewerPanel({
     })();
 
     return () => { cancelled = true; };
-  }, [bookmarkDetail]);
+  }, [needResolve]);
 
   // Track container width for fit-width mode
   useEffect(() => {
@@ -991,7 +978,6 @@ export default function PaperViewerPanel({
             {numPages !== null && Array.from({ length: numPages }, (_, i) => {
               const pageNum = i + 1;
               const shouldRender = visiblePages.has(pageNum);
-              const knownHeight = pageHeights.current.get(pageNum);
               return (
                 <div
                   key={pageNum}
@@ -999,9 +985,11 @@ export default function PaperViewerPanel({
                   ref={(el) => {
                     if (el) {
                       pageRefs.current.set(pageNum, el);
-                      // Cache rendered page height for placeholder sizing
                       if (el.offsetHeight > 50) {
-                        pageHeights.current.set(pageNum, el.offsetHeight);
+                        // The wrapper survives when its Page becomes a
+                        // placeholder, so a CSS variable retains the measured
+                        // height without reading a mutable ref during render.
+                        el.style.setProperty('--pdf-page-height', `${el.offsetHeight}px`);
                       }
                     } else {
                       pageRefs.current.delete(pageNum);
@@ -1016,7 +1004,7 @@ export default function PaperViewerPanel({
                       width={effectiveWidth}
                     />
                   ) : (
-                    <div style={{ height: knownHeight || ESTIMATED_PAGE_HEIGHT, background: 'var(--bg-secondary, #f5f5f5)' }} />
+                    <div style={{ height: `var(--pdf-page-height, ${ESTIMATED_PAGE_HEIGHT}px)`, background: 'var(--bg-secondary, #f5f5f5)' }} />
                   )}
                 </div>
               );
@@ -1111,7 +1099,7 @@ export default function PaperViewerPanel({
             className={`paper-viewer-fit-btn paper-viewer-pdf-hl-btn${pdfHighlights.length > 0 ? ' active' : ''}`}
             title="PDF의 핵심 문장을 자동으로 표시합니다"
             onClick={handleAutoHighlightPdf}
-            disabled={highlightingPdf || !pdfDocRef.current}
+            disabled={highlightingPdf || numPages === null}
           >
             {highlightingPdf ? (
               <><span className="paper-viewer-resolve-spinner" /> 하이라이트 중...</>

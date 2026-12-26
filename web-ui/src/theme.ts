@@ -6,7 +6,7 @@
 // and persists the user's explicit choice — writing localStorage is what
 // pins a reader to their pick and stops the OS preference applying again.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 
 export type Theme = 'light' | 'dark';
 
@@ -40,6 +40,15 @@ export function useTheme(): { theme: Theme; toggle: () => void } {
   return { theme, toggle };
 }
 
+function subscribeTheme(notify: () => void) {
+  const observer = new MutationObserver(notify);
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-theme'],
+  });
+  return () => observer.disconnect();
+}
+
 /**
  * Reactive read-only theme hook. Unlike `useTheme`, this subscribes to
  * `<html data-theme>` mutations, so a component re-renders when *any* toggle
@@ -47,16 +56,5 @@ export function useTheme(): { theme: Theme; toggle: () => void } {
  * canvas/SVG renderers (Plotly, Sigma) that must recompute colors on toggle.
  */
 export function useThemeObserver(): Theme {
-  const [theme, setThemeState] = useState<Theme>(getTheme);
-  useEffect(() => {
-    const observer = new MutationObserver(() => setThemeState(getTheme()));
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['data-theme'],
-    });
-    // Sync in case the attribute changed between initial state and subscription.
-    setThemeState(getTheme());
-    return () => observer.disconnect();
-  }, []);
-  return theme;
+  return useSyncExternalStore(subscribeTheme, getTheme);
 }

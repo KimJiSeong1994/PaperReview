@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import AdminPage from '../components/AdminPage';
 import {
@@ -15,8 +15,8 @@ import {
 
 // Stub lazy-loaded report components so Suspense resolves synchronously.
 vi.mock('../components/AdminMembersReport', () => ({
-  default: ({ onDeleteUser }: { onDeleteUser: (username: string) => void }) => (
-    <div data-testid="members-report">
+  default: ({ loading, onDeleteUser }: { loading: boolean; onDeleteUser: (username: string) => void }) => (
+    <div data-testid="members-report" aria-busy={loading}>
       <button onClick={() => onDeleteUser('bob')}>trigger-delete-bob</button>
     </div>
   ),
@@ -117,6 +117,25 @@ describe('AdminPage — Members tab wiring', () => {
     expect(getAdminCurricula).not.toHaveBeenCalled();
     expect(getAdminPaperStats).not.toHaveBeenCalled();
     expect(getAdminPapers).not.toHaveBeenCalled();
+  });
+
+  it('ignores a previous visit finishing while the current members list is loading', async () => {
+    let finishFirst!: () => void;
+    let finishSecond!: () => void;
+    vi.mocked(getAdminUsers)
+      .mockImplementationOnce(() => new Promise(resolve => { finishFirst = () => resolve({ users: [] }); }))
+      .mockImplementationOnce(() => new Promise(resolve => { finishSecond = () => resolve({ users: [] }); }));
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: '회원' }));
+    await screen.findByTestId('members-report');
+    fireEvent.click(screen.getByRole('button', { name: '대시보드' }));
+    await screen.findByTestId('dashboard-report');
+    fireEvent.click(screen.getByRole('button', { name: '회원' }));
+    const report = await screen.findByTestId('members-report');
+    await act(async () => finishFirst());
+    expect(report).toHaveAttribute('aria-busy', 'true');
+    await act(async () => finishSecond());
+    expect(report).toHaveAttribute('aria-busy', 'false');
   });
 
   it('opens the MCP usage report without loading member data', async () => {

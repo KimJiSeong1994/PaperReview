@@ -29,11 +29,13 @@ export function useDeepReview(options: UseDeepReviewOptions = {}) {
 
   // Stable refs for callbacks to avoid re-creating the effect
   const onCompletedRef = useRef(onCompleted);
-  onCompletedRef.current = onCompleted;
   const onFailedRef = useRef(onFailed);
-  onFailedRef.current = onFailed;
   const onStatusErrorRef = useRef(onStatusError);
-  useEffect(() => { onStatusErrorRef.current = onStatusError; });
+  useEffect(() => {
+    onCompletedRef.current = onCompleted;
+    onFailedRef.current = onFailed;
+    onStatusErrorRef.current = onStatusError;
+  }, [onCompleted, onFailed, onStatusError]);
 
   const startReview = useCallback((sessionId: string) => {
     setReviewSessionId(sessionId);

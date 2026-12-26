@@ -38,7 +38,7 @@ export function useHighlights(
 
   // Popover positioning
   useEffect(() => {
-    if (!highlightPopover) { setPopoverPos(null); return; }
+    if (!highlightPopover) return;
     const hlId = highlightPopover.hl.id;
     const update = () => {
       const anchor = reportScrollRef.current?.querySelector(`[data-hl-id="${hlId}"]`);
@@ -352,7 +352,7 @@ export function useHighlights(
     memoMode, memoInput, setMemoInput,
     saveStatus, autoHighlighting,
     expandedHighlightId, setExpandedHighlightId,
-    highlightPopover, setHighlightPopover, popoverPos,
+    highlightPopover, setHighlightPopover, popoverPos: highlightPopover ? popoverPos : null,
     // Computed
     sortedHighlights,
     // Init

@@ -9,7 +9,8 @@ import rehypeKatex from 'rehype-katex';
 import rehypeKoreanStrong from '../utils/rehypeKoreanStrong';
 import './BlogPage.css';
 import SEOHead from './SEOHead';
-import BlogTableOfContents, { BODY_TOC_HEADINGS } from './BlogTableOfContents';
+import BlogTableOfContents from './BlogTableOfContents';
+import { BODY_TOC_HEADINGS } from './blogToc';
 import ThemeToggle from './ThemeToggle';
 import {
   SITE_URL,
@@ -418,7 +419,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   const [searchInput, setSearchInput] = useState(initialQuery);
   const [query, setQuery] = useState(initialQuery.trim());
   const [searchResults, setSearchResults] = useState<BlogPost[] | null>(null);
-  const [searching, setSearching] = useState(false);
+  const [searching, setSearching] = useState(Boolean(initialQuery.trim()));
   // Hero carousel position. Manual only — no autoplay, so there is no timer to
   // pause for prefers-reduced-motion and nothing moves under a reader's focus.
   const [heroIndex, setHeroIndex] = useState(0);
@@ -447,11 +448,6 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   // state every reset returns to: an index pointing at a row that a new query
   // or a page change swapped out must never stay selectable.
   const [activeIndex, setActiveIndex] = useState(-1);
-  // The overlay scrolls its own results column, not the window.
-  // The overlay, not the results list, is the scrolling box (overflow-y on
-  // .blog-search-overlay), so paging has to reset that element's scrollTop.
-  const searchOverlayRef = useRef<HTMLDivElement>(null);
-
   // ── Data fetching ──────────────────────────────────────────────────
 
   const listRequestId = useRef(0);
@@ -492,6 +488,11 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
     const next = searchInput.trim();
     if (next === query) return;
     const timer = setTimeout(() => {
+      setSearchPage(1);
+      setActiveIndex(-1);
+      setSearchResults(null);
+      setSearchError(null);
+      setSearching(Boolean(next));
       setQuery(next);
       setSearchParams(next ? { q: next } : {}, { replace: true });
     }, 300);
@@ -504,8 +505,12 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
     setSearchOpen(false);
     setSearchInput('');
     setQuery('');
+    setSearchResults(null);
+    setSearching(false);
+    setSearchError(null);
+    setSearchPage(1);
     // Reopening starts with nothing selected even when the query was already
-    // empty, which leaves the [query] reset below with nothing to fire on.
+    // empty and no debounced query transition will run.
     setActiveIndex(-1);
     setSearchParams({}, { replace: true });
     searchTriggerRef.current?.focus();
@@ -553,15 +558,9 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   // content), so an active query is always a server round-trip.
   useEffect(() => {
     if (slug) return;
-    if (!query) {
-      setSearchResults(null);
-      setSearching(false);
-      setSearchError(null);
-      return;
-    }
+    if (!query) return;
     // `cancelled` also drops a stale response that resolves after a newer one.
     let cancelled = false;
-    setSearching(true);
     fetchBlogPosts(undefined, undefined, 1, 20, query)
       .then((response) => {
         if (cancelled) return;
@@ -583,14 +582,6 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
       cancelled = true;
     };
   }, [query, slug]);
-
-  // A new query always starts at page 1 — including the '' a close sets, so
-  // reopening the overlay lands at the top too. Everything else is covered by
-  // the clamp in the overlay itself.
-  useEffect(() => {
-    setSearchPage(1);
-    setActiveIndex(-1);
-  }, [query]);
 
   // ── Category filtering ─────────────────────────────────────────────
 
@@ -1013,9 +1004,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
 
   const renderSearchOverlay = () => {
     const results = searchResults ?? [];
-    // The render that publishes a new `query` runs before the effect that sets
-    // `searching`, so without waiting for a landed response the empty state
-    // flashes for one frame — and the aria-live count announces a stale 0.
+    // A response is settled only after the active query has landed.
     const settled = searchResults !== null && !searching;
     const searchPageCount = Math.max(1, Math.ceil(results.length / PAGE_SIZE));
     // Clamped, not trusted: a stale page 4 against a 2-result response would
@@ -1067,7 +1056,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
       // scrollTop assignment lands every time. Instant is the better feel here
       // anyway; the page's contents swap under you, so animating the gap
       // between them only draws out a jump you cannot follow.
-      const box = searchOverlayRef.current;
+      const box = document.querySelector<HTMLElement>('.blog-search-overlay');
       if (box) box.scrollTop = 0;
     };
     return (
@@ -1078,7 +1067,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
       // takeover, so every stray click lands on it. That handler is why a shared
       // /blog?q=… link looked like it never opened — one click closed it and
       // wiped ?q= from the URL. Escape and the × button are the ways out.
-      <div className="blog-search-overlay" ref={searchOverlayRef}>
+      <div className="blog-search-overlay">
         <div className="blog-search-panel" role="dialog" aria-modal="true" aria-label="글 검색 창">
           <div className="blog-search-topbar">
             <span className="blog-search-brand">

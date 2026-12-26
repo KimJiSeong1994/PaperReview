@@ -9,18 +9,7 @@ import type { HighlightItem, ShareInfo } from '../../api/client';
 import type { CitationTreeData } from './types';
 import ConsensusMeter from './ConsensusMeter';
 import TableOfContents from '../BlogTableOfContents';
-
-/**
- * A share link that has passed its expiry still arrives on the bookmark, and
- * `/share/<token>` answers "Link Expired" for it. Treated as live in the UI it
- * does real harm: the owner copies it and sends someone a dead link. An
- * unparseable date is treated as live rather than hiding a working link.
- */
-export function isShareExpired(share: { expires_at?: string } | null): boolean {
-  if (!share?.expires_at) return false;
-  const at = new Date(share.expires_at).getTime();
-  return Number.isFinite(at) && at <= Date.now();
-}
+import { isShareExpired } from './shareState';
 
 export interface ReportViewerProps {
   bookmarkDetail: any;

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isShareExpired } from '../components/mypage/ReportViewer';
+import { isShareExpired } from '../components/mypage/shareState';
 
 const iso = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
 
