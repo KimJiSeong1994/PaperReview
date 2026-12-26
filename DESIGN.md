@@ -1,0 +1,45 @@
+# Design
+
+## Source of truth
+Active, refreshed 2026-12-26. [Product design](docs/DESIGN.md) governs the whole site. This companion covers the research conversation in `web-ui/src/components/conversation/`, its reply composer and the shared paper list. Evidence comes from `data/samples/conversations/`, `app/assistant/turn_runner.py` (latest search and numbered references), `app/assistant/tools.py` (search blocks), and the rendered React views. The examples illustrate workflows, not usage frequencies.
+
+## Brand
+Use the site's calm, Korean-first academic voice. Retain the mascot, dark and light palettes, and verifiable links to papers. Avoid implying that viewing a paper changes the assistant's memory.
+
+## Product goals
+Readers should encounter their question and the beginning of its answer together, connect each claim to its source and know what “12번” will mean before sending. No changes to model routing, tracking or personal data collection.
+
+## Personas and jobs
+A researcher returning to a saved comparison wants to recover the question, inspect an older citation, and ask about one or more papers. A visitor evaluating a public example needs to see how the investigation began.
+
+## Information architecture
+- `/c/:id` opens at the latest exchange. `/samples/:slug` starts at the first question, with no writable composer.
+- Thread order follows the conversation. Keep the search scope and any incomplete coverage visible, with larger previews and references expandable. Research materials offer a graph, list, review and PDF where available.
+- The reply area points to the most recent search. Earlier citations retain their original results even for repeated queries. Use the turn sequence as identity.
+
+## Design principles
+Keep the answer in view. Let readers open evidence on demand. Show the exact number the server recognizes, including in the full list. Selecting a paper inspects it. Adding a number to a draft is a separate action and never sends the draft.
+
+## Visual language
+Reuse the theme tokens in `web-ui/src/index.css`, indigo actions, Pretendard, 1.75 or greater body line height, fine dividers and a restrained composer. Keep meaningful text visible without hover. Keep motion optional.
+
+## Components
+Reuse HomeComposer, HomeSidebar, PaperList and DetailPanel. ConversationPage owns the active search and reading position. ArtifactPanel owns materials navigation. Keep conversation styling scoped to ConversationPage.css.
+
+## Accessibility
+Aim for WCAG 2.2 AA. Provide visible focus, labeled ranks, keyboard tabs, native modal focus containment, Escape and focus restoration. Use text as well as color for incomplete searches. Respect reduced motion.
+
+## Responsive behavior
+At 360px, the title clears the history button and only wide tables and code blocks scroll horizontally. Use 44px mobile controls for primary actions. Through 1100px, open materials only on request as a sheet. Above that, leave room for both prose and the graph.
+
+## Interaction states
+While streaming, retain the question and respect manual scrolling. Keep stop and retry accessible. Before a search, omit number guidance. Distinguish partial results, unavailable graphs, stopped turns, loading and errors. Never insert a stale rank from another search. Retain user drafts.
+
+## Content voice
+Use “연구 자료”, “논문 번호 기준” and concrete actions. Distinguish search results from papers cited in the answer. Avoid estimates or promises of complete coverage.
+
+## Implementation constraints
+React, TypeScript and existing CSS only. Preserve SSE, citation numbering, bookmark references and sample sign-in behavior. Test repeated searches, a citation beyond the preview, long tables, keyboard interaction, mobile and both themes.
+
+## Open questions
+- Product research should check whether researchers prefer starting with the latest exchange or the last manually read position on return. The current design stores no new reading history.

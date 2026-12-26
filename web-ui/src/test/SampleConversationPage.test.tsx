@@ -96,7 +96,7 @@ describe('SampleConversationPage', () => {
     expect(screen.getByRole('region', { name: '검색 결과 2편' })).toBeTruthy();
     expect(within(screen.getByRole('region', { name: '참고 논문' })).getByText('From Local to Global')).toBeTruthy();
 
-    const artifact = screen.getByRole('complementary', { name: '검색 결과 아티팩트' });
+    const artifact = screen.getByRole('complementary', { name: '연구 자료' });
     expect(await within(artifact).findByTestId('graph')).toBeTruthy();
 
     expect(screen.queryByRole('textbox', { name: '이어서 물어보세요' })).toBeNull();
@@ -156,9 +156,9 @@ describe('SampleConversationPage', () => {
     setViewport(false);
     render(routes());
     expect(await screen.findByText(/전역 질문에는 GraphRAG가 유리합니다/)).toBeTruthy();
-    expect(screen.queryByRole('complementary', { name: '검색 결과 아티팩트' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '아티팩트' }));
-    expect(screen.getByRole('complementary', { name: '검색 결과 아티팩트' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: '연구 자료' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '연구 자료' }));
+    expect(screen.getByRole('dialog', { name: '연구 자료' })).toBeTruthy();
   });
 
   it('says so when the sample does not exist', async () => {

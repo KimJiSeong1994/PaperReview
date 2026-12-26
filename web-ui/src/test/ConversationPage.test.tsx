@@ -114,10 +114,10 @@ describe('ConversationPage', () => {
       type: 'search_results', query: '그래프 RAG', total: 2, query_hash: 'h1', partial: false, degraded: [], papers,
     }));
     expect(screen.getByRole('region', { name: '검색 결과 2편' })).toBeTruthy();
-    expect(screen.queryByRole('complementary', { name: '검색 결과 아티팩트' })).toBeNull();
+    expect(screen.queryByRole('complementary', { name: '연구 자료' })).toBeNull();
 
     act(() => live!.onBlock({ type: 'graph', query_hash: 'h1', graph: { nodes: [], edges: [] } }));
-    expect(screen.getByRole('complementary', { name: '검색 결과 아티팩트' })).toBeTruthy();
+    expect(screen.getByRole('complementary', { name: '연구 자료' })).toBeTruthy();
     expect(await screen.findByTestId('graph')).toBeTruthy();
 
     act(() => {
@@ -130,8 +130,8 @@ describe('ConversationPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '참고 논문 2: HippoRAG 2024, HippoRAG' }));
     expect(screen.getByTestId('graph').textContent).toBe('graph:HippoRAG');
 
-    fireEvent.click(screen.getByRole('button', { name: '아티팩트' }));
-    expect(screen.queryByRole('complementary', { name: '검색 결과 아티팩트' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '연구 자료' }));
+    expect(screen.queryByRole('complementary', { name: '연구 자료' })).toBeNull();
   });
 
   it('opens the full list from the inline block and sends a follow-up into the same conversation', async () => {
@@ -143,7 +143,7 @@ describe('ConversationPage', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: '전체 2편 보기 →' }));
-    const artifact = screen.getByRole('complementary', { name: '검색 결과 아티팩트' });
+    const artifact = screen.getByRole('complementary', { name: '연구 자료' });
     expect(within(artifact).getByRole('tab', { name: '목록 2' }).getAttribute('aria-selected')).toBe('true');
 
     const box = screen.getByRole('textbox', { name: '이어서 물어보세요' });
@@ -224,9 +224,9 @@ describe('ConversationPage', () => {
       live!.onBlock({ type: 'search_results', query: 'q', total: 2, query_hash: 'h1', partial: false, degraded: [], papers });
       live!.onDone({ turn_id: 'a1', intent: 'search' });
     });
-    expect(screen.queryByRole('complementary', { name: '검색 결과 아티팩트' })).toBeNull();
+    expect(screen.queryByRole('complementary', { name: '연구 자료' })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: '아티팩트' }));
+    fireEvent.click(screen.getByRole('button', { name: '연구 자료' }));
     expect(screen.getByText('이 검색은 관계 그래프를 만들지 못했어요.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '목록에서 보기 →' }));
     expect(screen.getByRole('tab', { name: '목록 2' }).getAttribute('aria-selected')).toBe('true');
@@ -287,8 +287,8 @@ describe('ConversationPage', () => {
       live!.onBlock({ type: 'graph', query_hash: 'same', graph: { nodes: [], edges: [] } });
       live!.onDone({ turn_id: 'a1', intent: 'search' });
     });
-    fireEvent.click(screen.getByRole('button', { name: '아티팩트' }));
-    expect(screen.queryByRole('complementary', { name: '검색 결과 아티팩트' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '연구 자료' }));
+    expect(screen.queryByRole('complementary', { name: '연구 자료' })).toBeNull();
 
     const box = screen.getByRole('textbox', { name: '이어서 물어보세요' });
     fireEvent.change(box, { target: { value: '같은 검색 다시' } });
@@ -299,9 +299,91 @@ describe('ConversationPage', () => {
       live!.onDelta('다시 찾은 결과 [1]');
       live!.onDone({ turn_id: 'a2', intent: 'search' });
     });
-    expect(screen.getByRole('complementary', { name: '검색 결과 아티팩트' })).toBeTruthy();
+    expect(screen.getByRole('complementary', { name: '연구 자료' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '참고 논문 1: HippoRAG 2024, HippoRAG' }));
     expect((await screen.findByTestId('graph')).textContent).toBe('graph:HippoRAG');
+  });
+
+  it('keeps numbers tied to the latest search while inspecting a citation from an older one', async () => {
+    renderPage();
+    const box = await screen.findByRole('textbox', { name: '이어서 물어보세요' });
+    await screen.findByRole('heading', { name: '그래프 RAG' });
+    expect(screen.queryByText('논문 번호 기준')).toBeNull();
+    const finish = (id: string, query: string, paper: Paper) => act(() => {
+      live!.onBlock({ type: 'search_results', query, total: 1, query_hash: 'same', partial: false, degraded: [], papers: [paper] });
+      live!.onDelta('결과 [1]');
+      live!.onDone({ turn_id: id, intent: 'search' });
+    });
+    finish('first', '첫 검색', papers[0]);
+    const firstMarker = screen.getByRole('button', { name: /^참고 논문 1: GraphRAG/ });
+    fireEvent.click(firstMarker);
+    fireEvent.change(box, { target: { value: '다시 찾아줘' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    finish('second', '다음 검색', papers[1]);
+    fireEvent.click(firstMarker);
+    const context = screen.getByRole('button', { name: /논문 번호 기준.*다음 검색.*1편/ });
+    expect(screen.getByText('이전 검색 결과')).toBeVisible();
+    expect(screen.queryByRole('button', { name: '질문에 1번 넣기' })).toBeNull();
+    fireEvent.click(context);
+    const list = screen.getByRole('list', { name: '검색된 논문' });
+    expect(list).toHaveTextContent('HippoRAG');
+    expect(list).not.toHaveTextContent('GraphRAG Survey');
+    expect(screen.queryByText('이전 검색 결과')).toBeNull();
+  });
+
+  it('lets readers add a rank beyond the preview without sending or clearing the draft', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: '그래프 RAG' });
+    const results = Array.from({ length: 12 }, (_, i) => ({
+      doc_id: String(i), title: `Study ${i + 1}`, authors: ['Ji Kim'], year: 2025, source: 'arxiv',
+    }));
+    act(() => {
+      live!.onBlock({ type: 'search_results', query: '비교', year_start: 2023, year_end: 2025, total: 12, query_hash: 'h', partial: true,
+        degraded: ['source_incomplete'], papers: results });
+      live!.onDelta('두 연구를 비교합니다 [1][12].');
+      live!.onDone({ turn_id: 'a', intent: 'search' });
+    });
+    expect(screen.getByText('일부 출처 미응답')).toBeVisible();
+    expect(screen.getByRole('button', { name: /논문 번호 기준.*2023–2025년 · 비교.*12편/ })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /상위 5편/ }));
+    expect(screen.getByRole('button', { name: /1번 Study 1 Ji Kim/ })).toBeVisible();
+    const draft = screen.getByRole('textbox', { name: '이어서 물어보세요' });
+    fireEvent.change(draft, { target: { value: '1번과' } });
+    fireEvent.click(screen.getByRole('button', { name: /^참고 논문 12:/ }));
+    const list = screen.getByRole('list', { name: '검색된 논문' });
+    expect(within(list).getByText('12번').closest('[role="listitem"]')).toHaveAttribute('aria-current', 'true');
+    fireEvent.click(screen.getByRole('button', { name: '질문에 12번 넣기' }));
+    expect(draft).toHaveValue('1번과 12번 ');
+    expect(draft).toHaveAccessibleDescription(/1번 Study 1.*12번 Study 12/);
+    fireEvent.change(draft, { target: { value: '2024년 13번 논문' } });
+    expect(draft).toHaveAccessibleDescription(/13번 최근 검색에 없는 번호/);
+    fireEvent.change(draft, { target: { value: '2024년 논문만 보여줘' } });
+    expect(draft).not.toHaveAttribute('aria-describedby');
+    expect(streamTurn).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns from PDF to the source paper and supports keyboard tab changes', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: '그래프 RAG' });
+    act(() => {
+      live!.onBlock({ type: 'search_results', query: '검색', total: 2, query_hash: 'x', partial: false, degraded: [], papers });
+      live!.onDelta('답변 [2]');
+      live!.onDone({ turn_id: 'a', intent: 'search' });
+    });
+    const box = screen.getByRole('textbox', { name: '이어서 물어보세요' });
+    fireEvent.change(box, { target: { value: 'PDF 열어줘' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    act(() => {
+      live!.onBlock({ type: 'paper_pdf', paper_title: 'HippoRAG', authors: [], paper_key: 'k2', paper_index: 2,
+        pdf_url: null, proxy_url: null, viewer_url: '/paper-viewer' });
+      live!.onDone({ turn_id: 'b', intent: 'pdf' });
+    });
+    expect(screen.getByRole('tab', { name: 'PDF', selected: true })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^참고 논문 2:/ }));
+    const list = screen.getByRole('tab', { name: '목록 2', selected: true });
+    expect(screen.getByRole('tabpanel', { name: '목록 2' })).toBeTruthy();
+    fireEvent.keyDown(list, { key: 'ArrowRight' });
+    expect(screen.getByRole('tab', { name: 'PDF', selected: true })).toHaveFocus();
   });
 
   it('puts the lead above the status line and results, and the summary below them', async () => {
@@ -368,7 +450,7 @@ describe('ConversationPage', () => {
     });
     expect(screen.getByRole('heading', { name: '인사와 주제 고르기' })).toBeTruthy();
     expect(screen.getByRole('textbox', { name: '이어서 물어보세요' }).getAttribute('placeholder'))
-      .toBe('이어서 물어보세요 (예: 2번 핵심 내용 설명해줘, 2024년 이후만)');
+      .toBe('이어서 물어보세요');
   });
 
   it('ignores a block type it does not know', async () => {
@@ -436,7 +518,7 @@ describe('ConversationPage', () => {
       await tick(2000);
       fireEvent.click(screen.getByRole('button', { name: '리포트 보기 →' }));
 
-      const artifact = screen.getByRole('complementary', { name: '검색 결과 아티팩트' });
+      const artifact = screen.getByRole('complementary', { name: '연구 자료' });
       expect(within(artifact).getByRole('tab', { name: '리뷰' }).getAttribute('aria-selected')).toBe('true');
       await tick(0); // the 리뷰 tab loads the session's report on open
       expect(within(artifact).getByRole('heading', { name: '핵심 기여' })).toBeTruthy();
@@ -458,7 +540,7 @@ describe('ConversationPage', () => {
         live!.onBlock({ type: 'paper_pdf', ...paper });
         live!.onDone({ turn_id: 'a1', intent: 'pdf' });
       });
-      const artifact = screen.getByRole('complementary', { name: '검색 결과 아티팩트' });
+      const artifact = screen.getByRole('complementary', { name: '연구 자료' });
       expect(within(artifact).getByRole('tab', { name: 'PDF' }).getAttribute('aria-selected')).toBe('true');
       expect((await within(artifact).findByTestId('pdf-viewer')).textContent).toBe('HippoRAG|https://arxiv.org/pdf/2405.14831|none');
       expect(within(artifact).getByRole('link', { name: /새 창에서 열기/ }).getAttribute('href')).toBe('/paper-viewer?title=HippoRAG');
@@ -489,10 +571,10 @@ describe('ConversationPage', () => {
       expect(within(block).getByText('하이라이트')).toBeTruthy();
       expect(screen.getByText('하이라이트 3개', { selector: 'p' })).toBeTruthy();
 
-      fireEvent.click(screen.getByRole('button', { name: '아티팩트' }));
-      expect(screen.queryByRole('complementary', { name: '검색 결과 아티팩트' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: '연구 자료' }));
+      expect(screen.queryByRole('complementary', { name: '연구 자료' })).toBeNull();
       fireEvent.click(within(block).getByRole('button', { name: /only English corpora/ }));
-      const artifact = screen.getByRole('complementary', { name: '검색 결과 아티팩트' });
+      const artifact = screen.getByRole('complementary', { name: '연구 자료' });
       expect(within(artifact).getByRole('tab', { name: 'PDF' }).getAttribute('aria-selected')).toBe('true');
       expect((await within(artifact).findByTestId('pdf-viewer')).textContent).toBe('HippoRAG|https://arxiv.org/pdf/2405.14831|3');
     });
@@ -524,7 +606,7 @@ describe('ConversationPage', () => {
 
       fireEvent.click(screen.getByRole('button', { name: '근거 북마크 B1: GraphRAG 서베이' }));
       expect(document.activeElement).toBe(first);
-      expect(screen.queryByRole('complementary', { name: '검색 결과 아티팩트' })).toBeNull();
+      expect(screen.queryByRole('complementary', { name: '연구 자료' })).toBeNull();
     });
 
     it('tags a paper block that came from a bookmark', async () => {
@@ -562,7 +644,7 @@ describe('ConversationPage', () => {
     expect(screen.getAllByRole('button', { name: /리뷰 보기/ })).toHaveLength(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'GraphRAG 서베이 리뷰 보기' }));
-    const artifact = screen.getByRole('complementary', { name: '검색 결과 아티팩트' });
+    const artifact = screen.getByRole('complementary', { name: '연구 자료' });
     expect(within(artifact).getByRole('tab', { name: '리뷰' }).getAttribute('aria-selected')).toBe('true');
     expect(await within(artifact).findByRole('heading', { name: '북마크 리뷰 본문' })).toBeTruthy();
     expect(reviewApi.getReviewReport).toHaveBeenCalledWith('rev-bm');
@@ -574,7 +656,7 @@ describe('ConversationPage', () => {
     });
     reviewApi.getVerificationDetail.mockReset().mockResolvedValue({ session_id: 'rev-bm', claims: [], cross_references: [], consensus: [] });
     renderPage({ run: true, openReview: 'rev-bm', openReviewTitle: 'GraphRAG 서베이' });
-    const artifact = await screen.findByRole('complementary', { name: '검색 결과 아티팩트' });
+    const artifact = await screen.findByRole('complementary', { name: '연구 자료' });
     expect(within(artifact).getByRole('tab', { name: '리뷰' }).getAttribute('aria-selected')).toBe('true');
     expect(within(artifact).getByText('GraphRAG 서베이')).toBeTruthy();
     expect(await within(artifact).findByRole('heading', { name: '넘겨받은 리뷰' })).toBeTruthy();
@@ -584,7 +666,7 @@ describe('ConversationPage', () => {
   it('reads a vanished handed-over session as 확인 불가', async () => {
     reviewApi.getReviewReport.mockReset().mockRejectedValue({ response: { status: 404 } });
     renderPage({ run: true, openReview: 'rev-gone', openReviewTitle: '오래된 북마크' });
-    const artifact = await screen.findByRole('complementary', { name: '검색 결과 아티팩트' });
+    const artifact = await screen.findByRole('complementary', { name: '연구 자료' });
     expect((await within(artifact).findByText(/리뷰 세션을 더 이상 찾을 수 없어요/))).toBeTruthy();
   });
 
@@ -621,7 +703,7 @@ describe('ConversationPage', () => {
       expect(within(refs).getByRole('heading').textContent).toContain('참고 논문');
       expect(within(refs).getByRole('heading').textContent).toContain('3');
       const items = within(refs).getAllByRole('listitem');
-      expect(items.map(item => item.querySelector('.conv-ref-n')!.textContent)).toEqual(['3', '7', '8']);
+      expect(items.map(item => item.querySelector('.conv-ref-n')!.textContent)).toEqual(['3번', '7번', '8번']);
       expect(items[0].textContent).toContain('Paper number 3 on graph memory');
       expect(items[0].querySelector('.conv-ref-meta')!.textContent).toContain('Jiseong Han, Minji Lee, Sora Park et al. · 2022 · arxiv');
       expect(refs.querySelector('.conv-ref-label')).toBeNull();
@@ -632,7 +714,7 @@ describe('ConversationPage', () => {
 
       fireEvent.click(within(items[2]).getByRole('button', { name: 'Paper number 8 on graph memory' }));
       // No graph block in this turn: the artifact opens with the selected paper's detail.
-      const artifact = screen.getByRole('complementary', { name: '검색 결과 아티팩트' });
+      const artifact = screen.getByRole('complementary', { name: '연구 자료' });
       expect(within(artifact).getAllByText('Paper number 8 on graph memory').length).toBeGreaterThan(0);
     });
 
@@ -648,7 +730,7 @@ describe('ConversationPage', () => {
       const tooltip = screen.getByRole('tooltip');
       expect(tooltip.textContent).toContain('Paper number 3 on graph memory');
       expect(tooltip.textContent).toContain('Jiseong Han, Minji Lee et al. · 2022 · arxiv');
-      expect(tooltip.textContent).toContain('클릭하면 오른쪽 패널에서 열려요');
+      expect(tooltip.textContent).toContain('연구 자료에서 논문 보기');
       expect(marker.getAttribute('aria-describedby')).toBe('conv-cite-peek');
       fireEvent.keyDown(document, { key: 'Escape' });
       expect(screen.queryByRole('tooltip')).toBeNull();
@@ -683,7 +765,7 @@ describe('ConversationPage', () => {
       expect(group.classList.contains('is-missing')).toBe(true);
       expect(screen.queryByRole('button', { name: /^참고 논문 9/ })).toBeNull();
       const rows = within(screen.getByRole('region', { name: '참고 논문' })).getAllByRole('listitem');
-      expect(rows.map(row => row.querySelector('.conv-ref-n')!.textContent)).toEqual(['2']);
+      expect(rows.map(row => row.querySelector('.conv-ref-n')!.textContent)).toEqual(['2번']);
     });
 
     it('marks bookmark citations as B1 and focuses the strip chip', async () => {
@@ -736,7 +818,7 @@ describe('ConversationPage', () => {
     expect(scroll.contains(nav.querySelector('.home-account'))).toBe(false);
   });
 
-  it('keeps the artifact closed on a narrow screen when results arrive, until 아티팩트 is tapped', async () => {
+  it('keeps the artifact closed on a narrow screen when results arrive, until 연구 자료 is tapped', async () => {
     setViewport(false);
     renderPage();
     await screen.findByRole('heading', { name: '그래프 RAG' });
@@ -746,9 +828,9 @@ describe('ConversationPage', () => {
       live!.onDone({ turn_id: 'a1', intent: 'search' });
     });
     expect(screen.getByRole('region', { name: '검색 결과 2편' })).toBeTruthy();
-    expect(screen.queryByRole('complementary', { name: '검색 결과 아티팩트' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '아티팩트' }));
-    expect(screen.getByRole('complementary', { name: '검색 결과 아티팩트' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: '연구 자료' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '연구 자료' }));
+    expect(screen.getByRole('dialog', { name: '연구 자료' })).toBeTruthy();
   });
 
   it('shows a load error with a way back', async () => {

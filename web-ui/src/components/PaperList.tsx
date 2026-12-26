@@ -7,19 +7,21 @@ interface PaperListProps {
   selectedPaper: Paper | null;
   onSelect: (paper: Paper) => void;
   highlightedPapers?: Set<string>;
+  /** Conversation citations use the original 1-based result order. */
+  showNumbers?: boolean;
   communityByPaper?: Record<string, { communityId: number; label: string }>;
   selectedForReview?: Set<string>;
   onToggleForReview?: (paperId: string) => void;
 }
 
-function PaperList({ papers, selectedPaper, onSelect, highlightedPapers, communityByPaper, selectedForReview, onToggleForReview }: PaperListProps) {
+function PaperList({ papers, showNumbers, selectedPaper, onSelect, highlightedPapers, communityByPaper, selectedForReview, onToggleForReview }: PaperListProps) {
   const selectedRef = useRef<HTMLDivElement>(null);
   
   // Scroll to selected paper when it changes
   useEffect(() => {
     if (selectedPaper && selectedRef.current) {
-      selectedRef.current.scrollIntoView({
-        behavior: 'smooth',
+      selectedRef.current.scrollIntoView?.({
+        behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
         block: 'center',
       });
     }
@@ -101,6 +103,7 @@ function PaperList({ papers, selectedPaper, onSelect, highlightedPapers, communi
               onClick={(e) => handleCheckboxClick(e, papers[0].result_key ?? papers[0].doc_id)}
             />
           )}
+          {showNumbers && <span className="paper-number">1번</span>}
           <div className="paper-content">
           <div className="paper-role-row">
             <div className="origin-badge">기준논문</div>
@@ -112,7 +115,7 @@ function PaperList({ papers, selectedPaper, onSelect, highlightedPapers, communi
         </div>
       )}
       
-      {papers.slice(1).map((paper) => (
+      {papers.slice(1).map((paper, index) => (
         <div
           key={paper.result_key ?? paper.doc_id}
           ref={(selectedPaper?.result_key ?? selectedPaper?.doc_id) === (paper.result_key ?? paper.doc_id) ? selectedRef : null}
@@ -133,6 +136,7 @@ function PaperList({ papers, selectedPaper, onSelect, highlightedPapers, communi
               onClick={(e) => handleCheckboxClick(e, paper.result_key ?? paper.doc_id)}
             />
           )}
+          {showNumbers && <span className="paper-number">{index + 2}번</span>}
           <div className="paper-content">
           <div className="paper-role-row">
             <span>
