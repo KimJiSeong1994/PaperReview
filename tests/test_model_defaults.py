@@ -9,6 +9,7 @@ def _reload_defaults(monkeypatch, **env):
     for key in (
         "RESEARCH_MODEL",
         "SEARCH_MODEL",
+        "CONVERSATION_MODEL",
         "TOOL_MODEL",
         "EVAL_MODEL",
         "EMBEDDING_MODEL",
@@ -28,6 +29,7 @@ def test_literal_openai_model_defaults(monkeypatch):
 
     assert defaults.DEFAULT_RESEARCH_MODEL == "gpt-5.5"
     assert defaults.DEFAULT_SEARCH_MODEL == "gpt-6-luna"
+    assert defaults.DEFAULT_CONVERSATION_MODEL == "gpt-6.1-sol"
     assert defaults.DEFAULT_TOOL_MODEL == "gpt-5.4-mini"
     assert defaults.DEFAULT_EVAL_MODEL == "gpt-5.4-mini"
     assert defaults.DEFAULT_EMBEDDING_MODEL == "text-embedding-3-small"
@@ -39,6 +41,7 @@ def test_search_model_env_override_is_isolated_from_other_workloads(monkeypatch)
 
     assert defaults.DEFAULT_SEARCH_MODEL == "gpt-test-search"
     assert defaults.DEFAULT_RESEARCH_MODEL == "gpt-5.5"
+    assert defaults.DEFAULT_CONVERSATION_MODEL == "gpt-6.1-sol"
     assert defaults.DEFAULT_TOOL_MODEL == "gpt-5.4-mini"
     assert defaults.DEFAULT_EVAL_MODEL == "gpt-5.4-mini"
     assert defaults.DEFAULT_EMBEDDING_MODEL == "text-embedding-3-small"
@@ -50,6 +53,7 @@ def test_chat_model_env_overrides_do_not_affect_embedding_dimensions(monkeypatch
         monkeypatch,
         RESEARCH_MODEL="gpt-test-research",
         SEARCH_MODEL="gpt-test-search",
+        CONVERSATION_MODEL="gpt-test-conversation",
         TOOL_MODEL="gpt-test-tool",
         EVAL_MODEL="gpt-test-eval",
         EMBEDDING_MODEL="text-embedding-override",
@@ -58,6 +62,7 @@ def test_chat_model_env_overrides_do_not_affect_embedding_dimensions(monkeypatch
 
     assert defaults.DEFAULT_RESEARCH_MODEL == "gpt-test-research"
     assert defaults.DEFAULT_SEARCH_MODEL == "gpt-test-search"
+    assert defaults.DEFAULT_CONVERSATION_MODEL == "gpt-test-conversation"
     assert defaults.DEFAULT_TOOL_MODEL == "gpt-test-tool"
     assert defaults.DEFAULT_EVAL_MODEL == "gpt-test-eval"
     assert defaults.DEFAULT_EMBEDDING_MODEL == "text-embedding-3-small"

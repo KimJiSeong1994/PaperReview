@@ -65,7 +65,12 @@ def _now() -> str:
 def _turn_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
     """Convert a ``turns`` row to a dict with ``blocks`` decoded."""
     turn = dict(row)
-    turn["blocks"] = json.loads(turn.pop("blocks_json") or "[]")
+    blocks = json.loads(turn.pop("blocks_json") or "[]")
+    # The last block may hold private turn pointers, never a UI block. Older
+    # rows need no migration. The API selects only the public turn fields.
+    if blocks and blocks[-1].get("type") == "_answer_context":
+        turn["answer_context"] = blocks.pop()["state"]
+    turn["blocks"] = blocks
     return turn
 
 
@@ -226,8 +231,12 @@ class ConversationDB:
         status: str,
         model: Optional[str],
         latency_ms: Optional[int],
+        *,
+        answer_context: Optional[dict] = None,
     ) -> None:
-        """Write the final state of a (running) turn."""
+        """Atomically save the displayed content and its conversation-local references."""
+        if answer_context:
+            blocks = [*blocks, {"type": "_answer_context", "state": answer_context}]
         now = _now()
         with self._lock:
             conn = self._connect()

@@ -14,6 +14,7 @@ from urllib.parse import quote, urlencode, urljoin
 from starlette.concurrency import run_in_threadpool
 
 from app.assistant import turn_runner as tr
+from app.assistant.dialogue import user_excerpts
 
 logger = logging.getLogger(__name__)
 
@@ -147,6 +148,9 @@ async def _search_papers(t: Turn) -> None:
 
     tr._status(t.emit, "answer", "검색 결과를 요약하는 중…")
     previous = f"이전 검색어: {latest['query']}\n" if latest else ""
+    constraints = user_excerpts(t.history, t.route.get("constraint_turns", ()))
+    if constraints:
+        previous += f"사용자가 밝힌 적용 조건 (논문 근거와 구분): {tr.as_data(constraints)}\n"
     messages = [
         {"role": "system", "content": tr._with_memory(tr._SEARCH_SUMMARY_PROMPT, t.memory)},
         {"role": "user", "content": (
@@ -155,7 +159,9 @@ async def _search_papers(t: Turn) -> None:
         )},
     ]
     fallback = f"{len(papers)}편의 논문을 찾았습니다. 오른쪽 그래프와 목록에서 논문 사이의 관계를 살펴보세요."
-    summary, t.model = await tr._speak(messages, fallback, t.emit)
+    summary, t.model = await tr._speak(
+        messages, fallback, t.emit, allowed=[str(i) for i in range(1, min(len(papers), 8) + 1)],
+    )
     t.content += summary
 
 
@@ -201,10 +207,16 @@ def _has_abstract(paper: Dict[str, Any]) -> bool:
     return bool((paper.get("abstract") or paper.get("summary") or "").strip())
 
 
-def _and_list(numbers: List[int]) -> str:
-    """"3번과 8번" / "3번, 5번, 8번"."""
-    labels = [f"{n}번" for n in numbers]
-    return f"{labels[0]}과 {labels[1]}" if len(labels) == 2 else ", ".join(labels)
+def _has_research_context(t: Turn) -> bool:
+    """A search topic or an inferred profile alone does not establish a research goal."""
+    if t.route.get("research_provided") or "## 연구 내용\n-" in t.memory:
+        return True
+    notes = t.memory.partition("# USER.md")[2].partition("# MEMORY.md")[0]
+    saved = user_excerpts(t.history, t.route.get("constraint_turns", ()))
+    statements = [notes, t.message, saved] + [
+        turn.get("content", "") for turn in t.route.get("history", t.history[-8:]) if turn["role"] == "user"
+    ]
+    return any(tr._RESEARCH_STATEMENT.search(text) for text in statements)
 
 
 async def _answer_from_results(t: Turn) -> None:
@@ -216,22 +228,36 @@ async def _answer_from_results(t: Turn) -> None:
         t.intent = "chat"
         t.say(f"결과는 {len(papers)}편이에요. 1–{len(papers)}번 중에서 골라 주세요.")
         return
-    refs = tr.answer_refs(t.message, t.history, papers)
-    if not refs and (tr._THIS_PAPER.search(t.message) or tr._DEEPER.search(t.message)):
-        cited = [n for n in tr._cited_papers(t.history) if 1 <= n <= len(papers)]
-        if 2 <= len(cited) <= 3:  # "그 논문" after a comparison: which one?
-            t.intent = "clarify"
-            t.say(f"{_and_list(cited)} 중 어느 논문을 더 자세히 볼까요?")
-            return
+    if "answer_refs" not in t.route:
+        t.route["answer_refs"] = tr.answer_refs(t.message, t.history, papers)
+    refs = t.route["answer_refs"]
+    application = bool(t.route.get("application") or tr._APPLICATION.search(t.message))
+    t.route["application"] = application
+    if application and not _has_research_context(t):
+        t.intent, t.learn = "clarify", False
+        t.route["pending"] = "research"
+        selected = ", ".join(f"{n}번" for n in refs)
+        t.say((f"{selected} 논문을 기준으로 볼게요. " if selected else "") + tr._RESEARCH_QUESTION)
+        return
 
-    history = t.history[-8:]
-    previous = tr._last_assistant(t.history)
-    if not refs and tr._SYNTHESIS_ASK.search(t.message):
+    history = t.route.get("history", t.history[-8:])
+    # The router reads the exchanges. The writer receives just the selected
+    # user statements and the last topical answer, never a second raw transcript.
+    previous = next((
+        item["content"] for item in reversed(history)
+        if item["role"] == "assistant" and item.get("intent") in ("answer", "search")
+    ), "")
+    limit = 15
+    focused = bool(t.route.get("scope") in ("focus", "comparison", "subset") or application or (
+        tr._THESE_PAPERS.search(t.message) and not tr._SYNTHESIS_ASK.search(t.message)
+    ) or re.search(r"비용|지연\s*시간|재현성|한계|\b(?:latency|cost|limitations?)\b", t.message, re.I))
+    if not refs and (t.route.get("scope") == "results" or tr._SYNTHESIS_ASK.search(t.message)):
         # Whole-results synthesis: the 8 abstracts only, without the previous answer or
         # history, which made the model re-cite whatever paper was just discussed.
         system = tr._SEARCH_SUMMARY_PROMPT
+        limit = 8
         data = f"검색 결과:\n<papers>\n{tr._paper_list(papers, 8, SYNTHESIS_ABSTRACT_CHARS)}\n</papers>"
-        history, previous = [], ""
+        previous = ""
     elif not refs:
         system = tr._ANSWER_PROMPT
         data = f"검색 결과:\n<papers>\n{tr._paper_list(papers, 15, 400)}\n</papers>"
@@ -239,12 +265,12 @@ async def _answer_from_results(t: Turn) -> None:
         refs = refs[:MAX_LINE_PAPERS]
         system = tr._LINES_PROMPT
         data = f"정리할 논문:\n<papers>\n{tr._paper_list(papers, 0, 600, refs)}\n</papers>"
-    elif len(refs) >= 2 and tr._COMPARE.search(t.message):
+    elif len(refs) >= 2 and tr._COMPARE.search(t.message) and not focused:
         system = tr._COMPARE_PROMPT
         data = f"비교할 논문:\n<papers>\n{tr._paper_list(papers, 3, EXPLAIN_ABSTRACT_CHARS, refs)}\n</papers>"
     else:
         deeper = bool(tr._DEEPER.search(t.message))
-        system = tr._EXPLAIN_PROMPT + (tr._DEEPER_NOTE if deeper else "")
+        system = (tr._FOCUSED_PROMPT if focused else tr._EXPLAIN_PROMPT) + (tr._DEEPER_NOTE if deeper else "")
         data = f"설명할 논문:\n<papers>\n{tr._paper_list(papers, 3, EXPLAIN_ABSTRACT_CHARS, refs)}\n</papers>"
         if len(refs) == 1:
             text = await fetch_paper_text(papers[refs[0] - 1], deeper=deeper)
@@ -257,13 +283,28 @@ async def _answer_from_results(t: Turn) -> None:
         t.intent = "chat"
         t.say(f"{', '.join(f'{i}번' for i in refs)}은 초록과 본문을 가져오지 못해 제목 외 근거가 없어요. PDF를 열어 볼까요?")
         return
+    included = refs or list(range(1, min(limit, len(papers)) + 1))
+    if application:
+        system += "\n사용자가 밝힌 연구 조건에 선택한 논문을 어떻게 적용할지 답하세요. 직전 확인 질문에 대한 답도 조건입니다."
+    system += (
+        "\n- 이번 자료의 번호만 인용하세요. 이전 답변은 사실의 근거가 아닙니다. "
+        "질문에서 지정한 각 논문의 근거가 있는 주장에는 해당 번호를 붙이세요. 근거가 없으면 없다고 명시하세요."
+    )
     messages = [
         {"role": "system", "content": tr._with_memory(system, t.memory)},
         {"role": "user", "content": data},
     ]
-    messages += [{"role": h["role"], "content": h.get("content", "")} for h in history]
+    context = user_excerpts(t.history, (*t.route.get("constraint_turns", ()), t.route.get("request_seq", 0)))
+    if context:
+        messages.append({"role": "user", "content": (
+            "현재 대화에서 사용자가 밝힌 조건과 이전 질문입니다. 최신 정정을 우선하고 마지막 질문에만 답하세요.\n"
+            + tr.as_data(context)
+        )})
     messages.append({"role": "user", "content": f"직전 답변:\n{previous}\n\n질문: {t.message}" if previous else t.message})
-    t.content, t.model = await tr._speak(messages, "지금은 답변을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.", t.emit)
+    t.content, t.model = await tr._speak(
+        messages, "지금은 답변을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.", t.emit,
+        allowed=[str(n) for n in included], required=refs,
+    )
 
 
 # ── deep_review ───────────────────────────────────────────────────────
@@ -570,7 +611,10 @@ async def _answer_from_bookmarks(t: Turn) -> None:
     ]
     messages += [{"role": h["role"], "content": h.get("content", "")} for h in t.history[-8:]]
     messages.append({"role": "user", "content": t.message})
-    text, t.model = await tr._speak(messages, "지금은 북마크를 바탕으로 답하지 못했어요. 잠시 후 다시 시도해 주세요.", t.emit)
+    text, t.model = await tr._speak(
+        messages, "지금은 북마크를 바탕으로 답하지 못했어요. 잠시 후 다시 시도해 주세요.", t.emit,
+        allowed=[f"B{i}" for i in range(1, len(selected) + 1)],
+    )
     t.content += text
 
 

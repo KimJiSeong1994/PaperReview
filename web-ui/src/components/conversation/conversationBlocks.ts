@@ -11,9 +11,14 @@ import type {
 export const CITE_PREFIX = '#cite-';
 export const BOOKMARK_CITE_PREFIX = '#bm-';
 
-export const searchBlockOf = (turn: ConversationTurn): SearchResultsBlock | null => (
-  turn.blocks.find((block): block is SearchResultsBlock => block.type === 'search_results') ?? null
-);
+// The server excludes failed turns from future questions. A local stop can
+// also leave a partial search in the thread before a reload.
+const interrupted = (turn: ConversationTurn & { stopped?: boolean }) => turn.status === 'error' || turn.stopped;
+
+export function searchBlockOf(turn: ConversationTurn): SearchResultsBlock | null {
+  if (interrupted(turn)) return null;
+  return turn.blocks.find((block): block is SearchResultsBlock => block.type === 'search_results') ?? null;
+}
 
 /** The same topic can be searched again with a different date range. */
 export function searchLabel({ query, year_start: start, year_end: end }: SearchResultsBlock): string {
@@ -61,6 +66,7 @@ export function citationSources(turns: ConversationTurn[]): Map<string, TurnResu
   const sources = new Map<string, TurnResults>();
   let latest: TurnResults | null = null;
   turns.forEach(turn => {
+    if (interrupted(turn)) return;
     const search = searchBlockOf(turn);
     if (search) latest = { seq: turn.seq, search, graph: graphBlockOf(turn) };
     if (turn.role === 'assistant' && latest) sources.set(turn.id, latest);
