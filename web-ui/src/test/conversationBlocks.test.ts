@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  authorList, citationLabel, citationOrder, degradedLabels, linkCitations, normalizeEmphasis, reviewProgressLabel,
+  citationSources, resultsOf, authorList, citationLabel, citationOrder, degradedLabels, linkCitations, normalizeEmphasis, reviewProgressLabel,
 } from '../components/conversation/conversationBlocks';
 
 describe('normalizeEmphasis', () => {
@@ -108,5 +108,23 @@ describe('citation runs', () => {
     expect(linkCitations(normalizeEmphasis(prose))).toBe(prose);
     expect(normalizeEmphasis('**핵심 기여 [1][2]**는 다음과 같아요')).toBe('**핵심 기여** [1][2]는 다음과 같아요');
     expect(linkCitations(normalizeEmphasis('**핵심 기여 [1]**는'))).toBe('**핵심 기여** [1](#cite-1)는');
+  });
+});
+
+describe('numbered evidence after an interrupted search', () => {
+  it.each(['error', 'stopped'] as const)('ignores a %s search and preserves the last completed set', state => {
+    const result = (id: string, seq: number) => ({
+      id, seq, role: 'assistant' as const, content: '검색', intent: 'search', status: 'done' as const,
+      created_at: '', blocks: [{
+        type: 'search_results' as const, query: id, query_hash: id, total: 1, partial: false, degraded: [],
+        papers: [{ title: id, doc_id: id, authors: [] }],
+      }],
+    });
+    const earlier = result('earlier', 2);
+    const interrupted = { ...result('partial', 4), ...(state === 'error' ? { status: 'error' as const } : { stopped: true }) };
+    const turns = [earlier, interrupted, { ...result('next', 6), intent: 'answer', blocks: [] }];
+    expect(resultsOf(turns).map(entry => entry.seq)).toEqual([2]);
+    expect(citationSources(turns).get('next')?.search.query).toBe('earlier');
+    expect(citationSources(turns).has('partial')).toBe(false);
   });
 });

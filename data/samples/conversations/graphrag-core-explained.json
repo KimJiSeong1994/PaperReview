@@ -1987,7 +1987,7 @@
   {
    "seq": 8,
    "role": "assistant",
-   "content": "Is GraphRAG Needed? From Basic RAG to Graph-/Agentic Solutions with Context Optimization\n\n기존 RAG, GraphRAG, Modular RAG, Agentic RAG를 같은 기준으로 비교합니다 [3].  \n반정형 지식기반에서 9개 표준 시나리오를 구현했습니다 [3].  \n텍스트 검색, 그래프 검색, 에이전트 계획을 모두 포함했습니다 [3].  \n\n핵심 결과는 토큰 사용을 19%~53% 줄인 점입니다 [3].  \n새로운 context engineering으로 문맥과 메모리 오버플로를 줄였습니다 [3].  \n또 검색을 넓혀도 생성 품질이 비례해 오르지 않았습니다 [3].  \n그래서 검색 지표가 고급 검색의 이점을 과대평가할 수 있습니다 [3].  \n\n한계는 정밀의학 도메인 중심 평가입니다 [3].  \n의의는 GraphRAG와 Agentic RAG를 언제 쓸지 실증적으로 제시한 점입니다 [3].  \n다음은 1번과 3번을 성능 관점에서 직접 비교해드릴게요.",
+   "content": "Is GraphRAG Needed? From Basic RAG to Graph-/Agentic Solutions with Context Optimization\n\n기존 RAG, GraphRAG, Modular RAG, Agentic RAG를 같은 기준으로 비교합니다 [3].  \n반정형 지식기반에서 9개 표준 시나리오를 구현했습니다 [3].  \n텍스트 검색, 그래프 검색, 에이전트 계획을 모두 포함했습니다 [3].  \n\n핵심 결과는 토큰 사용을 19%~53% 줄인 점입니다 [3].  \n새로운 context engineering으로 문맥과 메모리 오버플로를 줄였습니다 [3].  \n또 검색을 넓혀도 생성 품질이 비례해 오르지 않았습니다 [3].  \n그래서 검색 지표가 고급 검색의 이점을 과대평가할 수 있습니다 [3].  \n\n초록만으로는 다른 데이터에서도 같은 토큰 절감 효과가 날지 판단하기 어렵습니다 [3].  \n의의는 GraphRAG와 Agentic RAG를 언제 쓸지 실증적으로 제시한 점입니다 [3].  \n다음은 1번과 3번을 성능 관점에서 직접 비교해드릴게요.",
    "blocks": [],
    "intent": "answer"
   }

@@ -102,7 +102,15 @@ async def run_turn(
         raise HTTPException(status_code=400, detail="답변할 메시지가 없습니다")
     if any(t["status"] in ("done", "running") for t in turns[last_user + 1:]):
         raise HTTPException(status_code=400, detail="이미 답변했거나 답변 중인 메시지입니다")
-    history = [t for t in turns[: last_user + 1] if t["status"] != "error"]
+    # Only completed exchanges belong to the prompt. An abandoned question
+    # may otherwise steer the next reply after its failed answer is filtered.
+    history = []
+    for turn in turns[: last_user + 1]:
+        if turn["status"] != "done":
+            continue
+        if turn["role"] == "user" and history and history[-1]["role"] == "user":
+            history.pop()
+        history.append(turn)
     turn_id = db.append_turn(conversation_id, "assistant", "", status="running")["id"]
 
     queue: asyncio.Queue = asyncio.Queue()
