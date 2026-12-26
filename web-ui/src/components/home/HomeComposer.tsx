@@ -1,7 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { Link } from 'react-router-dom';
+import type { Paper } from '../../types';
+
+export interface ReplyComposerHandle {
+  appendNumber: (rank: number) => void;
+}
 
 interface HomeComposerProps {
+  replyRef?: Ref<ReplyComposerHandle>;
+  replyPapers?: Paper[];
   initialQuery: string;
   onSearch: (query: string) => void;
   guidanceMessage: string | null;
@@ -33,14 +40,32 @@ function HomeComposer({
   onStop,
   guest = false,
   placeholder: placeholderOverride,
+  replyRef,
+  replyPapers,
 }: HomeComposerProps) {
   const reply = variant === 'reply';
   // The accessible name stays short; the placeholder invites a natural question.
   const label = reply ? '이어서 물어보세요' : '논문 검색';
   const placeholder = placeholderOverride
-    ?? (reply ? '이어서 물어보세요 (예: 2번 핵심 내용 설명해줘, 2024년 이후만)' : '궁금한 주제나 질문을 편하게 적어 주세요');
+    ?? (reply ? (replyPapers?.length ? '논문 번호나 질문을 입력하세요' : '이어서 물어보세요') : '궁금한 주제나 질문을 편하게 적어 주세요');
   const [query, setQuery] = useState(initialQuery);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  // Preview explicit N번 mentions only. The server resolves ranges, pronouns and intent.
+  const mentions = replyPapers?.length
+    ? [...new Set(Array.from(query.matchAll(/(?<!\d)(\d{1,2})\s*번(?!째|호)/g), match => Number(match[1])))]
+    : [];
+
+  useImperativeHandle(replyRef, () => ({
+    appendNumber(rank) {
+      setQuery(current => `${current}${current && !/\s$/.test(current) ? ' ' : ''}${rank}번 `);
+      // A mobile materials dialog must close before the textarea can take focus.
+      requestAnimationFrame(() => {
+        const box = textareaRef.current;
+        box?.focus();
+        box?.setSelectionRange(box.value.length, box.value.length);
+      });
+    },
+  }), []);
 
   useEffect(() => {
     const box = textareaRef.current;
@@ -54,7 +79,7 @@ function HomeComposer({
     const focusOnSlash = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
-      if (event.key === '/' && !typing) {
+      if (event.key === '/' && !typing && !target?.closest('dialog')) {
         event.preventDefault();
         textareaRef.current?.focus();
       }
@@ -75,9 +100,20 @@ function HomeComposer({
       className="home-composer"
       onSubmit={(event) => { event.preventDefault(); submit(); }}
     >
+      {replyPapers && mentions.length > 0 && (
+        <div className="conv-mentions" aria-live="polite" id="conv-mentions">
+          {mentions.slice(0, 2).map(rank => (
+            <div key={rank} title={replyPapers[rank - 1]?.title}>
+              <strong>{rank}번</strong> {replyPapers[rank - 1]?.title ?? `최근 검색에 없는 번호예요 (1~${replyPapers.length}번)`}
+            </div>
+          ))}
+          {mentions.length > 2 && <span>외 {mentions.length - 2}개 번호</span>}
+        </div>
+      )}
       <label htmlFor="home-query" className="home-sr-only">{label}</label>
       <textarea
         id="home-query"
+        aria-describedby={mentions.length > 0 ? 'conv-mentions' : undefined}
         ref={textareaRef}
         rows={1}
         value={query}

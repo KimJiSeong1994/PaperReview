@@ -135,6 +135,8 @@ export interface SearchResultsBlock {
   type: 'search_results';
   query: string;
   executed_query?: string | null;
+  year_start?: number | null;
+  year_end?: number | null;
   total: number;
   query_hash: string;
   partial: boolean;
