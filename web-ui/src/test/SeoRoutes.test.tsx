@@ -231,7 +231,7 @@ Content after the formula.`,
     expect(container.querySelectorAll('.katex').length).toBeGreaterThanOrEqual(2);
   });
 
-  it('hides urban spatial sociology from the blog sidebar only', async () => {
+  it('hides urban spatial sociology from the blog series index only', async () => {
     vi.mocked(fetchBlogPosts).mockResolvedValue({
       data: {
         posts: [{ ...blogPost, category: 'paper-review', published: true }],
@@ -247,16 +247,13 @@ Content after the formula.`,
       </Routes>,
     );
 
-    // The series links now live in the 아티클 시리즈 section at the page
-    // bottom; this still asks the one place series links live.
-    const sidebar = await screen.findByRole('region', { name: '아티클 시리즈' });
-    expect(within(sidebar).getByRole('link', {
-      name: /^GNN 논문 리뷰 시리즈/,
-    })).toBeInTheDocument();
-    expect(within(sidebar).getByRole('link', {
-      name: /GraphRAG 논문 리뷰 시리즈/,
-    })).toBeInTheDocument();
-    expect(within(sidebar).queryByRole('link', {
+    const index = await screen.findByRole('region', { name: '아티클 시리즈' });
+    // Titles can overlap. Match an entire heading and check its own destination.
+    for (const [title, id] of [['GNN 논문 리뷰 시리즈', 'gnn'], ['GraphRAG 논문 리뷰 시리즈', 'graphrag']]) {
+      const heading = within(index).getByRole('heading', { name: title });
+      expect(heading.closest('a')).toHaveAttribute('href', `/blog/series/${id}`);
+    }
+    expect(within(index).queryByRole('link', {
       name: /도시공간 사회학 논문 리뷰 시리즈/,
     })).not.toBeInTheDocument();
   });

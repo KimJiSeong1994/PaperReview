@@ -418,73 +418,18 @@ describe('BlogPage series index', () => {
 
     const cards = within(section()).getAllByRole('link');
     expect(cards).toHaveLength(entries.length);
-    expect(cards.map(card => card.getAttribute('href'))).toEqual([
-      '/blog/series/jiphyeonjeon-build',
-      '/blog/series/gnn',
-      '/blog/series/dwe',
-      '/blog/series/graphrag',
-      '/blog/series/graph-causality',
-      '/blog/series/agent-skills',
-      '/blog/series/agent-harness',
-      '/blog/series/agent-memory',
-      '/blog/series/efficient-attention',
-      '/blog/series/upstage-solar',
-      '/blog/series/minimax',
-      '/blog/series/qwen',
-      '/blog/series/deepseek',
-      '/blog/series/google-research',
-      '/blog/series/sakana-ai',
-      '/blog/series/moonshot-ai',
-      '/blog/series/deepmind-gnn',
-      '/blog/series/gnn-llm',
-    ]);
+    // The Python/SPA sync tests independently check the catalog. Here every
+    // configured series must render in order with its own title and chapter count.
+    entries.forEach(([id, series], index) => {
+      const card = cards[index];
+      expect(card).toHaveAttribute('href', `/blog/series/${id}`);
+      expect(within(card).getByRole('heading', { name: series.title })).toBeInTheDocument();
+      expect(within(card).getByText(`아티클 ${series.slugs.length}개`)).toBeInTheDocument();
+    });
 
-    const [sid, series] = entries[0];
-    const card = cards[0];
-    expect(card).toHaveAttribute('href', `/blog/series/${sid}`);
-    expect(within(card).getByRole('heading', { name: series.title })).toBeInTheDocument();
-    expect(within(card).getByText(`아티클 ${series.slugs.length}개`)).toBeInTheDocument();
-
-    for (const [seriesId, count] of Object.entries({
-      minimax: 8,
-      qwen: 9,
-      deepseek: 12,
-      'google-research': 5,
-      'sakana-ai': 8,
-      'moonshot-ai': 5,
-    })) {
-      const seriesCard = cards.find(card => card.getAttribute('href') === `/blog/series/${seriesId}`)!;
-      expect(within(seriesCard).getByText(`아티클 ${count}개`)).toBeInTheDocument();
-    }
-
-    const sakanaCard = cards.find(card => card.getAttribute('href') === '/blog/series/sakana-ai')!;
-    expect(sakanaCard).toHaveAttribute('href', '/blog/series/sakana-ai');
-    expect(within(sakanaCard).getByRole('heading', {
-      name: 'Sakana AI GNN·LLM·에이전트 논문 리뷰 시리즈',
-    })).toBeInTheDocument();
-    expect(within(sakanaCard).getByText('아티클 8개')).toBeInTheDocument();
-
-    const moonshotCard = cards.at(-3)!;
-    expect(moonshotCard).toHaveAttribute('href', '/blog/series/moonshot-ai');
-    expect(within(moonshotCard).getByRole('heading', {
-      name: 'Moonshot AI LLM 에이전트·어텐션 논문 리뷰 시리즈',
-    })).toBeInTheDocument();
-    expect(within(moonshotCard).getByText('아티클 5개')).toBeInTheDocument();
-
-    const deepmindCard = cards.at(-2)!;
-    expect(deepmindCard).toHaveAttribute('href', '/blog/series/deepmind-gnn');
-    expect(within(deepmindCard).getByRole('heading', {
-      name: 'Google DeepMind GNN 논문 리뷰 시리즈',
-    })).toBeInTheDocument();
-    expect(within(deepmindCard).getByText('아티클 4개')).toBeInTheDocument();
+    const deepmindCard = section().querySelector('a[href="/blog/series/deepmind-gnn"]')!;
     expect(deepmindCard.querySelector('img')).toHaveAttribute('src', '/series/google-research.webp');
-
-    const gnnLlmCard = cards.at(-1)!;
-    expect(gnnLlmCard).toHaveAttribute('href', '/blog/series/gnn-llm');
-    expect(within(gnnLlmCard).getByRole('heading', {
-      name: 'GNN과 언어 모델 논문 리뷰 시리즈',
-    })).toBeInTheDocument();
-    expect(within(gnnLlmCard).getByText('아티클 8개')).toBeInTheDocument();
+    const gnnLlmCard = section().querySelector('a[href="/blog/series/gnn-llm"]')!;
     expect(gnnLlmCard.querySelector('img')).toHaveAttribute('src', '/api/blog/figures/glem.png?w=456');
     expect(gnnLlmCard.querySelector('.blog-series-cover--hero')).toBeNull();
   });
