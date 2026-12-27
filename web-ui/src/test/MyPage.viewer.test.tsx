@@ -120,6 +120,7 @@ describe('MyPage view wiring', () => {
     expect(screen.queryByRole('tab')).toBeNull();
     expect(screen.queryByText('기억')).toBeNull();
     expect(screen.getByRole('link', { name: '커리큘럼' })).toHaveAttribute('href', '/curriculum');
+    expect(screen.getByRole('link', { name: '내 연구로' })).toHaveAttribute('href', '/mypage?library=history');
     const view = screen.getByRole('region', { name: '북마크' });
     expect(view).toContainElement(screen.getByTestId('sidebar'));
     expect(view).toContainElement(screen.getByTestId('report'));
@@ -141,6 +142,7 @@ describe('MyPage view wiring', () => {
       renderAt('/mypage?review=rev-2');
       await waitFor(() => expect(bm.handleSelectBookmark).toHaveBeenCalledWith(reviewBookmark));
       expect(screen.getByTestId('probe')).toHaveTextContent('/mypage?bookmark=bm-review|');
+      expect(screen.getByRole('link', { name: '딥리뷰로' })).toHaveAttribute('href', '/mypage?library=reviews');
     } finally {
       Object.assign(bm, { bookmarks: [] });
     }
@@ -151,6 +153,19 @@ describe('MyPage view wiring', () => {
     renderAt('/mypage?review=review-only');
     expect(await screen.findByTestId('direct-review')).toHaveTextContent('review-only');
     expect(screen.queryByTestId('sidebar')).toBeNull();
+    expect(screen.getByRole('link', { name: '딥리뷰로' })).toHaveAttribute('href', '/mypage?library=reviews');
+  });
+
+  it('returns a library bookmark to saved materials without storing the search query', async () => {
+    renderAt({
+      pathname: '/mypage?bookmark=bm-1',
+      state: { fromLibrary: 'saved' },
+    });
+    expect(await screen.findByRole('link', { name: '저장 자료로' })).toHaveAttribute(
+      'href',
+      '/mypage?library=saved',
+    );
+    expect(screen.getByTestId('probe')).toHaveTextContent('/mypage?bookmark=bm-1|state');
   });
 
   it('hands the report the real popover setter instead of a no-op', async () => {

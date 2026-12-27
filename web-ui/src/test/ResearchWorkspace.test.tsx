@@ -6,6 +6,8 @@ import { exportSources } from '../components/conversation/exportSources';
 import { paperOverview } from '../components/conversation/paperOverview';
 import SavePaperButton, { SavePaperProvider } from '../components/conversation/SavePaperButton';
 import { getBookmarks, getBookmarkDetail, saveBookmarkFromPaper } from '../api/bookmarks';
+import { fetchMyConversations } from '../api/conversations';
+import { fetchMyReviewSessions } from '../api/me';
 import type { Paper } from '../types';
 
 const auth = vi.hoisted(() => ({ isAuthenticated: true, setShowLoginModal: vi.fn(), userRole: 'user', logout: vi.fn() }));
@@ -40,6 +42,57 @@ describe('research workspace', () => {
     expect(page.getByRole('link', { name: /둘째 리뷰/ })).toHaveAttribute('href', '/mypage?review=rev-b');
     fireEvent.click(tabs.getByRole('link', { name: /저장한 논문/ }));
     expect(page.getByRole('link', { name: /Alpha/ })).toHaveAttribute('href', '/mypage?bookmark=bk1');
+  });
+
+  it('searches across the loaded lists locally and restores the current tab on Escape', async () => {
+    vi.mocked(getBookmarks).mockResolvedValue({ bookmarks: [{
+      id: 'b/2', title: '멀티홉 평가', num_papers: 2, session_id: '', created_at: '',
+      topic: '비교', query: '질의응답', tags: ['GraphRAG'], has_notes: true,
+    }] });
+    render(<MemoryRouter initialEntries={['/mypage?library=reviews']}><ResearchLibrary /></MemoryRouter>);
+    const page = within(screen.getByRole('main'));
+    await page.findByRole('link', { name: /첫 리뷰/ });
+    const search = page.getByRole('searchbox', { name: '내 연구 검색' });
+    fireEvent.change(search, { target: { value: '  graphrag  ' } });
+    expect(page.getByRole('link', { name: /멀티홉 평가/ })).toHaveAttribute('href', '/mypage?bookmark=b%2F2');
+    expect(page.getByRole('link', { name: /멀티홉 평가/ })).toHaveTextContent('메모');
+    fireEvent.change(search, { target: { value: '내 연구' } });
+    expect(page.getByRole('link', { name: /내 연구 기록/ })).toHaveAttribute('href', '/c/thread-42');
+    fireEvent.change(search, { target: { value: '없는 검색어' } });
+    expect(page.getByText('일치하는 연구 기록이 없습니다.')).toBeTruthy();
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(page.getByRole('link', { name: /첫 리뷰/ })).toBeTruthy();
+    expect(getBookmarks).toHaveBeenCalledOnce();
+  });
+
+  it('shows conversations before slow reviews and retries only the unavailable list', async () => {
+    let fail!: () => void;
+    vi.mocked(fetchMyReviewSessions).mockImplementationOnce(() => new Promise((_, reject) => {
+      fail = () => reject(new Error('unavailable'));
+    }));
+    render(<MemoryRouter initialEntries={['/mypage?library=history']}><ResearchLibrary /></MemoryRouter>);
+    const page = within(screen.getByRole('main'));
+    expect(await page.findByRole('link', { name: /대화 이어가기/ })).toHaveAttribute('href', '/c/thread-42');
+    fail();
+    fireEvent.click(page.getByRole('link', { name: /딥리뷰/ }));
+    expect(await page.findByRole('alert')).toHaveTextContent('딥리뷰');
+    fireEvent.click(page.getByRole('button', { name: '다시 시도' }));
+    expect(await page.findByRole('link', { name: /둘째 리뷰/ })).toBeTruthy();
+    expect(fetchMyReviewSessions).toHaveBeenCalledTimes(2);
+    expect(fetchMyConversations).toHaveBeenCalledOnce();
+    expect(getBookmarks).toHaveBeenCalledOnce();
+  });
+
+  it('shows incomplete search coverage and keeps available results when a source fails', async () => {
+    vi.mocked(fetchMyReviewSessions).mockRejectedValueOnce(new Error('unavailable'));
+    render(<MemoryRouter initialEntries={['/mypage?library=history']}><ResearchLibrary /></MemoryRouter>);
+    const page = within(screen.getByRole('main'));
+    await page.findByRole('link', { name: /대화 이어가기/ });
+    fireEvent.change(page.getByRole('searchbox'), { target: { value: 'Alpha' } });
+    expect(await page.findByRole('link', { name: /Alpha/ })).toBeTruthy();
+    expect(page.getByText(/딥리뷰 목록은 아직/)).toBeTruthy();
+    expect(page.getByRole('alert')).toHaveTextContent('딥리뷰');
+    expect(page.queryByText('일치하는 연구 기록이 없습니다.')).toBeNull();
   });
 
   it('reuses an existing matched paper and prevents double submission', async () => {

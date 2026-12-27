@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import './MyPage.css';
 import { useBookmarks } from '../hooks/useBookmarks';
 import { useHighlights } from '../hooks/useHighlights';
@@ -18,11 +18,20 @@ interface MyPageProps {
   onBack: () => void;
 }
 
+type LibraryView = 'history' | 'saved' | 'reviews';
+
+function libraryViewFromState(state: unknown): LibraryView | null {
+  if (!state || typeof state !== 'object' || !('fromLibrary' in state)) return null;
+  const value = state.fromLibrary;
+  return value === 'history' || value === 'saved' || value === 'reviews' ? value : null;
+}
+
 const CURRICULUM_ICON = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></svg>;
 
 function MyPage({ onBack }: MyPageProps) {
   const reportScrollRef = useRef<HTMLDivElement>(null);
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
   // ── "대화에서 열기" ──
   // The error belongs to the bookmark it was raised on, so selecting another one hides it.
@@ -47,13 +56,22 @@ function MyPage({ onBack }: MyPageProps) {
 
   // Direct bookmark selection
   const handleSelectBookmarkDirect = useCallback(async (bookmark: Bookmark) => {
-    setSearchParams((prev) => paramsWithBookmark(prev, bookmark.id), { replace: true });
+    setSearchParams((prev) => paramsWithBookmark(prev, bookmark.id), { replace: true, state: location.state });
     await selectBookmarkAndInitHighlights(bookmark);
-  }, [selectBookmarkAndInitHighlights, setSearchParams]);
+  }, [location.state, selectBookmarkAndInitHighlights, setSearchParams]);
 
   // Research-library links identify a completed review by session. Once the
   // bookmark list arrives, resolve it to the existing canonical bookmark URL.
   const wantedReview = searchParams.get('review');
+  const wantedBookmark = searchParams.get('bookmark');
+  const fromLibrary = libraryViewFromState(location.state);
+  const returnView: LibraryView = fromLibrary ?? (wantedReview ? 'reviews' : wantedBookmark ? 'saved' : 'history');
+  const returnCopy = ({
+    history: '내 연구로',
+    saved: '저장 자료로',
+    reviews: '딥리뷰로',
+  } satisfies Record<LibraryView, string>)[returnView];
+  const returnTo = `/mypage?library=${returnView}`;
   const reviewBookmark = wantedReview
     ? bm.bookmarks.find((bookmark: Bookmark) => bookmark.session_id === wantedReview)
     : null;
@@ -68,8 +86,11 @@ function MyPage({ onBack }: MyPageProps) {
       next.delete('review');
       next.set('bookmark', reviewBookmark.id);
       return next;
-    }, { replace: true });
-  }, [bm.loadingBookmarks, reviewBookmark, searchParams, setSearchParams, wantedReview]);
+    }, {
+      replace: true,
+      state: fromLibrary ? location.state : { fromLibrary: 'reviews' },
+    });
+  }, [bm.loadingBookmarks, fromLibrary, location.state, reviewBookmark, searchParams, setSearchParams, wantedReview]);
 
   /**
    * Reopen whatever the URL names, once the list it has to be found in has
@@ -212,10 +233,14 @@ function MyPage({ onBack }: MyPageProps) {
             <span className="mypage-brand-name">Jiphyeonjeon</span>
           </div>
           <div className="mypage-header-actions">
-            <AgentKeyButton />
+            <Link className="mypage-nav-btn mypage-nav-link mypage-library-return" to={returnTo}>
+              <span aria-hidden="true">←</span>
+              {returnCopy}
+            </Link>
+            <AgentKeyButton className="mypage-nav-btn mypage-agent-key" />
             <Link className="mypage-nav-btn mypage-nav-link" to="/curriculum">
               {CURRICULUM_ICON}
-              커리큘럼
+              <span className="mypage-nav-label">커리큘럼</span>
             </Link>
           </div>
         </div>
@@ -224,7 +249,6 @@ function MyPage({ onBack }: MyPageProps) {
       {/* Bookmarks: the sidebar and the selected bookmark's report. */}
         {unbookmarkedReview ? (
           <main className="mypage-direct-review" aria-label="딥리뷰">
-            <Link className="mypage-direct-review-back" to="/mypage?library=history">← 내 연구로</Link>
             <ReviewTab key={unbookmarkedReview} sessionId={unbookmarkedReview} title="딥리뷰" />
           </main>
         ) : (

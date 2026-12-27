@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 
 // One stroke set for every row's leading slot (16px grid).
 const ICON_PATH = {
+  pin: 'M6 2h6l-1.5 2v3l2 2H9l-1 5-1-5H3.5l2-2V4L4 2z',
   panel: 'M2 3h12v10H2zM6 3v10',
   bookmark: 'M4 2h8v12l-4-2.5L4 14z',
   library: 'M2 2v12m3-12v12m3-10v10m2.5-12L14 13.5',
@@ -33,12 +34,15 @@ export function Icon({ name }: { name: IconName }) {
  * The one row anatomy on the home: leading slot, title, meta, optional chip
  * and arrow. Without a target it renders as static text (.home-pick-static).
  */
-export function Row({ lead, label, meta, chip, to, onClick, external, arrow = true, current = false }: {
+export function Row({ lead, label, meta, chip, to, state, action, onClick, external, arrow = true, current = false }: {
   lead?: ReactNode;
   label: ReactNode;
   meta?: ReactNode;
   chip?: ReactNode;
   to?: string;
+  state?: unknown;
+  /** A separate action must remain outside the main link. */
+  action?: ReactNode;
   onClick?: () => void;
   external?: boolean;
   arrow?: boolean;
@@ -66,9 +70,10 @@ export function Row({ lead, label, meta, chip, to, onClick, external, arrow = tr
   if (to) {
     return (
       <li>
-        <Link className={`home-row${current ? ' is-current' : ''}`} to={to} onClick={onClick} aria-current={current ? 'page' : undefined}>
+        <Link className={`home-row${current ? ' is-current' : ''}`} to={to} state={state} onClick={onClick} aria-current={current ? 'page' : undefined}>
           {body}
         </Link>
+        {action}
       </li>
     );
   }
