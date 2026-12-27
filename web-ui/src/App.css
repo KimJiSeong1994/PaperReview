@@ -1697,3 +1697,63 @@ body {
   color: var(--danger-strong);
   background: rgba(239, 68, 68, 0.1);
 }
+
+
+/* Reserve space for the choice on app screens so it never covers the composer. */
+.analytics-choice {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 1000;
+  width: min(360px, calc(100% - 32px));
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--wov-15);
+  background: var(--bg-elev);
+  color: var(--text-soft);
+  font-size: 13px;
+  line-height: 1.55;
+  box-shadow: var(--card-shadow-hover);
+}
+.analytics-choice strong { color: var(--text-hi); margin-right: 4px; }
+.analytics-choice-actions { display: flex; gap: 8px; flex: none; justify-content: flex-end; margin-top: 10px; }
+.analytics-choice-actions button {
+  padding: 7px 12px;
+  border: 1px solid var(--wov-20);
+  border-radius: 9px;
+  color: var(--text-hi);
+  font: inherit;
+  font-weight: 550;
+  background: var(--bg);
+  min-height: 40px;
+  cursor: pointer;
+}
+.analytics-choice-actions button:hover { border-color: var(--indigo); color: var(--indigo); }
+.app:has(.home-shell) {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+.app:has(.home-shell) > .analytics-choice {
+  position: static;
+  display: flex;
+  flex: none;
+  order: 2;
+  width: 100%;
+  padding: 10px max(18px, 3vw);
+  gap: 16px;
+  justify-content: space-between;
+  align-items: center;
+  border-radius: 0;
+  border: 0;
+  border-top: 1px solid var(--wov-15);
+  box-shadow: none;
+}
+.app:has(.home-shell) .analytics-choice-actions { margin-top: 0; }
+@media (max-width: 720px) {
+  .app:has(.home-shell) > .analytics-choice { flex-direction: column; align-items: stretch; gap: 6px; font-size: 12.5px; padding: 9px 16px; }
+  .analytics-choice-actions button { flex: 1; min-height: 44px; }
+}
+@media (max-height: 540px) {
+  .app:has(.home-shell) > .analytics-choice { max-height: 30dvh; overflow-y: auto; }
+}

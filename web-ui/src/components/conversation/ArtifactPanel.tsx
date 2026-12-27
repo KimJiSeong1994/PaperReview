@@ -1,20 +1,17 @@
 import { lazy, Suspense, useLayoutEffect, useMemo, useRef } from 'react';
-import DetailPanel from '../DetailPanel';
-import PaperList from '../PaperList';
-import { rankedNeighbors } from '../graph/graphPresentation';
-import { openPaperViewer, viewerHrefForPaper } from '../../utils/blogPaperReference';
 import LazyLoadErrorBoundary from '../LazyLoadErrorBoundary';
 import type { GraphData, Paper, PaperPdfBlock, PdfHighlightsBlock, SearchResultsBlock } from '../../types';
 import ReviewTab from './ReviewTab';
 import { searchLabel } from './conversationBlocks';
 
+import EvidencePanel from './EvidencePanel';
 import ReadingGraph from './ReadingGraph';
-import { paperKey as keyOf, type ReadingContext } from './readingGraphData';
+import { type ReadingContext } from './readingGraphData';
 
 // The /paper-viewer route's viewer: same pdf.js core, proxy and highlight overlay.
 const PaperViewerPanel = lazy(() => import('../mypage/PaperViewerPanel'));
 
-export type ArtifactTab = 'graph' | 'list' | 'review' | 'pdf';
+export type ArtifactTab = 'evidence' | 'list' | 'graph' | 'review' | 'pdf';
 
 interface ArtifactPanelProps {
   wide: boolean;
@@ -39,12 +36,18 @@ interface ArtifactPanelProps {
   onClose: () => void;
 }
 
-const TAB_LABEL: Partial<Record<ArtifactTab, string>> = { graph: '그래프', review: '리뷰', pdf: 'PDF' };
+const TAB_LABEL: Partial<Record<ArtifactTab, string>> = { evidence: '답변 근거', graph: '관계 그래프', review: '리뷰', pdf: 'PDF' };
 
-/** Right-hand results surface: relation graph or ranked list, with the selected paper's detail below. */
+/** One source set powers citation details, full list and relationship map. */
 function ArtifactPanel({ wide, previous, onInsertNumber, context, resultSeq, search, graph, graphPending, review, pdf, pdfKey, tab, onTab, selectedPaper, onSelect, onClose }: ArtifactPanelProps) {
   const papers = useMemo(() => search?.papers ?? [], [search]);
-  const tabs: ArtifactTab[] = ['graph', 'list', ...(review ? ['review' as const] : []), ...(pdf ? ['pdf' as const] : [])];
+  const tabs: ArtifactTab[] = [
+    ...(search && context.cited.length > 0 ? ['evidence' as const] : []),
+    'list',
+    'graph',
+    ...(review ? ['review' as const] : []),
+    ...(pdf ? ['pdf' as const] : []),
+  ];
   // The viewer resets whenever bookmarkDetail changes identity, so build it once per paper.
   const pdfDetail = useMemo(() => (pdf ? {
     papers: [{ title: pdf.paper_title, authors: pdf.authors ?? [], year: pdf.year ?? undefined, pdf_url: pdf.pdf_url ?? undefined }],
@@ -59,21 +62,28 @@ function ArtifactPanel({ wide, previous, onInsertNumber, context, resultSeq, sea
     return () => sheet.close?.();
   }, [wide]);
 
-  const selectedKey = selectedPaper ? keyOf(selectedPaper) : null;
-  const rank = selectedKey === null ? 0 : papers.findIndex(paper => keyOf(paper) === selectedKey) + 1;
-  const neighbors = useMemo(() => rankedNeighbors(graph, selectedKey, 5), [graph, selectedKey]);
-  const highlightedPapers = useMemo(() => new Set(neighbors.map(neighbor => neighbor.id)), [neighbors]);
-  const relatedPapers = useMemo(() => {
-    const byKey = new Map(papers.map(paper => [keyOf(paper), paper] as const));
-    return neighbors.flatMap(neighbor => {
-      const paper = byKey.get(neighbor.id);
-      return paper ? [{ paper, weight: neighbor.weight, sharedTerms: neighbor.sharedTerms }] : [];
-    });
-  }, [neighbors, papers]);
+  const panel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (panel.current) panel.current.scrollTop = 0;
+  }, [tab, resultSeq, selectedPaper]);
+  const coverage = search?.degraded?.includes('source_incomplete') ? '일부 출처 미응답'
+    : search?.partial ? '일부 결과만 표시' : null;
+  const contentTitle = tab === 'pdf' ? pdf?.paper_title : tab === 'review' ? review?.title
+    : tab === 'list' && search ? searchLabel(search) : '';
 
   const content = (
     <>
       <div className="conv-artifact-bar">
+        <strong className="conv-material-title">연구 자료</strong>
+        {contentTitle && <span className="conv-artifact-query" title={contentTitle}>{contentTitle}</span>}
+        {coverage && tab !== 'pdf' && tab !== 'review' && (
+          <span className="conv-artifact-coverage">{coverage}</span>
+        )}
+        <button type="button" className="conv-icon-btn conv-artifact-close" aria-label="연구 자료 닫기" onClick={onClose}>
+          <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
+            <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
+        </button>
         <div className="conv-tabs" role="tablist" aria-label="보기">
           {tabs.map(name => (
             <button
@@ -82,6 +92,8 @@ function ArtifactPanel({ wide, previous, onInsertNumber, context, resultSeq, sea
               role="tab"
               id={`conv-tab-${name}`}
               aria-controls="conv-panel"
+              aria-label={name === 'evidence' ? `답변 근거 ${context.cited.length}`
+                : name === 'list' && search ? `전체 목록 ${papers.length}` : undefined}
               tabIndex={tab === name ? 0 : -1}
               onKeyDown={event => {
                 const index = tabs.indexOf(name);
@@ -100,33 +112,19 @@ function ArtifactPanel({ wide, previous, onInsertNumber, context, resultSeq, sea
               className={`conv-tab${tab === name ? ' is-active' : ''}`}
               onClick={() => onTab(name)}
             >
-              {TAB_LABEL[name] ?? `목록${search ? ` ${papers.length}` : ''}`}
+              {TAB_LABEL[name] ?? '전체 목록'}
+              {name === 'evidence' && <span className="conv-tab-count">{context.cited.length}</span>}
+              {name === 'list' && search && <span className="conv-tab-count">{papers.length}</span>}
             </button>
           ))}
         </div>
-        {tab === 'pdf' && pdf ? (
-          <span className="conv-artifact-query">{pdf.paper_title}</span>
-        ) : tab === 'review' && review ? (
-          <span className="conv-artifact-query">{review.title}</span>
-        ) : search && (tab !== 'graph' || !graph) && (
-          <span className="conv-artifact-query" title={searchLabel(search)}>{searchLabel(search)}</span>
-        )}
-        <button type="button" className="conv-icon-btn conv-artifact-close" aria-label="연구 자료 닫기" onClick={onClose}>
-          <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
-            <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-          </svg>
-        </button>
       </div>
-
-      {!wide && search && (tab === 'list' || (tab === 'graph' && !graph)) && (
-        <div className="conv-sheet-query">{searchLabel(search)}</div>
-      )}
-      {previous && (tab === 'graph' || tab === 'list') && (
+      {previous && (tab === 'evidence' || tab === 'graph' || tab === 'list') && (
         <div className="conv-previous">
           <strong>이전 검색 결과</strong> · 질문의 논문 번호는 최근 검색 기준이에요.
         </div>
       )}
-      <div className="conv-artifact-body" id="conv-panel" role="tabpanel" aria-labelledby={`conv-tab-${tab}`}>
+      <div ref={panel} className="conv-artifact-body" id="conv-panel" role="tabpanel" aria-labelledby={`conv-tab-${tab}`}>
         {tab === 'pdf' && pdf ? (
           <div className="conv-pdf">
             <div className="conv-pdf-bar">
@@ -150,7 +148,12 @@ function ArtifactPanel({ wide, previous, onInsertNumber, context, resultSeq, sea
           <ReviewTab key={review.sessionId} sessionId={review.sessionId} title={review.title} />
         ) : !search ? (
           <p className="conv-artifact-empty">검색 결과가 생기면 관계 그래프와 목록이 여기에 열립니다.</p>
-        ) : tab === 'graph' ? (
+        ) : tab === 'evidence' || tab === 'list' ? (
+          <EvidencePanel key={`${resultSeq}:${tab}`} all={tab === 'list'} search={search} graph={graph} context={context} selectedPaper={selectedPaper}
+            onSelect={onSelect} onInsertNumber={onInsertNumber}
+            onShowGraph={() => onTab('graph')} onSelectGraph={paper => { onSelect(paper); onTab('graph'); }}
+            onShowList={() => onTab('list')} />
+        ) : (
           graph ? (
             <ReadingGraph key={resultSeq ?? search.query_hash} graph={graph} search={search}
               context={context} selectedPaper={selectedPaper} onSelect={onSelect}
@@ -163,41 +166,8 @@ function ArtifactPanel({ wide, previous, onInsertNumber, context, resultSeq, sea
               <button type="button" className="conv-results-more" onClick={() => onTab('list')}>목록에서 보기 →</button>
             </div>
           )
-        ) : (
-          <PaperList
-            showNumbers
-            papers={papers}
-            selectedPaper={selectedPaper}
-            onSelect={onSelect}
-            highlightedPapers={highlightedPapers}
-          />
         )}
       </div>
-
-      {selectedPaper && tab === 'list' && (
-        <div className="conv-artifact-detail" key={selectedKey}>
-          <div className="conv-detail-bar">
-            <strong>{rank > 0 ? `${rank}번 논문` : '논문 정보'}</strong>
-            {onInsertNumber && rank > 0 && (
-              <button type="button" className="conv-btn" onClick={() => onInsertNumber(rank)}>
-                질문에 {rank}번 넣기
-              </button>
-            )}
-            <button type="button" className="conv-icon-btn" aria-label="논문 정보 닫기" onClick={() => onSelect(null)}>
-              <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14">
-                <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-              </svg>
-            </button>
-          </div>
-          <DetailPanel
-            paper={selectedPaper}
-            relatedPapers={relatedPapers}
-            edgeMeta={graph?.meta}
-            onSelectRelated={onSelect}
-            onViewPaper={paper => openPaperViewer(viewerHrefForPaper(paper, 'search'))}
-          />
-        </div>
-      )}
     </>
   );
 

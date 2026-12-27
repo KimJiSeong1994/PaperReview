@@ -128,7 +128,7 @@ describe('SEO-sensitive routes', () => {
     // Exactly one <main>. IntroducePage renders its own, but never on "/".
     expect(document.querySelectorAll('main')).toHaveLength(1);
     expect(document.querySelector('main')?.id).toBe('main');
-    expect(document.querySelector('header.app-header')).toBeTruthy();
+    expect(document.querySelector('header.ws-home-top')).toBeTruthy();
     expect(screen.getByRole('banner')).toBeTruthy();
     expect(screen.getByRole('main')).toBeTruthy();
 
@@ -150,10 +150,10 @@ describe('SEO-sensitive routes', () => {
       name: /오늘은 어떤 논문부터 볼까요/,
     })).toBeInTheDocument();
     // The guest home introduces itself next to the mascot, as body text rather than a heading.
-    expect(screen.getByText('집현전이 여러 소스에서 찾아 근거까지 읽어 드려요.')).toBeInTheDocument();
+    expect(screen.getByText('질문을 적거나, 공개 예시에서 답변과 근거를 먼저 살펴보세요.')).toBeInTheDocument();
     expect(screen.getByRole('textbox')).toBeInTheDocument();
-    // Guests see 로그인 in the header where members see 마이페이지.
-    expect(screen.getByRole('button', { name: '로그인' })).toBeInTheDocument();
+    // Guest sign-in and theme controls are part of the workspace navigation.
+    expect(within(screen.getByRole('navigation', { name: '내 기록' })).getByRole('button', { name: '로그인' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '마이페이지' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', {
       name: /집현전이 여러 소스에서 찾아 근거까지 읽어 드려요\./,
@@ -176,12 +176,10 @@ describe('SEO-sensitive routes', () => {
     );
 
     const themeToggle = screen.getByRole('button', { name: '라이트 모드로 전환' });
-    // "/" is a Korean route, so the chrome is Korean. Only the separately
-    // indexed English /introduce/ keeps English labels.
-    const mainNavigation = screen.getByRole('navigation', { name: '주요 메뉴' });
-    const displaySettings = screen.getByRole('group', { name: '화면 설정' });
-    expect(within(mainNavigation).queryByRole('button', { name: '라이트 모드로 전환' })).not.toBeInTheDocument();
-    expect(within(displaySettings).getByRole('button', { name: '라이트 모드로 전환' })).toBe(themeToggle);
+    const navigation = screen.getByRole('navigation', { name: '내 기록' });
+    expect(within(screen.getByRole('banner')).getByRole('link', { name: '소개' })).toHaveAttribute('href', '/ko/introduce/');
+    expect(within(navigation).getByRole('link', { name: '블로그' })).toHaveAttribute('href', '/blog');
+    expect(within(navigation).getByRole('button', { name: '라이트 모드로 전환' })).toBe(themeToggle);
     fireEvent.click(themeToggle);
     expect(document.documentElement).toHaveAttribute('data-theme', 'light');
     expect(localStorage.getItem('theme')).toBe('light');

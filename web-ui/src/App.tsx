@@ -10,6 +10,7 @@ import { useAuth } from './contexts/AuthContext';
 import { INTRODUCE_KO_URL, INTRODUCE_META, INTRODUCE_URL, OG_DEFAULT_IMAGE, introduceGraph } from './seo/structuredData';
 import { preloadBlogPage } from './utils/blogPageLoader';
 
+const ResearchLibrary = lazy(() => import('./components/home/ResearchLibrary'));
 const MyPage = lazy(() => import('./components/MyPage'));
 const CurriculumPage = lazy(() => import('./components/CurriculumPage'));
 const AdminPage = lazy(() => import('./components/AdminPage'));
@@ -77,6 +78,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
   const navigate = useNavigate();
   const location = useLocation();
   const { isAuthenticated, userRole, showLoginModal, setShowLoginModal, login, logout } = useAuth();
+  const isLibrary = location.pathname === '/mypage' && new URLSearchParams(location.search).has('library');
   const isKoreanIntroduce = location.pathname.startsWith('/ko/introduce');
   const isIntroduceRoute = isKoreanIntroduce || location.pathname.startsWith('/introduce');
   // The site is Korean-first everywhere except the separately-indexed English
@@ -251,7 +253,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
           element={
             isAuthenticated ? (
               <Suspense fallback={<div className="app-loading">Loading...</div>}>
-                <MyPage onBack={() => navigate('/')} />
+                {isLibrary ? <ResearchLibrary /> : <MyPage onBack={() => navigate('/')} />}
               </Suspense>
             ) : (
               <Navigate to="/" />
@@ -335,12 +337,9 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
           path="/c/:id"
           element={
             isAuthenticated ? (
-              <>
-                {header}
-                <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
-                  <ConversationRoute />
-                </Suspense>
-              </>
+              <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
+                <ConversationRoute />
+              </Suspense>
             ) : (
               <SignInRedirect />
             )
@@ -358,7 +357,6 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
                 locale="ko_KR"
                 robots="noindex,follow"
               />
-              {header}
               <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
                 <SampleRoute />
               </Suspense>
@@ -423,16 +421,15 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
                 locale="ko_KR"
                 robots={INDEX_ROBOTS}
               />
-              {header}
               <Suspense fallback={<div className="app-loading">Loading...</div>}>
-                <SearchPage />
+                <SearchPage header={header} />
               </Suspense>
             </>
           }
         />
       </Routes>
       {/* The home/search workspace and conversations are app surfaces; the site footer lives on the introduce, blog and other reading pages. */}
-      {location.pathname !== '/' && !location.pathname.startsWith('/c/') && !location.pathname.startsWith('/samples/') && <SiteFooter />}
+      {location.pathname !== '/' && !isLibrary && !location.pathname.startsWith('/c/') && !location.pathname.startsWith('/samples/') && <SiteFooter />}
     </div>
   );
 }

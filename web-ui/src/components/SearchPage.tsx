@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Suspense, lazy } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Suspense, lazy, type ReactNode } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import PaperList from './PaperList';
 import DetailPanel from './DetailPanel';
@@ -103,7 +103,7 @@ const clearPerformanceEntry = (type: 'mark' | 'measure', name: string): void => 
   }
 };
 
-function SearchPage() {
+function SearchPage({ header }: { header?: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { isAuthenticated, setShowLoginModal, showLoginModal } = useAuth();
@@ -1082,18 +1082,22 @@ function SearchPage() {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [posterOpen, closePoster]);
 
-  return (
-    <main id="main" className="main-content">
-      {!loading && papers.length === 0 && !query && (
-        <HomeWorkspace
-          attemptedQuery={attemptedQuery}
-          onSearch={startConversation}
-          guidanceMessage={guidanceMessage}
-          guidanceSticky={guidanceSticky}
-          onQueryChange={() => setGuidanceMessage(null)}
-        />
-      )}
+  if (!loading && papers.length === 0 && !query) {
+    return (
+      <HomeWorkspace
+        attemptedQuery={attemptedQuery}
+        onSearch={startConversation}
+        guidanceMessage={guidanceMessage}
+        guidanceSticky={guidanceSticky}
+        onQueryChange={() => setGuidanceMessage(null)}
+      />
+    );
+  }
 
+  return (
+    <>
+    {header}
+    <main id="main" className="main-content">
       {loading && (
         <div className="loading-screen">
           {/* A search can run for up to 100s (_SEARCH_TIMEOUT). Until now every
@@ -1687,6 +1691,7 @@ function SearchPage() {
         </div>
       )}
     </main>
+    </>
   );
 }
 

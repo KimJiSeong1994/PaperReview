@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import MyPage from '../components/MyPage';
 import { createConversation } from '../api/conversations';
@@ -21,6 +21,9 @@ vi.mock('../hooks/useExploration', () => ({ useExploration: () => ({}) }));
 vi.mock('../components/mypage/BookmarkSidebar', () => ({ default: () => <div data-testid="sidebar" /> }));
 vi.mock('../components/mypage/ReportViewer', () => ({
   default: (props: Record<string, unknown>) => { reportSpy(props); return <div data-testid="report" />; },
+}));
+vi.mock('../components/conversation/ReviewTab', () => ({
+  default: ({ sessionId }: { sessionId: string }) => <div data-testid="direct-review">{sessionId}</div>,
 }));
 vi.mock('../components/AgentKeyButton', () => ({ default: () => null }));
 vi.mock('../api/conversations', () => ({ createConversation: vi.fn() }));
@@ -128,6 +131,26 @@ describe('MyPage view wiring', () => {
     expect(await screen.findByTestId('report')).toBeVisible();
     expect(screen.getByTestId('sidebar')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '집현전이 기억하는 것' })).toBeNull();
+  });
+
+  it('resolves an exact review session to its bookmark and canonical bookmark URL', async () => {
+    const reviewBookmark = { id: 'bm-review', title: 'Review', session_id: 'rev-2' };
+    Object.assign(bm, { bookmarks: [reviewBookmark] });
+    bm.handleSelectBookmark.mockResolvedValue({ detail: {}, notes: '', highlights: [] });
+    try {
+      renderAt('/mypage?review=rev-2');
+      await waitFor(() => expect(bm.handleSelectBookmark).toHaveBeenCalledWith(reviewBookmark));
+      expect(screen.getByTestId('probe')).toHaveTextContent('/mypage?bookmark=bm-review|');
+    } finally {
+      Object.assign(bm, { bookmarks: [] });
+    }
+  });
+
+  it('opens an exact review even when it has no bookmark yet', async () => {
+    Object.assign(bm, { bookmarks: [], loadingBookmarks: false });
+    renderAt('/mypage?review=review-only');
+    expect(await screen.findByTestId('direct-review')).toHaveTextContent('review-only');
+    expect(screen.queryByTestId('sidebar')).toBeNull();
   });
 
   it('hands the report the real popover setter instead of a no-op', async () => {

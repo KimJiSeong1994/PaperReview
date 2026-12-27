@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 158" role="img" aria-label="안개 낀 능선 아래 한옥 서재와 소나무 담채화">
+  <defs>
+    <linearGradient id="ink-mist" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f5f7fd" stop-opacity="0"/>
+      <stop offset=".46" stop-color="#e1e7f8" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#cbd5f1" stop-opacity=".62"/>
+    </linearGradient>
+    <linearGradient id="ink-roof" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#dce3f6" stop-opacity=".78"/>
+      <stop offset="1" stop-color="#aebce2" stop-opacity=".34"/>
+    </linearGradient>
+    <linearGradient id="ink-pine" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6576ad" stop-opacity=".74"/>
+      <stop offset="1" stop-color="#9aa9d4" stop-opacity=".18"/>
+    </linearGradient>
+    <filter id="ink-soften" x="-10%" y="-20%" width="120%" height="140%">
+      <feGaussianBlur stdDeviation="1.7"/>
+    </filter>
+    <filter id="ink-paper" x="-15%" y="-15%" width="130%" height="130%">
+      <feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" seed="17" result="ink-noise"/>
+      <feColorMatrix in="ink-noise" type="saturate" values="0" result="ink-gray"/>
+      <feComponentTransfer in="ink-gray" result="ink-faint">
+        <feFuncA type="table" tableValues="0 .045"/>
+      </feComponentTransfer>
+      <feBlend in="SourceGraphic" in2="ink-faint" mode="multiply"/>
+    </filter>
+  </defs>
+
+  <g filter="url(#ink-paper)">
+    <!-- Distant ridges dissolve upward into the blank paper. -->
+    <path d="M-7 80 C24 61 51 57 73 67 C98 77 111 48 143 47 C171 46 185 67 211 58 C234 50 252 34 307 39 L307 111 L-7 111 Z"
+      fill="url(#ink-mist)"/>
+    <path d="M-4 79 C26 61 51 59 74 68 C99 77 112 50 143 49 C169 48 184 69 211 60 C238 50 253 37 304 40"
+      fill="none" stroke="#9eacd2" stroke-width="1.05" stroke-linecap="round" opacity=".34"/>
+    <path d="M16 75 C42 65 59 67 77 74 C101 83 119 61 144 59 C166 57 185 73 207 68 C227 63 245 49 286 47"
+      fill="none" stroke="#b6c1df" stroke-width=".75" stroke-linecap="round" opacity=".46"/>
+    <path d="M32 88 C67 71 89 87 116 78 C139 70 155 70 176 80 C203 93 223 70 270 62"
+      fill="none" stroke="#cad3ec" stroke-width="5.6" stroke-linecap="round" opacity=".21" filter="url(#ink-soften)"/>
+
+    <!-- Watercolor ground wash. -->
+    <path d="M3 129 C39 121 74 126 109 121 C148 115 177 119 216 112 C243 107 266 109 299 115 L299 157 L3 157 Z"
+      fill="#d8e0f4" opacity=".34"/>
+    <path d="M-2 139 C49 132 82 139 119 131 C161 122 184 129 224 120 C253 114 275 118 305 124"
+      fill="none" stroke="#91a0cc" stroke-width="1" opacity=".35"/>
+    <path d="M18 149 C54 144 84 147 113 141 M180 141 C211 136 252 134 289 139"
+      fill="none" stroke="#a9b5da" stroke-width=".75" stroke-linecap="round" opacity=".44"/>
+
+    <!-- Hanok pavilion. -->
+    <g stroke="#6576ad" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M47 98 C71 96 83 87 103 78 C121 87 145 96 173 98 C155 102 139 101 103 92 C81 99 66 102 47 98 Z"
+        fill="url(#ink-roof)" stroke-width="1.4"/>
+      <path d="M51 97 C70 95 83 87 103 80 C124 89 143 95 168 97" fill="none" stroke-width="1.05"/>
+      <path d="M58 94 C75 94 88 86 103 82 C121 88 138 94 159 95 M70 94 C82 92 93 86 103 84 C116 88 130 93 146 94"
+        fill="none" stroke="#8b9ac6" stroke-width=".65" opacity=".78"/>
+      <path d="M47 98 C45 99 43 102 48 102 M173 98 C177 99 178 102 172 102" fill="none" stroke-width="1.2"/>
+      <path d="M59 101 L59 132 M76 99 L76 132 M130 99 L130 132 M151 101 L151 132" fill="none" stroke-width="1.35"/>
+      <path d="M57 106 H153 M61 131 H150 M55 135 H155" fill="none" stroke-width="1"/>
+      <path d="M77 105 H130 V132 H77 Z" fill="#eef1fa" fill-opacity=".5" stroke-width=".8"/>
+      <path d="M89 106 V132 M103 106 V132 M117 106 V132 M77 118 H130" fill="none" stroke-width=".65" opacity=".8"/>
+      <path d="M65 105 V130 M145 105 V130" fill="none" stroke="#8998c4" stroke-width=".8"/>
+      <!-- Low study desk and scrolls. -->
+      <path d="M86 125 H122 M89 125 L87 132 M119 125 L121 132" fill="none" stroke-width="1.05"/>
+      <path d="M94 122 C101 120 108 120 116 122 M96 121 L96 117 M114 121 L113 117" fill="none" stroke-width=".75"/>
+      <path d="M43 135 H166" fill="none" stroke-width="1.2"/>
+      <path d="M50 138 H158" fill="none" stroke="#9aa8d0" stroke-width="2.2" opacity=".38"/>
+    </g>
+
+    <!-- Rocks and reeds settle the pavilion into the landscape. -->
+    <g fill="#b9c5e3" stroke="#7181b4" stroke-width=".7" opacity=".68">
+      <path d="M23 137 Q29 127 38 137 Z"/>
+      <path d="M33 139 Q40 131 48 139 Z"/>
+      <path d="M163 139 Q172 127 182 139 Z"/>
+      <path d="M176 140 Q183 132 191 140 Z"/>
+    </g>
+    <g fill="none" stroke="#8796c2" stroke-width=".65" stroke-linecap="round" opacity=".72">
+      <path d="M20 142 Q18 131 13 125 M22 143 Q24 130 30 124 M26 143 Q30 134 37 130"/>
+      <path d="M187 144 Q185 132 180 126 M190 144 Q194 131 201 125 M194 144 Q201 136 208 133"/>
+    </g>
+
+    <!-- Pine: trunk curves with sparse, calligraphic needles. -->
+    <g stroke-linecap="round" stroke-linejoin="round">
+      <path d="M232 146 C229 128 235 111 232 92 C229 73 238 61 251 50"
+        fill="none" stroke="#6576ad" stroke-width="2.2" opacity=".78"/>
+      <path d="M232 145 C235 125 232 108 237 91 C242 74 245 64 252 51"
+        fill="none" stroke="#a0aed3" stroke-width=".8" opacity=".76"/>
+      <path d="M235 111 C247 105 256 99 265 89 M234 94 C224 87 217 78 214 68 M241 77 C254 73 268 63 274 54 M250 58 C246 48 247 38 252 29"
+        fill="none" stroke="#6576ad" stroke-width="1.35" opacity=".7"/>
+      <path d="M246 107 C251 101 257 96 266 90 M228 89 C223 83 217 75 214 68 M256 70 C262 66 269 60 275 54"
+        fill="none" stroke="#9cadd5" stroke-width=".65" opacity=".7"/>
+      <g fill="none" stroke="url(#ink-pine)" stroke-width="1">
+        <path d="M258 89 l17 -8 M260 91 l19 -2 M255 95 l17 4 M262 86 l10 -13 M266 88 l14 -10"/>
+        <path d="M214 68 l-16 -8 M216 70 l-18 0 M219 75 l-16 7 M211 65 l-8 -13 M216 66 l-1 -16"/>
+        <path d="M274 54 l16 -10 M273 57 l20 -2 M269 61 l16 7 M277 51 l5 -15 M270 53 l-4 -15"/>
+        <path d="M252 30 l13 -12 M250 33 l19 -4 M248 38 l16 5 M254 28 l1 -16 M248 29 l-7 -14"/>
+        <path d="M247 106 l14 -1 M248 109 l13 5 M246 104 l9 -9"/>
+      </g>
+      <g fill="#7889bb" opacity=".38">
+        <ellipse cx="265" cy="87" rx="16" ry="7" transform="rotate(-18 265 87)"/>
+        <ellipse cx="212" cy="68" rx="15" ry="7" transform="rotate(18 212 68)"/>
+        <ellipse cx="275" cy="54" rx="17" ry="7" transform="rotate(-20 275 54)"/>
+        <ellipse cx="252" cy="29" rx="14" ry="7" transform="rotate(-12 252 29)"/>
+      </g>
+    </g>
+
+    <!-- A few book-like stepping stones echo the research theme. -->
+    <g fill="none" stroke="#8493bf" stroke-width=".65" opacity=".58">
+      <path d="M196 137 l18 -3 l8 5 l-18 3 Z M202 132 l15 -2 l5 3"/>
+      <path d="M69 144 l19 -2 l7 4 l-19 3 Z"/>
+    </g>
+  </g>
+</svg>

@@ -24,9 +24,17 @@ Keep the answer in view. Let readers open evidence on demand. Show the exact num
 Reuse the theme tokens in `web-ui/src/index.css`, indigo actions, Pretendard, 1.75 or greater body line height, fine dividers and a restrained composer. Keep meaningful text visible without hover. Keep motion optional.
 
 ## Components
-Reuse HomeComposer, HomeSidebar, PaperList and DetailPanel. ConversationPage owns the active search and reading position. ArtifactPanel owns materials navigation. Keep conversation styling scoped to ConversationPage.css and ReadingGraph.css.
+Reuse HomeComposer, HomeSidebar, PaperList and DetailPanel. ConversationPage owns the active search and reading position. ArtifactPanel owns materials navigation. Keep the shared shell in Workspace.css, and scope the thread, evidence panel and map to their own component stylesheets.
+
+## Research workspace
+Use the full-height workspace for the home, conversations, public samples and the research library. The classic search route retains its existing navigation. Direct sample links open at the question. Preserve the written question across navigation and login cancellation. Local PDF previews do not upload a file. On small screens use a drawer, keep the sample sign-in action compact and reserve space for analytics consent.
+
+The research library uses the existing /mypage route with library=history, saved or reviews. A saved conversation reopens by id. Starting a new search from previous text requires an explicit send. A review link carries its session id and opens the matching bookmark or review. Pins are local to the account on this device. Tab-scoped reading positions apply only when the last question still matches.
 
 ## Paper relationships
+
+Open the answer’s cited papers in mention order before related work. Keep their original rank numbers even in filtered lists. Show partial results on the artifact and use the graph preview only when a cited paper has visible links. When there is no overlap, retain the evidence list and explain how to open the separate graph. A citation opens that paper’s detail even if it has no edges. Export only the bibliography by default, with no questions, notes or automatic publishing.
+
 Use ReadingGraph only in the conversation artifact. Group papers by real links in the visible results. Curves represent similarity, dashed rings mark answer citations and numbers preserve the original search ranks. Explain the method on demand and keep unconnected papers accessible. Keep the map stable while selecting within the same results.
 
 Carry the map’s navy or cool light surface and side margins through the selected paper and reading guide. Use teal for direct connections on the map. Repeat the selection ring next to the paper number. Use fine curves and the map’s teal and violet accents to distinguish the two reading questions. Keep similarity scores secondary and reserve the warm highlight for an active path to the first result. Stack the questions when the panel is too narrow for two readable columns.
@@ -49,4 +57,4 @@ Use “연구 자료”, “논문 번호 기준” and concrete actions. Distin
 React, TypeScript and existing CSS only. Preserve SSE, citation numbering, bookmark references and sample sign-in behavior. Test repeated searches, a citation beyond the preview, long tables, keyboard interaction, mobile and both themes.
 
 ## Open questions
-- Product research should check whether researchers prefer starting with the latest exchange or the last manually read position on return. The current design stores no new reading history.
+- Check whether researchers prefer the latest exchange or their last reading position when returning to an unchanged conversation.

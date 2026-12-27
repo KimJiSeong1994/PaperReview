@@ -8,6 +8,7 @@ import { authorList, paperYear, searchLabel } from './conversationBlocks';
 import { initialSettings, paperKey, readingGraph, type ReadingContext, type ReadingSettings } from './readingGraphData';
 import { matchesQuestion, paperLabel, readingPrompt, readingSummary } from './readingPrompts';
 import ReadingMap from './ReadingMap';
+import SavePaperButton from './SavePaperButton';
 import './ReadingGraph.css';
 
 interface Props {
@@ -201,6 +202,7 @@ export default function ReadingGraph({ graph, search, context, selectedPaper, on
         <section className="reading-guide" aria-label="함께 읽을 논문">
           <div className="reading-byline">
             <strong>{rank}번 논문</strong>
+            <SavePaperButton paper={paper} />
             {authors && <span className="reading-authors">{authors}</span>}
             {year && <span>{authors && '· '}{year}</span>}
             {onInsertNumber && <button type="button" onClick={() => onInsertNumber(rank)}>질문에 {rank}번 넣기</button>}
@@ -228,7 +230,7 @@ export default function ReadingGraph({ graph, search, context, selectedPaper, on
                       <span className="reading-credit">{item.rank}번 · {label(item.paper)}{item.cited && ' · 답변 인용'}</span>
                       <strong>{item.question}</strong>
                       <span className="reading-hint">{item.hint}</span>
-                      <span className="reading-relation">유사도 {item.weight.toFixed(3)} <Arrow /></span>
+                      <span className="reading-relation">{item.sharedTerms.length ? item.sharedTerms[0] + ' · ' : ''}유사도 {item.weight.toFixed(3)} <Arrow /></span>
                     </button>
                     {onInsertNumber && <button type="button" className="reading-draft"
                       aria-label={`${rank}번과 ${item.rank}번 비교 질문 쓰기`}

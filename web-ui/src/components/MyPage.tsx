@@ -11,6 +11,8 @@ import BookmarkSidebar from './mypage/BookmarkSidebar';
 import ReportViewer from './mypage/ReportViewer';
 import { paramsWithBookmark } from './mypage/urlState';
 import AgentKeyButton from './AgentKeyButton';
+import ReviewTab from './conversation/ReviewTab';
+import './conversation/ConversationPage.css';
 
 interface MyPageProps {
   onBack: () => void;
@@ -48,6 +50,26 @@ function MyPage({ onBack }: MyPageProps) {
     setSearchParams((prev) => paramsWithBookmark(prev, bookmark.id), { replace: true });
     await selectBookmarkAndInitHighlights(bookmark);
   }, [selectBookmarkAndInitHighlights, setSearchParams]);
+
+  // Research-library links identify a completed review by session. Once the
+  // bookmark list arrives, resolve it to the existing canonical bookmark URL.
+  const wantedReview = searchParams.get('review');
+  const reviewBookmark = wantedReview
+    ? bm.bookmarks.find((bookmark: Bookmark) => bookmark.session_id === wantedReview)
+    : null;
+  const unbookmarkedReview = !bm.loadingBookmarks && wantedReview && !reviewBookmark ? wantedReview : null;
+  const restoredReviewFromUrl = useRef(false);
+  useEffect(() => {
+    if (restoredReviewFromUrl.current || searchParams.get('bookmark')) return;
+    if (!wantedReview || bm.loadingBookmarks || !reviewBookmark) return;
+    restoredReviewFromUrl.current = true;
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('review');
+      next.set('bookmark', reviewBookmark.id);
+      return next;
+    }, { replace: true });
+  }, [bm.loadingBookmarks, reviewBookmark, searchParams, setSearchParams, wantedReview]);
 
   /**
    * Reopen whatever the URL names, once the list it has to be found in has
@@ -200,9 +222,15 @@ function MyPage({ onBack }: MyPageProps) {
       </div>
 
       {/* Bookmarks: the sidebar and the selected bookmark's report. */}
-        <div className="mypage-content" role="region" aria-label="북마크">
-          {bookmarkSidebar}
-          <ReportViewer
+        {unbookmarkedReview ? (
+          <main className="mypage-direct-review" aria-label="딥리뷰">
+            <Link className="mypage-direct-review-back" to="/mypage?library=history">← 내 연구로</Link>
+            <ReviewTab key={unbookmarkedReview} sessionId={unbookmarkedReview} title="딥리뷰" />
+          </main>
+        ) : (
+          <div className="mypage-content" role="region" aria-label="북마크">
+            {bookmarkSidebar}
+            <ReportViewer
             bookmarkDetail={bm.bookmarkDetail}
             loadingDetail={bm.loadingDetail}
             hasSelectedBookmark={!!bm.selectedBookmark}
@@ -259,8 +287,9 @@ function MyPage({ onBack }: MyPageProps) {
             onOpenInConversation={handleOpenInConversation}
             openingConversation={attemptForSelected?.error === null}
             conversationError={attemptForSelected?.error ?? null}
-          />
-        </div>
+            />
+          </div>
+        )}
     </div>
   );
 }

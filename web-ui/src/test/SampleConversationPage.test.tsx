@@ -97,7 +97,9 @@ describe('SampleConversationPage', () => {
     expect(within(screen.getByRole('region', { name: '참고 논문' })).getByText('From Local to Global')).toBeTruthy();
 
     const artifact = screen.getByRole('complementary', { name: '연구 자료' });
-    expect(await within(artifact).findByRole('region', { name: '논문 관계 그래프' })).toBeTruthy();
+    expect(await within(artifact).findByRole('tab', { name: /답변 근거/, selected: true })).toBeVisible();
+    expect(within(artifact).getByRole('list', { name: '답변 근거 1편' })).toHaveTextContent('From Local to Global');
+    fireEvent.click(within(artifact).getByRole('tab', { name: '관계 그래프' }));
 
     expect(within(artifact).getByRole('region', { name: '함께 읽을 논문' })).toHaveTextContent('유사도 0.400');
     expect(within(artifact).queryByText('비교 질문 쓰기')).toBeNull();
@@ -105,7 +107,7 @@ describe('SampleConversationPage', () => {
     // A guest's sidebar here ends with the sign-in card.
     const signin = document.querySelector('.home-signin') as HTMLElement;
     expect(within(signin).getByText('로그인하면 대화가 저장돼요')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '로그인하고 이어서 물어보기' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '로그인하고 새 대화 시작' })).toBeTruthy();
     const others = await screen.findByRole('navigation', { name: '다른 샘플 보기' });
     expect(within(others).getByRole('link', { name: '장기 대화 기억 논문 보여줘' }).getAttribute('href')).toBe('/samples/long-term-agent-memory');
   });
@@ -114,7 +116,7 @@ describe('SampleConversationPage', () => {
     const view = render(routes());
     await screen.findByRole('heading', { name: /상담 예시/ });
     await screen.findByRole('navigation', { name: '다른 샘플 보기' });
-    fireEvent.click(screen.getByRole('button', { name: '로그인하고 이어서 물어보기' }));
+    fireEvent.click(screen.getByRole('button', { name: '로그인하고 새 대화 시작' }));
     expect(authState.setShowLoginModal).toHaveBeenCalledWith(true);
     expect(createConversation).not.toHaveBeenCalled();
 
@@ -132,7 +134,7 @@ describe('SampleConversationPage', () => {
     await screen.findByRole('heading', { name: /상담 예시/ });
     expect(trackSampleView).toHaveBeenCalledWith('sample_page', 'graphrag-vs-rag');
 
-    fireEvent.click(screen.getByRole('button', { name: '로그인하고 이어서 물어보기' }));
+    fireEvent.click(screen.getByRole('button', { name: '로그인하고 새 대화 시작' }));
     expect(trackSampleCtaClick).toHaveBeenCalledWith('sample_page', 'graphrag-vs-rag');
     expect(trackConversationStart).not.toHaveBeenCalled();
 
@@ -149,7 +151,7 @@ describe('SampleConversationPage', () => {
     authState.isAuthenticated = true;
     render(routes());
     await screen.findByRole('heading', { name: /상담 예시/ });
-    fireEvent.click(screen.getByRole('button', { name: '로그인하고 이어서 물어보기' }));
+    fireEvent.click(screen.getByRole('button', { name: '이 질문으로 새 대화' }));
     expect(await screen.findByText('대화를 시작하지 못했어요. 잠시 후 다시 시도해 주세요.')).toBeTruthy();
     expect(trackConversationStart).not.toHaveBeenCalled();
   });

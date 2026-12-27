@@ -1,11 +1,14 @@
 import { useNavigate } from 'react-router-dom';
 import ThemeToggle from './ThemeToggle';
+import { useOptionalAuth } from '../contexts/AuthContext';
 
 /** Shared minimal blog header for surfaces that are not BlogPage itself
  * (BlogPage keeps its own header, which closes over search/view state).
  * Blog is always the active tab here: every current caller lives under /blog. */
 function BlogAppHeader() {
   const navigate = useNavigate();
+  const auth = useOptionalAuth();
+  const isAuthenticated = auth?.isAuthenticated ?? false;
 
   return (
     <div className="blog-app-header">
@@ -36,14 +39,18 @@ function BlogAppHeader() {
             aria-current="page"
             onClick={(e) => { e.preventDefault(); navigate('/blog'); }}
           >
-            Blog
+            블로그
           </a>
           <a className="blog-nav-btn" href="/" onClick={(e) => { e.preventDefault(); navigate('/'); }}>
-            Search
+            논문 찾기
           </a>
-          <a className="blog-nav-btn" href="/mypage" onClick={(e) => { e.preventDefault(); navigate('/mypage'); }}>
-            My Page
-          </a>
+          {isAuthenticated ? (
+            <a className="blog-nav-btn" href="/mypage?library=history" onClick={(e) => { e.preventDefault(); navigate('/mypage?library=history'); }}>
+              내 연구
+            </a>
+          ) : (
+            <button type="button" className="blog-nav-btn" onClick={() => auth?.setShowLoginModal(true)}>로그인</button>
+          )}
           <ThemeToggle />
         </div>
       </div>

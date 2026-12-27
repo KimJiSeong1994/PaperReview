@@ -100,4 +100,25 @@ describe('SharedView canary', () => {
     const content = container.querySelector('.shared-view-report-content')!;
     await waitFor(() => expect(content.textContent).toContain('<script>alert(1)</script>'));
   });
+
+  it('links HTTPS paper metadata and offers title copy for unsafe or missing URLs', async () => {
+    vi.mocked(getSharedBookmark).mockResolvedValue({
+      ...DATA,
+      num_papers: 3,
+      papers: [
+        { title: 'Public PDF', pdf_url: 'https://example.org/paper.pdf', authors: [] },
+        { title: 'Unsafe URL', url: 'javascript:alert(1)', authors: [] },
+        { title: 'DOI paper', doi: '10.1000/example', authors: [] },
+      ],
+    } as never);
+    renderShared();
+    await screen.findByText('Public PDF');
+
+    expect(screen.getAllByRole('link', { name: '원문 보기 ↗' })).toHaveLength(2);
+    expect(screen.getByText('Public PDF').closest('.shared-view-paper-item')?.querySelector('a'))
+      .toHaveAttribute('href', 'https://example.org/paper.pdf');
+    expect(screen.getByText('Unsafe URL').closest('.shared-view-paper-item')?.querySelector('a')).toBeNull();
+    expect(screen.getByText('Unsafe URL').closest('.shared-view-paper-item')?.querySelector('button'))
+      .toHaveTextContent('제목 복사');
+  });
 });

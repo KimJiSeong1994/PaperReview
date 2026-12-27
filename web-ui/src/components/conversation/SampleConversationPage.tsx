@@ -125,23 +125,22 @@ function SampleConversationPage({ slug }: SampleConversationPageProps) {
       retry={noop}
       reload={() => { setLoadError(null); setLoadKey(key => key + 1); }}
       navState={{}}
+      sampleLinks={others.length > 0 && (
+        <div className="home-links-samples" role="navigation" aria-label="다른 샘플 보기">
+          <h4 className="home-label">다른 샘플 보기</h4>
+          {others.map(item => <Link key={item.slug} to={`/samples/${item.slug}`}>{item.question}</Link>)}
+        </div>
+      )}
       footer={(
         <div className="conv-sample-cta">
           <p className="conv-sample-cta-text">
-            상담 예시예요. 로그인하면 같은 질문으로 직접 물어보고, 대화가 저장돼요.
+            첫 질문으로 새 대화를 시작합니다.
           </p>
           <button type="button" className="home-btn" onClick={continueAsking} disabled={!continueWith}>
-            로그인하고 이어서 물어보기
+            {isAuthenticated ? '이 질문으로 새 대화' : '로그인하고 새 대화 시작'}
           </button>
           {startError && <p className="conv-error-text" role="alert">{startError}</p>}
-          {others.length > 0 && (
-            <nav className="conv-sample-others" aria-label="다른 샘플 보기">
-              <span>다른 샘플 보기</span>
-              {others.map(item => (
-                <Link key={item.slug} to={`/samples/${item.slug}`}>{item.question}</Link>
-              ))}
-            </nav>
-          )}
+
         </div>
       )}
     />
