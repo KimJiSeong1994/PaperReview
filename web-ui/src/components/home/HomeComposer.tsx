@@ -219,7 +219,6 @@ function HomeComposer({
             논문 넣기
           </button>
         )}
-        <span className="home-composer-hint" aria-hidden="true"><kbd>Enter</kbd> {reply ? '보내기' : '검색'} · <kbd>Shift</kbd>+<kbd>Enter</kbd> 줄바꿈</span>
         {busy && onStop ? (
           <button type="button" className="home-send" onClick={onStop}>
             중단

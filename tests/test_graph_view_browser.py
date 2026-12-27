@@ -1104,20 +1104,7 @@ def test_home_sidebar_preserves_workspace_geometry_and_draft(
 CONVERSATION_SAMPLE = "graphrag-core-explained"
 
 
-def _public_conversation_fixture() -> dict:
-    """Return the committed public sample, exactly as the public API serves it."""
-    return json.loads(
-        (
-            REPO_ROOT
-            / "data"
-            / "samples"
-            / "conversations"
-            / f"{CONVERSATION_SAMPLE}.json"
-        ).read_text(encoding="utf-8")
-    )
-
-
-def _public_conversation_fixture_for(slug: str) -> dict:
+def _public_conversation_fixture(slug: str = CONVERSATION_SAMPLE) -> dict:
     """Return one committed public sample without changing its stored fields."""
     return json.loads(
         (
@@ -1138,7 +1125,7 @@ def _open_fixture_conversation(
     slug: str = CONVERSATION_SAMPLE,
     open_graph: bool = True,
 ):
-    sample = sample or _public_conversation_fixture_for(slug)
+    sample = sample or _public_conversation_fixture(slug)
     context = browser.new_context(viewport=viewport, device_scale_factor=1)
     page = context.new_page()
     page.add_init_script(

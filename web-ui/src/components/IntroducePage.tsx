@@ -13,13 +13,8 @@ interface SampleSentence {
   cites: string;
 }
 
-/*
- * The hero's sample excerpt is fixed text, not a replay: the home already plays samples,
- * and a static card cannot shift the layout or change between visits. The Korean text is
- * the sample's first exchange trimmed as the home does (components/home/sampleExchange.ts):
- * the lead, the top three results, and the conclusion paragraph. The English is a
- * translation of the same excerpt.
- */
+// The introduction keeps a fixed excerpt in both languages. The full link
+// opens the public conversation with its results and interactive citations.
 const COPY = {
   en: {
     pill: 'AI for paper research · free after sign-in',

@@ -53,7 +53,6 @@ vi.mock('../api/me', () => ({ fetchMyReviewSessions: vi.fn().mockResolvedValue({
 vi.mock('../api/conversations', () => ({ fetchMyConversations: vi.fn().mockResolvedValue([]) }));
 const samplesApi = vi.hoisted(() => ({
   fetchSampleConversations: vi.fn(),
-  fetchSampleConversation: vi.fn(),
 }));
 vi.mock('../api/samples', () => samplesApi);
 vi.mock('../api/blog', () => ({ fetchBlogPosts: vi.fn().mockResolvedValue({ data: { posts: [] } }) }));
@@ -62,7 +61,6 @@ vi.mock('../analytics/events', () => ({
   trackBookmarkSave: vi.fn(),
   trackConversationStart: vi.fn(),
   trackSampleView: vi.fn(),
-  trackSampleCtaClick: vi.fn(),
   trackDeepReviewComplete: vi.fn(),
   trackDeepReviewFail: vi.fn(),
   trackDeepReviewStart: vi.fn(),
