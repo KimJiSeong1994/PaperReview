@@ -94,14 +94,18 @@ function PaperInfo({ paper }: { paper: Paper }) {
 }
 
 function BranchLines() {
-  return <svg aria-hidden="true" viewBox="0 0 400 60" className="reading-fork" preserveAspectRatio="none">
-    {[0, 1].map(side => (
-      <g key={side} transform={side ? 'translate(400 0) scale(-1 1)' : undefined}>
-        {[-3, -2, -1, 0, 1, 2, 3].map(i => <path key={i} d={`M200 8 C200 ${29 + i * 2} ${94 + i * 4} ${15 + i * 2} ${94 + i * 4} 56`}
-          stroke={side ? 'var(--reading-rust)' : 'var(--reading-jade)'} fill="none" strokeWidth={i ? .85 : 1.8} opacity={i ? .19 : .96} />)}
-      </g>
-    ))}
-  </svg>;
+  return (
+    <div className="reading-fork" aria-hidden="true">
+      <svg viewBox="0 0 400 36" preserveAspectRatio="none">
+        {[0, 1].map(side => (
+          <g key={side} transform={side ? 'translate(400 0) scale(-1 1)' : undefined}>
+            <path d="M200 7 C200 23 96 12 96 36" />
+            <path d="M200 7 C200 26 90 13 90 36 M200 7 C200 20 102 11 102 36" />
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
 }
 
 export default function ReadingGraph({ graph, search, context, selectedPaper, onSelect, onInsertNumber, onShowList }: Props) {
@@ -123,6 +127,8 @@ export default function ReadingGraph({ graph, search, context, selectedPaper, on
   const paper = selectedPaper ?? startingPoint;
   const active = paper ? paperKey(paper) : '';
   const rank = byId.get(active)?.rank;
+  const authors = authorList(paper?.authors, 1);
+  const year = paperYear(paper?.year);
   useLayoutEffect(() => {
     const box = root.current?.parentElement;
     if (box) box.scrollTop = 0;
@@ -195,7 +201,8 @@ export default function ReadingGraph({ graph, search, context, selectedPaper, on
         <section className="reading-guide" aria-label="함께 읽을 논문">
           <div className="reading-byline">
             <strong>{rank}번 논문</strong>
-            <span>{[authorList(paper.authors, 1), paperYear(paper.year)].filter(Boolean).join(' · ')}</span>
+            {authors && <span className="reading-authors">{authors}</span>}
+            {year && <span>{authors && '· '}{year}</span>}
             {onInsertNumber && <button type="button" onClick={() => onInsertNumber(rank)}>질문에 {rank}번 넣기</button>}
           </div>
           <button className="reading-title" type="button" onClick={() => setSheet('paper')} title={paper.title}>
