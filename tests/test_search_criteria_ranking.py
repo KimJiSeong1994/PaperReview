@@ -192,6 +192,29 @@ async def test_quoted_title_puts_the_exact_paper_first(handler):
 
 
 @pytest.mark.asyncio
+async def test_quoted_title_prefers_the_most_cited_paper_among_namesakes(handler):
+    """Two papers can share a title; the newer one must not outrank the one people mean."""
+    original = next(p for p in PAPERS if p["doi"] == "10.1/resnet")
+    namesake = {**original, "doi": "10.1/namesake", "year": 2026, "citations": 34}
+    unknown = {**original, "doi": "10.1/unknown", "year": 2026, "citations": None}
+
+    async def search(query, filters):
+        return {"openalex": [dict(paper) for paper in (unknown, namesake, *PAPERS)]}
+
+    rs.search_agent.async_search_with_filters = search
+    request = rs.SearchRequest(
+        query=f'"{original["title"]}"', sources=["openalex"], fast_mode=True, save_papers=False
+    )
+    response = await rs.search_papers(request, None)
+
+    assert [paper["doi"] for paper in response.results["openalex"][:3]] == [
+        "10.1/resnet",
+        "10.1/namesake",
+        "10.1/unknown",
+    ]
+
+
+@pytest.mark.asyncio
 async def test_interpretation_is_absent_when_criteria_did_not_shape_the_order(handler, monkeypatch):
     by_date, _ = await _search(criteria=["long sequence"], sort_by="submittedDate")
     assert by_date.metadata["interpretation"] is None

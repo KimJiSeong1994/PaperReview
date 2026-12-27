@@ -775,7 +775,7 @@ SEARCH_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 # BUMP THIS STRING when ranking algorithm, result schema, or source list changes.
 # Old cache entries become unreachable (keys differ) and self-resolve within TTL (1h).
-_CACHE_SCHEMA_VERSION = "v10-lexical-criteria"
+_CACHE_SCHEMA_VERSION = "v11-title-namesakes"
 
 _search_cache: Dict[str, Dict[str, Any]] = {}
 _cache_lock = threading.Lock()
@@ -2281,8 +2281,19 @@ async def search_papers(
                         if route["kind"] == "title":
                             # A quoted title asks for that paper: it leads, ahead of
                             # better-cited papers that merely contain the same words.
+                            # Unrelated papers can share a title; the most cited one is
+                            # the one people mean, so recency must not put a namesake first.
                             wanted = normalize_title(route["value"])
-                            ranked.sort(key=lambda p: normalize_title(p.get("title", "")) != wanted)
+
+                            def title_order(paper):
+                                if normalize_title(paper.get("title", "")) != wanted:
+                                    return (1, 0)
+                                try:
+                                    return (0, -int(float(paper.get("citations") or 0)))
+                                except (TypeError, ValueError, OverflowError):
+                                    return (0, 0)
+
+                            ranked.sort(key=title_order)
                         _stamp_global_rank(ranked)
                         results = _rebuild_results_from_ranked(ranked, list(results))
                         interpretation = {
