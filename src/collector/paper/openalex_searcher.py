@@ -6,6 +6,7 @@ OpenAlex REST API를 통한 학술 논문 검색 (무료, API 키 불필요)
 import logging
 import hashlib
 import json
+import re
 import time
 import requests
 from typing import List, Dict, Any, Optional
@@ -248,14 +249,19 @@ class OpenAlexSearcher:
         query: str,
         max_results: int = 10,
         *,
+        author: Optional[str] = None,
         deadline=None,
         stop_event=None,
         attempts=None,
     ) -> List[Dict[str, Any]]:
+        # An author filter applied only after the fact empties the page: the top
+        # hits for a topic are rarely by the requested person. ``,`` ``|`` ``:``
+        # are operators in OpenAlex filter syntax, so they never reach it.
+        name = " ".join(re.sub(r"[^\w\s.'-]", " ", author or "").split())
         return self._search_requests(
             query,
             max_results,
-            [None],
+            [f"raw_author_name.search:{name}" if name else None],
             deadline=deadline,
             stop_event=stop_event,
             attempts=attempts,

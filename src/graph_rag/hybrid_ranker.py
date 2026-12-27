@@ -210,6 +210,7 @@ class HybridRanker:
         fast_mode: bool = False,
         deadline=None,
         stop_event=None,
+        lexical_query: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """
         논문 리스트를 하이브리드 점수로 랭킹.
@@ -225,6 +226,9 @@ class HybridRanker:
             fast_mode: Skip all dense, HyDE and cross-encoder work.
             deadline: Absolute monotonic admission cutoff for expensive calls.
             stop_event: Cooperative stop; running calls are not forcibly killed.
+            lexical_query: BM25 전용 질의. None이면 query. 한국어 질의는 영어 초록과
+                겹치는 토큰이 없어 BM25가 전부 0이 되고 융합에서 빠지므로, 호출자가
+                영어 용어를 덧붙인 질의를 따로 넘긴다.
 
         Returns:
             랭킹된 논문 리스트 (_hybrid_score, _score_breakdown 포함)
@@ -244,13 +248,14 @@ class HybridRanker:
                 fast_mode=fast_mode,
                 deadline=deadline,
                 stop_event=stop_event,
+                lexical_query=lexical_query,
             )
 
         # ── Weighted-sum fallback (기존 동작 유지) ──────────────────
         papers = copy.deepcopy(papers)
         w = dict(weights or INTENT_WEIGHT_PRESETS.get(intent, DEFAULT_WEIGHTS))
 
-        bm25_scores = self._compute_bm25_scores(query, papers)
+        bm25_scores = self._compute_bm25_scores(lexical_query or query, papers)
         semantic_scores = ([0.0] * len(papers) if fast_mode or _cutoff_reason(deadline, stop_event) else
                            self._compute_semantic_scores(query, papers, openai_client=openai_client, research_area=research_area, deadline=deadline, stop_event=stop_event))
         cutoff = _cutoff_reason(deadline, stop_event)
@@ -317,6 +322,7 @@ class HybridRanker:
         fast_mode: bool = False,
         deadline=None,
         stop_event=None,
+        lexical_query: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """
         RRF (Reciprocal Rank Fusion) 방식으로 논문 랭킹.
@@ -350,7 +356,7 @@ class HybridRanker:
         papers = copy.deepcopy(papers)
         n = len(papers)
 
-        bm25_scores = self._compute_bm25_scores(query, papers)
+        bm25_scores = self._compute_bm25_scores(lexical_query or query, papers)
         semantic_scores = ([] if fast_mode or _cutoff_reason(deadline, stop_event) else
                            self._compute_semantic_scores(query, papers, openai_client=openai_client, research_area=research_area, deadline=deadline, stop_event=stop_event))
         semantic_cutoff = _cutoff_reason(deadline, stop_event)
