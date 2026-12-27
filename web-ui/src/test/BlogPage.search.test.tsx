@@ -109,6 +109,15 @@ describe('BlogPage search overlay', () => {
     expect(document.querySelector('.blog-container > .blog-search-overlay')).toBeTruthy();
   });
 
+  it('uses distinct Korean labels for blog search, paper search and login', async () => {
+    renderBlog();
+    await screen.findByText('Ranking rewrite');
+
+    expect(screen.getByLabelText('블로그 글 검색')).toHaveTextContent('글 검색');
+    expect(screen.getByRole('button', { name: '논문 찾기' })).toBeVisible();
+    expect(screen.getByRole('button', { name: '로그인' })).toBeVisible();
+  });
+
   it('closes on Escape and returns focus to the trigger', async () => {
     renderBlog();
     await screen.findByText('Ranking rewrite');

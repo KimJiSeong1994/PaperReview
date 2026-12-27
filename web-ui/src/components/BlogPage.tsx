@@ -12,6 +12,7 @@ import SEOHead from './SEOHead';
 import BlogTableOfContents from './BlogTableOfContents';
 import { BODY_TOC_HEADINGS } from './blogToc';
 import ThemeToggle from './ThemeToggle';
+import { useOptionalAuth } from '../contexts/AuthContext';
 import {
   SITE_URL,
   blogCanonical,
@@ -366,6 +367,8 @@ const EMPTY_FORM: EditorForm = {
 
 function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   const navigate = useNavigate();
+  const auth = useOptionalAuth();
+  const isAuthenticated = auth?.isAuthenticated ?? false;
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -929,7 +932,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
               aria-label="블로그 글 검색"
               onClick={() => setSearchOpen(true)}
             >
-              검색
+              글 검색
               {/* The shortcut is advertised, not just implemented — a pill with
                   no hint is an icon button that got wider. Reads "Ctrl K" on
                   every platform: Cmd+K works too, but a second string means a
@@ -937,9 +940,13 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
               <kbd className="blog-search-kbd" aria-hidden="true">Ctrl K</kbd>
             </button>
           )}
-          <button className="blog-nav-btn blog-nav-btn-active">Blog</button>
-          <button className="blog-nav-btn" onClick={() => navigate('/')}>Search</button>
-          <button className="blog-nav-btn" onClick={() => navigate('/mypage')}>My Page</button>
+          <button className="blog-nav-btn blog-nav-btn-active">블로그</button>
+          <button className="blog-nav-btn" onClick={() => navigate('/')}>논문 찾기</button>
+          {isAuthenticated ? (
+            <button className="blog-nav-btn" onClick={() => navigate('/mypage?library=history')}>내 연구</button>
+          ) : (
+            <button className="blog-nav-btn" onClick={() => auth?.setShowLoginModal(true)}>로그인</button>
+          )}
           <ThemeToggle />
         </div>
       </div>
@@ -1693,7 +1700,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
               <time dateTime={selectedPost.created_at}>{formatDate(selectedPost.created_at)}</time>
               <span>{displayedPost.reading_time_min} min read</span>
             </div>
-            {(hasDeepContent || paperViewerHref) && (
+            {(hasDeepContent || paperViewerHref || paperReference?.title) && (
               <div className="blog-detail-actions">
                 {hasDeepContent && (
                   <>
@@ -1723,6 +1730,20 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
                     </svg>
                     PDF 보기
                   </a>
+                )}
+                {paperReference?.title && (
+                  <button
+                    type="button"
+                    className="blog-detail-pdf-link blog-detail-question-link"
+                    onClick={() => navigate('/', { state: {
+                      researchDraft: `「${paperReference.title}」의 연구 방법과 한계를 정리해 줘.`,
+                    } })}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14" aria-hidden="true">
+                      <path d="M4 19.5V4.5A2.5 2.5 0 0 1 6.5 2h11A2.5 2.5 0 0 1 20 4.5v10a2.5 2.5 0 0 1-2.5 2.5H9l-5 4z" />
+                    </svg>
+                    이 논문으로 질문 작성
+                  </button>
                 )}
               </div>
             )}

@@ -3,6 +3,13 @@ import { Link } from 'react-router-dom';
 
 // One stroke set for every row's leading slot (16px grid).
 const ICON_PATH = {
+  panel: 'M2 3h12v10H2zM6 3v10',
+  bookmark: 'M4 2h8v12l-4-2.5L4 14z',
+  library: 'M2 2v12m3-12v12m3-10v10m2.5-12L14 13.5',
+  book: 'M8 4Q5 2 1 3v10q4-1 7 1 3-2 7-1V3q-4-1-7 1v10',
+  info: 'M8 1.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM8 7v4M8 5v.1',
+  share: 'M8 10V1.5m-3 3 3-3 3 3M4 7H2v7h12V7h-2',
+  copy: 'M6 6h8v8H6zM10 3V2H2v8h1',
   compare: 'M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13',
   review: 'M4 1.75h5.25L12.5 5v9.25H4zM9 1.75v3.5h3.5M6.25 10l1.25 1.25L10 8.75',
   course: 'M2.5 5.5 8 3l5.5 2.5L8 8zM2.5 8.5 8 11l5.5-2.5M2.5 11.5 8 14l5.5-2.5',

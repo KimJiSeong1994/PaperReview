@@ -1,40 +1,35 @@
 /* Conversation page: the home's shell and sidebar, a thread column, and the results artifact.
    Same surfaces, hairlines, label and row rhythm as HomeWorkspace.css; the composer stays the only elevated object. */
-.conv-shell {
-  /* The site header is fixed; the home gets this 70px from .main-content's padding. */
-  margin-top: var(--home-header);
-  height: calc(100dvh - var(--home-header));
-  min-height: 0;
+.app .home-shell.conv-shell, .home-shell.conv-shell {
+  grid-template-rows: var(--ws-bar) minmax(0, 1fr);
 }
-
 .conv-main {
+  grid-column: 2;
+  grid-row: 2;
   position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
-  height: calc(100dvh - var(--home-header));
+  min-height: 0;
 }
-
-/* ── Top bar ───────────────────────────────────────────────────────── */
 .conv-topbar {
-  flex-shrink: 0;
+  grid-row: 1;
   display: flex;
+  grid-column: 2 / -1;
   align-items: center;
-  gap: 12px;
-  min-height: 56px;
-  padding: 0 24px;
+  gap: 8px;
+  padding: 0 22px 0 72px;
   border-bottom: var(--home-line);
 }
-
+.conv-topbar::before { content: ''; height: 17px; border-left: var(--home-line); margin-right: 5px; }
 .conv-title {
-  flex: 1;
   min-width: 0;
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 650;
   color: var(--text-hi);
 }
 
@@ -71,8 +66,9 @@
 }
 
 .conv-toggle.is-on {
-  background: var(--wov-05);
-  color: var(--text-hi);
+  background: var(--ws-wash);
+  border-color: transparent;
+  color: var(--ws-accent);
 }
 
 .conv-icon-btn {
@@ -86,7 +82,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 24px 24px 32px;
+  padding: 28px var(--ws-pad) 32px;
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
@@ -110,14 +106,15 @@
 }
 
 .conv-bubble {
-  max-width: min(80%, 560px);
+  max-width: 92%;
   margin: 0;
-  padding: 10px 16px;
-  border-radius: 12px 12px 4px 12px;
-  background: var(--wov-06);
+  padding: 13px 19px;
+  border-radius: 18px 18px 4px 18px;
+  background: var(--ws-wash);
   color: var(--text-hi);
-  font-size: 15px;
-  line-height: 1.6;
+  font-size: 16px;
+  line-height: 1.65;
+  font-weight: 500;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -136,7 +133,7 @@
 }
 
 .conv-assistant-name {
-  font-size: 13.5px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--text-hi);
 }
@@ -214,7 +211,7 @@
   min-width: 0;
   font-size: 16px;
   line-height: 1.8;
-  color: var(--text);
+  color: var(--ws-body, var(--text));
   overflow-wrap: anywhere;
 }
 
@@ -322,7 +319,7 @@
   margin-left: 1px;
   font-size: 0.75em;
   line-height: 0;
-  vertical-align: super;
+  vertical-align: 1px;
   color: var(--text-muted);
   white-space: normal;
   word-break: normal;
@@ -333,15 +330,15 @@
   display: inline-flex;
   justify-content: center;
   align-items: center;
-  min-width: 13px;
-  height: 22px;
-  margin: -4px 0;
-  padding: 0 2px;
+  min-width: 23px;
+  height: 23px;
+  margin: -2px 2px;
+  padding: 0 4px;
   line-height: 1;
   border: 0;
-  border-radius: 3px;
-  background: none;
-  color: var(--indigo);
+  border-radius: 6px;
+  background: var(--ws-wash);
+  color: var(--ws-accent);
   font: inherit;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -1043,7 +1040,7 @@
 .conv-composer {
   position: relative;
   flex-shrink: 0;
-  padding: 0 24px 16px;
+  padding: 4px var(--ws-pad) 12px;
 }
 
 .conv-context,
@@ -1134,66 +1131,26 @@
 
 /* ── Sample conversation: sign-in call to action in place of the composer ── */
 .conv-sample-cta {
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-  max-width: 760px;
-  margin: 0 auto;
-  box-sizing: border-box;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 16px;
-  border: var(--home-line);
-  border-radius: 12px;
-  background: var(--bg-elev);
-}
-
-.conv-sample-cta-text {
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 1.6;
-  color: var(--text);
-}
-
-.conv-sample-others {
-  display: flex;
+  align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px 12px;
-  font-size: 12.5px;
-  color: var(--text-muted);
+  gap: 6px;
+  max-width: 720px;
+  margin: 0 auto;
+  border-top: var(--home-line);
+  padding-top: 9px;
+  font-size: 13px;
+  color: var(--ws-muted);
 }
-
-.conv-sample-others a {
-  color: var(--text-hi);
-  text-underline-offset: 3px;
-}
-
-/* Phones: the card sits under the thread, so keep it compact and the thread readable. */
-@media (max-width: 600px) {
-  .conv-sample-cta {
-    gap: 8px;
-    padding: 12px;
-  }
-
-  .conv-sample-cta-text {
-    font-size: 12.5px;
-    line-height: 1.5;
-  }
-
-  .conv-sample-others {
-    gap: 4px 10px;
-    font-size: 12px;
-  }
-}
-
+.conv-sample-cta .home-btn { padding: 9px 15px; border-radius: 10px; color: white; background: var(--ws-brand); }
+.conv-sample-cta .conv-error-text { width: 100%; }
 /* ── Artifact panel ────────────────────────────────────────────────── */
 .conv-artifact {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  height: calc(100dvh - var(--home-header));
+  min-height: 0;
   border-left: var(--home-line);
   background: var(--bg);
 }
@@ -1202,26 +1159,34 @@
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 5px 10px;
   min-height: 56px;
-  padding: 0 12px 0 16px;
+  padding: 12px clamp(16px, 1.65vw, 26px) 0;
   border-bottom: var(--home-line);
 }
 
 .conv-tabs {
   display: flex;
-  gap: 4px;
+  gap: 17px;
+  width: 100%;
 }
 
 .conv-tab {
-  min-height: 32px;
-  padding: 0 12px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  font-size: 14px;
+  min-height: 42px;
+  gap: 0;
+  padding: 0;
   font-variant-numeric: tabular-nums;
 }
 
 .conv-tab.is-active {
-  background: var(--wov-06);
-  color: var(--text-hi);
+  border-color: var(--ws-accent);
+  font-weight: 650;
+  color: var(--ws-accent);
 }
 
 .conv-artifact-query {
@@ -1258,48 +1223,6 @@
 
 .conv-artifact-close { margin-left: auto; }
 
-.conv-artifact-detail {
-  position: relative;
-  flex-shrink: 0;
-  max-height: 45%;
-  overflow-y: auto;
-  border-top: var(--home-line);
-}
-
-.conv-detail-bar,
-.conv-previous {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px 6px 16px;
-  font-size: 13px;
-  background: var(--bg-elev);
-  border-bottom: var(--home-line);
-}
-
-.conv-previous { display: block; }
-@media (max-width: 1100px) {
-  .conv-artifact-bar > .conv-artifact-query { display: none; }
-  .conv-artifact-bar .conv-icon-btn { margin-left: auto; }
-}
-.conv-detail-bar strong { margin-right: auto; }
-.conv-detail-bar .conv-btn { color: var(--indigo); }
-.conv-artifact-detail .detail-panel { padding: 16px; }
-.conv-artifact-detail .detail-title { margin-top: 0; font-size: 17px; }
-.conv-artifact .paper-number {
-  min-width: 32px;
-  font-size: 13px;
-  font-weight: 600;
-  text-align: right;
-  color: var(--indigo);
-  font-variant-numeric: tabular-nums;
-}
-
-.conv-artifact .paper-title { font-size: 14px; overflow-wrap: anywhere; }
-.conv-artifact .paper-meta { font-size: 12px; overflow-wrap: anywhere; }
-.conv-artifact .paper-role-row:has(> span:empty:only-child) { display: none; }
-.conv-artifact .paper-card.selected { border-color: var(--indigo-mid); }
-
 .conv-shell :focus-visible {
   outline: 2px solid var(--indigo-mid);
   outline-offset: 2px;
@@ -1312,8 +1235,9 @@
 
 /* ≥1100px: sidebar / thread / artifact side by side. */
 @media (min-width: 1101px) {
-  .conv-shell.has-artifact {
-    grid-template-columns: clamp(220px, 17.5%, 300px) minmax(0, 1fr) min(39%, 700px);
+  .conv-shell > .conv-artifact { grid-column: 3; grid-row: 2; }
+  .app .conv-shell.has-artifact, .home-shell.conv-shell.has-artifact {
+    grid-template-columns: var(--ws-width) minmax(0, 1fr) var(--ws-material);
   }
 }
 
@@ -1339,9 +1263,11 @@
 
 @media (max-width: 860px) {
   /* Room for the drawer's 기록 button, which sits in the top-left corner. */
+  .conv-main { grid-column: 1; }
   .conv-topbar {
-    min-height: 68px;
-    padding: 0 16px 0 102px;
+    grid-column: 1;
+    gap: 6px;
+    padding: 0 12px 0 51px;
   }
 
   .conv-scroll {
@@ -1358,15 +1284,15 @@
 }
 
 @media (max-width: 760px) {
-  .conv-shell { --home-header: 61px; }
+  .conv-shell .conv-title { font-size: 15px; }
   .conv-toggle, .conv-icon-btn, .conv-tab, .conv-expand,
   .conv-results-more, .conv-context, .conv-detail-bar .conv-btn { min-height: 44px; }
   .conv-icon-btn, .conv-ref-link { width: 44px; height: 44px; }
-  .conv-cite { min-width: 20px; height: 24px; }
-  .conv-artifact .detail-button { min-height: 44px; }
+  .conv-cite { min-width: 24px; height: 24px; }
+  .conv-topbar::before { display: none; }
   .conv-toggle svg { display: none; }
-  .conv-artifact-bar { padding: 0 8px; gap: 4px; }
-  .conv-tab { padding: 0 8px; white-space: nowrap; }
+  .conv-artifact-bar { padding: 7px 16px 0; gap: 3px 9px; }
+  .conv-tab { padding: 0 2px; white-space: nowrap; }
   .conv-title {
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -1389,4 +1315,78 @@
   .conv-artifact {
     animation: none;
   }
+}
+
+.conv-material-title { font-size: 17px; letter-spacing: -.03em; }
+.conv-sample-label { font-size: 12px; color: var(--ws-muted); background: var(--ws-soft); padding: 4px 8px; border-radius: 7px; flex: none; }
+.conv-spacer { margin-left: auto; }
+.conv-topbar .conv-export { border: none; }
+.conv-pin[aria-pressed=true] path { fill: var(--ws-accent); stroke: var(--ws-accent); }
+.conv-tools, .conv-tools .conv-link-btn, .conv-followups { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; }
+.conv-tools .conv-link-btn { min-height: 36px; color: var(--ws-accent); }
+.conv-followups button { font: inherit; font-size: 13px; min-height: 36px; border: var(--home-line); padding: 6px 12px; border-radius: 20px; color: var(--ws-body); background: var(--ws-paper); cursor: pointer; }
+.conv-followups button:hover { color: var(--ws-accent); background: var(--ws-wash); }
+.conv-shell .conv-coverage { color: var(--ws-amber); }
+.conv-shell .conv-table { border-radius: 13px; background: var(--ws-paper); }
+.conv-shell .conv-table th { background: var(--ws-soft); }
+.conv-shell .conv-avatar img { border-radius: 50%; }
+.conv-shell .conv-composer .home-composer {
+  padding: 12px 14px 10px; background: var(--ws-paper); border: 1px solid var(--ws-line);
+  border-radius: 18px; box-shadow: 0 8px 26px #15234e0e, 0 1px 4px #26345911;
+}
+.conv-shell .conv-composer .home-composer:focus-within { border-color: var(--ws-accent); box-shadow: 0 0 0 3px var(--ws-wash); }
+.conv-shell .home-composer-hint { display: none; }
+.conv-shell .home-send { margin-left: auto; }
+.home-shell .home-send { border-radius: 10px; background: var(--ws-brand); color: white; }
+.home-shell .home-send:disabled { opacity: .72; }
+.conv-shell .conv-context { font-size: 12px; min-height: 31px; }
+.conv-feedback { position: absolute; top: 14px; z-index: 5; padding: 9px 16px; left: 50%; transform: translateX(-50%); color: white; background: #192137; border-radius: 10px; font-size: 14px; }
+.ws-report, .home-shell .home-pdf-preview, .home-shell .home-paper-picker {
+  position: fixed; inset: 0; margin: auto; overscroll-behavior: contain;
+}
+.ws-report {
+  width: min(470px, calc(100% - 24px)); max-height: 85dvh; border-radius: 18px; padding: 20px;
+  border: var(--home-line); background: var(--ws-paper); color: var(--ws-ink); font-size: 14px;
+}
+.ws-report::backdrop { background: rgb(16 25 45 / 50%); }
+.ws-report header { display: flex; justify-content: space-between; align-items: center; }
+.ws-report h2 { font-size: 19px; }
+.ws-report .conv-icon-btn { font-size: 24px; }
+.ws-report p { color: var(--ws-muted); margin: 12px 0; line-height: 1.65; }
+.ws-report ol { padding-left: 24px; margin-bottom: 15px; }
+.ws-report li { padding: 8px 0; border-top: var(--home-line); overflow-wrap: anywhere; }
+.ws-report .home-btn { width: 100%; background: var(--ws-brand); color: white; }
+@media(max-width: 760px) {
+  .conv-sample-label, .conv-export span { display: none; }
+  .conv-topbar .conv-export { min-width: 38px; padding: 0; }
+  .conv-tools button, .conv-tools .conv-link-btn, .conv-sample-cta .home-btn { min-height: 44px; }
+  .conv-shell .conv-sample-cta { padding-top: 6px; flex-wrap: nowrap; font-size: 12px; word-break: keep-all; }
+  .conv-sample-cta .home-btn { flex: none; font-size: 13px; padding-inline: 10px; }
+  .conv-shell .conv-disclaimer { margin-top: 6px; font-size: 11px; }
+  .conv-composer .home-attach { padding-inline: 5px; }
+}
+@media(max-width: 425px) {
+  .conv-topbar .conv-export { padding: 0; min-width: 34px; }
+  .conv-topbar .conv-icon-btn { width: 32px; }
+  .conv-topbar .conv-toggle { font-size: 12px; }
+  .conv-composer .home-attach { font-size: 12.5px; }
+}
+
+.conv-overview { margin: 0; background: var(--ws-paper); }
+.conv-overview table { width: 100%; }
+.conv-overview th:first-child, .conv-overview td:first-child { min-width: 0; width: 65px; text-align: center; }
+.conv-overview td { padding-block: 10px; font-size: 14.5px; line-height: 1.75; overflow-wrap: anywhere; word-break: keep-all; }
+.conv-overview th { color: var(--ws-ink); }
+.conv-original summary { padding: 6px 0; font-weight: 560; color: var(--ws-accent); font-size: 13px; cursor: pointer; }
+.conv-original .conv-markdown { margin-top: 12px; }
+@media (max-width: 760px) {
+  .conv-overview td { padding: 8px; font-size: 13.5px; }
+  .conv-overview th:first-child, .conv-overview td:first-child { width: 52px; }
+  .conv-original summary { min-height: 44px; padding-block: 12px; }
+}
+
+@media (max-width: 760px) {
+  .conv-shell .conv-title { white-space: nowrap; text-overflow: ellipsis; display: block; }
+  .conv-shell .conv-toggle { min-height: 44px; }
+  .conv-shell .conv-export { display: inline-flex; }
 }

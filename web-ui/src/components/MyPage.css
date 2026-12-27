@@ -2621,6 +2621,32 @@
   gap: 3px;
   min-width: 0;
 }
+.shared-view-paper-action {
+  flex: none;
+  align-self: center;
+  border: 0;
+  background: transparent;
+  color: var(--indigo-mid);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  text-underline-offset: 3px;
+}
+.shared-view-paper-action:hover { text-decoration: underline; }
+.shared-view-paper-action:focus-visible { outline: 2px solid var(--indigo); outline-offset: 3px; border-radius: 4px; }
+.mypage-direct-review {
+  width: min(920px, calc(100% - 32px));
+  margin: 28px auto 60px;
+}
+.mypage-direct-review-back {
+  display: inline-flex;
+  margin-bottom: 18px;
+  color: var(--indigo);
+  text-underline-offset: 3px;
+}
+.mypage-direct-review-back:hover { text-decoration: underline; }
 .shared-view-paper-title {
   font-size: 0.84rem;
   font-weight: 500;

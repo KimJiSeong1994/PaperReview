@@ -38,7 +38,7 @@ afterEach(() => setClipboard(undefined));
 describe('ReportViewer without a chat panel or PDF tab', () => {
   it('points the empty state at conversations for questions about bookmarks', () => {
     render(<ReportViewer {...base} hasSelectedBookmark={false} />);
-    expect(screen.getByText(/북마크에 대해 묻고 싶으면 ‘대화에서 열기’를 누르거나 홈에서 ‘내 북마크에서 …’라고 물어보세요/)).toBeTruthy();
+    expect(screen.getByText(/북마크에 대해 묻고 싶으면 ‘이 리포트로 새 대화’를 누르거나 홈에서 ‘내 북마크에서 …’라고 물어보세요/)).toBeTruthy();
   });
 
   it('opens each listed paper in the standalone viewer, in a new tab', () => {
@@ -57,10 +57,10 @@ describe('ReportViewer without a chat panel or PDF tab', () => {
 });
 
 describe('ReportViewer header', () => {
-  it('offers 대화에서 열기 beside the export actions and shows its error inline', () => {
+  it('offers 이 리포트로 새 대화 beside the export actions and shows its error inline', () => {
     const onOpenInConversation = vi.fn();
     const { rerender } = render(<ReportViewer {...base} onOpenInConversation={onOpenInConversation} />);
-    fireEvent.click(screen.getByRole('button', { name: /대화에서 열기/ }));
+    fireEvent.click(screen.getByRole('button', { name: /이 리포트로 새 대화/ }));
     expect(onOpenInConversation).toHaveBeenCalledTimes(1);
     rerender(<ReportViewer {...base} onOpenInConversation={onOpenInConversation} openingConversation />);
     expect(screen.getByRole('button', { name: /여는 중/ })).toBeDisabled();

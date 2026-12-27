@@ -1060,13 +1060,28 @@ def _public_conversation_fixture() -> dict:
     )
 
 
+def _public_conversation_fixture_for(slug: str) -> dict:
+    """Return one committed public sample without changing its stored fields."""
+    return json.loads(
+        (
+            REPO_ROOT
+            / "data"
+            / "samples"
+            / "conversations"
+            / f"{slug}.json"
+        ).read_text(encoding="utf-8")
+    )
+
+
 def _open_fixture_conversation(
     browser,
     base_url: str,
     viewport: dict[str, int],
     sample: dict | None = None,
+    slug: str = CONVERSATION_SAMPLE,
+    open_graph: bool = True,
 ):
-    sample = sample or _public_conversation_fixture()
+    sample = sample or _public_conversation_fixture_for(slug)
     context = browser.new_context(viewport=viewport, device_scale_factor=1)
     page = context.new_page()
     page.add_init_script(
@@ -1086,7 +1101,7 @@ def _open_fixture_conversation(
         if not path.startswith("/api/"):
             route.continue_()
             return
-        if path == f"/api/samples/conversations/{CONVERSATION_SAMPLE}":
+        if path == f"/api/samples/conversations/{slug}":
             route.fulfill(
                 status=200,
                 content_type="application/json",
@@ -1112,14 +1127,85 @@ def _open_fixture_conversation(
 
     page.route("**/*", fulfill_public_fixture)
     page.goto(
-        f"{base_url}/samples/{CONVERSATION_SAMPLE}",
+        f"{base_url}/samples/{slug}",
         wait_until="domcontentloaded",
     )
     page.locator(".conv-thread").wait_for(timeout=30_000)
     if viewport["width"] <= 1100:
         page.get_by_role("button", name="연구 자료", exact=True).click()
-    page.locator(".reading-graph").wait_for(state="visible", timeout=30_000)
+    if open_graph:
+        page.get_by_role("tab", name="관계 그래프", exact=True).click()
+        page.locator(".reading-graph").wait_for(state="visible", timeout=30_000)
     return context, page, private_requests
+
+
+def test_conversation_evidence_opens_before_disconnected_graph(
+    graph_ui_base_url: str,
+    chromium_browser,
+) -> None:
+    slug = "graphrag-vs-rag"
+    context, page, private_requests = _open_fixture_conversation(
+        chromium_browser,
+        graph_ui_base_url,
+        {"width": 1440, "height": 960},
+        slug=slug,
+        open_graph=False,
+    )
+    try:
+        evidence = page.get_by_role("tab", name=re.compile(r"답변 근거\s*8"))
+        assert evidence.get_attribute("aria-selected") == "true"
+        ranks = page.locator(".conv-evidence-rank").all_inner_texts()
+        assert ranks == ["3", "8", "7", "2", "4", "6", "5", "1"]
+        assert "인용 논문 8편은 현재 유사도 기준에서 연결되지" in page.locator(
+            ".conv-evidence-disconnected"
+        ).inner_text()
+        assert page.locator(".conv-evidence-map").count() == 0
+
+        page.get_by_role("button", name=re.compile(r"유사 관계 지도 2편 보기")).click()
+        page.locator(".reading-graph").wait_for(state="visible")
+        node_ranks = page.locator(".reading-node").evaluate_all(
+            "nodes => nodes.map(node => node.dataset.rank).sort((a, b) => Number(a) - Number(b))"
+        )
+        assert node_ranks == ["10", "20"]
+        assert not private_requests
+    finally:
+        context.close()
+
+
+def test_conversation_citation_opens_matching_evidence_detail_and_returns(
+    graph_ui_base_url: str,
+    chromium_browser,
+) -> None:
+    context, page, private_requests = _open_fixture_conversation(
+        chromium_browser,
+        graph_ui_base_url,
+        {"width": 1440, "height": 960},
+        open_graph=False,
+    )
+    try:
+        assert page.locator(".conv-evidence-rank").all_inner_texts() == [
+            "1", "2", "6", "7", "5"
+        ]
+        citation = page.locator(".conv-turn.is-assistant").first.get_by_role(
+            "button", name=re.compile(r"^참고 논문 2:")
+        ).first
+        citation.click()
+        detail = page.locator(".conv-evidence-detail")
+        detail.wait_for(state="visible")
+        assert "2번 논문 · 답변 인용" in detail.inner_text()
+        assert "Structured Knowledge for Multi-hop QA" in detail.inner_text()
+        assert "Research Square" in detail.inner_text()
+        assert "색인 · OpenAlex" in detail.inner_text()
+        assert "Abstract This study comparatively examines" in detail.inner_text()
+
+        page.locator("button.conv-evidence-back").click()
+        assert page.locator(".conv-evidence-detail").count() == 0
+        assert page.locator(".conv-evidence-rank").all_inner_texts() == [
+            "1", "2", "6", "7", "5"
+        ]
+        assert not private_requests
+    finally:
+        context.close()
 
 
 @pytest.mark.parametrize(
@@ -1145,7 +1231,7 @@ def test_conversation_graph_fits_the_artifact_without_horizontal_overflow(
             "[element.clientWidth, element.scrollWidth])"
         )
         assert widths and all(scroll <= client + 1 for client, scroll in widths)
-        assert page.get_by_role("tab", name="목록 20").count() == 1
+        assert page.get_by_role("tab", name=re.compile(r"전체 목록\s*20")).count() == 1
         page.locator("button.reading-node[data-rank='16']").click()
         for rank in (14, 16, 18):
             assert page.locator(f".reading-node[data-rank='{rank}'] .reading-tag").is_visible()

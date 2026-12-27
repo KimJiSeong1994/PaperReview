@@ -82,9 +82,9 @@ describe('SeriesPage reading list', () => {
   it('renders the shared header and a main landmark', () => {
     vi.mocked(fetchBlogPosts).mockReturnValue(deferred().promise);
     mount();
-    expect(screen.getByRole('link', { name: 'Blog' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: /Search/ })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'My Page' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '블로그' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: '논문 찾기' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '로그인' })).toBeInTheDocument();
     const main = screen.getByRole('main');
     expect(main).toHaveAttribute('id', 'main');
     expect(main).toHaveClass('blog-content');

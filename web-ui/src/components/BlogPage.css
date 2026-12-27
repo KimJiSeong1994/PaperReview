@@ -1651,6 +1651,12 @@
 .blog-detail-actions {
   gap: 0 4px;
 }
+.blog-detail-question-link {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
 
 .blog-detail-byline .blog-cat-badge {
   display: inline-flex;

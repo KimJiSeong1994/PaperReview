@@ -64,7 +64,7 @@ export interface ReportViewerProps {
   shareLoading: boolean;
   onCreateShare: () => void;
   onRevokeShare: () => void;
-  /** "대화에서 열기": start a conversation about this bookmark's report. */
+  /** "이 리포트로 새 대화": start a conversation about this bookmark's report. */
   onOpenInConversation?: () => void;
   openingConversation?: boolean;
   conversationError?: string | null;
@@ -178,7 +178,7 @@ export default function ReportViewer({
           <p className="mypage-report-empty-title">북마크를 선택하세요</p>
           <p className="mypage-report-empty-subtitle">왼쪽 목록에서 북마크를 고르면 리포트가 열립니다</p>
           <p className="mypage-report-empty-subtitle">
-            북마크에 대해 묻고 싶으면 &lsquo;대화에서 열기&rsquo;를 누르거나 홈에서 &lsquo;내 북마크에서 …&rsquo;라고 물어보세요
+            북마크에 대해 묻고 싶으면 &lsquo;이 리포트로 새 대화&rsquo;를 누르거나 홈에서 &lsquo;내 북마크에서 …&rsquo;라고 물어보세요
           </p>
         </div>
       </div>
@@ -283,7 +283,7 @@ export default function ReportViewer({
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="12" height="12" aria-hidden="true">
                 <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
               </svg>
-              {openingConversation ? '여는 중…' : '대화에서 열기'}
+              {openingConversation ? '여는 중…' : '이 리포트로 새 대화'}
             </button>
           )}
           {bookmarkDetail.report_markdown && (

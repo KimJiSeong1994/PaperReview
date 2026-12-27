@@ -75,7 +75,7 @@ describe('sanitizeRouteForPageView', () => {
       .toBe('/curriculum/abc');
   });
 
-  it.each(['/mypage', '/mypage/papers', '/admin', '/admin/users', '/share/token-123', '/share/curriculum/token-123'])(
+  it.each(['/mypage?library=saved', '/mypage', '/mypage/papers', '/admin', '/admin/users', '/share/token-123', '/share/curriculum/token-123'])(
     'suppresses private route %s',
     (pathname) => {
       expect(sanitizeRouteForPageView({ pathname }, 'https://jiphyeonjeon.kr')).toBeNull();

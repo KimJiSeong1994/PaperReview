@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import type { GraphData, Paper } from '../../types';
-import { estimateTextWidthPx, graphEdgeKey, neighborhoodSubgraph, pathEdgeKeys } from '../graph/graphPresentation';
+import { describeEdgeMethod, estimateTextWidthPx, graphEdgeKey, neighborhoodSubgraph, pathEdgeKeys } from '../graph/graphPresentation';
 import { citationLabel } from './conversationBlocks';
 import { readingLayout, type ReadingPoint } from './readingLayout';
 import { paperLabel } from './readingPrompts';
@@ -225,7 +225,7 @@ export default function ReadingMap({ graph, byId, active, related, cited, path, 
         <div className="reading-legend" role="status">
           {settings.hops && hasSelection
             ? [1, 2, 3].map(n => `${n}단계 ${hops.filter(item => item.hop_distance === n).length}편`).join(' · ')
-            : <>{hasSelection && <><i />직접 연결</>}{hasCitation && <span>◌ 답변 인용</span>}</>}
+            : <>{hasSelection && <><i />{describeEdgeMethod(graph.meta).label}</>}{hasCitation && <span>◌ 답변 인용</span>}</>}
         </div>
         {isolatedCount > 0 && <button type="button" className="reading-isolated" onClick={onShowIsolated}>
           연결 없는 논문 {isolatedCount}편 보기 ↗

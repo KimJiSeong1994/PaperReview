@@ -20,8 +20,12 @@ import './ConversationPage.css';
 import HomeComposer, { type ReplyComposerHandle } from '../home/HomeComposer';
 import HomeSidebar from '../home/HomeSidebar';
 import MascotFace from '../home/MascotFace';
-import { rememberRecentSearch } from '../home/recentSearches';
-import { createConversation } from '../../api/conversations';
+import { Icon } from '../home/HomeRow';
+import { pinnedThreads, togglePin } from '../home/pins';
+import { SavePaperProvider } from './SavePaperButton';
+import SourceReport from './SourceReport';
+import { paperOverview } from './paperOverview';
+import { copyToClipboard } from '../../utils/clipboard';
 import { useConversation, type ViewTurn } from '../../hooks/useConversation';
 import type { Conversation, Paper } from '../../types';
 import ArtifactPanel, { type ArtifactTab } from './ArtifactPanel';
@@ -173,6 +177,7 @@ interface ConversationViewProps {
   navState: NavState;
   /** Below the thread: the composer, or a sample's sign-in call to action. */
   footer: ReactNode;
+  sampleLinks?: ReactNode;
   /** Only live conversations have a writable draft. */
   onInsertNumber?: (rank: number, question?: string) => void;
 }
@@ -182,9 +187,18 @@ interface ConversationViewProps {
  * conversations and read-only samples render through this one view.
  */
 export function ConversationView({
-  id, conversation, turns, loadError, streaming, liveStatus, retry, reload, navState, footer, onInsertNumber,
+  id, conversation, turns, loadError, streaming, liveStatus, retry, reload, navState, footer, sampleLinks, onInsertNumber,
 }: ConversationViewProps) {
   const navigate = useNavigate();
+
+  const isSample = !onInsertNumber;
+  const [pinned, setPinned] = useState(() => pinnedThreads().includes(id));
+  const [feedback, setFeedback] = useState('');
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = window.setTimeout(() => setFeedback(''), 2600);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
 
   // Which turn's results the artifact shows (null = the latest), the selected paper in it,
   // and the reader's open/closed and tab choices for the newest artifact turn (a graph or a
@@ -229,14 +243,17 @@ export function ConversationView({
     return block ? [{ seq: turn.seq, block }] : [];
   }), [turns]);
   const activePdf = pdfs.find(entry => entry.seq === pdfSeq) ?? pdfs.at(-1) ?? null;
+  const reading = readingContext(turns, citations, active?.seq ?? -1, answerSeq ?? (isSample ? active?.seq : undefined));
   const latestGraphSeq = results.filter(entry => entry.graph).at(-1)?.seq ?? -1;
   const latestPdfSeq = pdfs.at(-1)?.seq ?? -1;
   const latestArtifactSeq = Math.max(latestGraphSeq, latestPdfSeq);
   const artifactOpen = artifactPref && artifactPref.artifactSeq === latestArtifactSeq
     ? artifactPref.open
     : latestArtifactSeq >= 0 && wide;
-  const autoTab: ArtifactTab = latestArtifactSeq >= 0 && latestArtifactSeq === latestPdfSeq ? 'pdf' : 'graph';
-  const tab = tabPref && tabPref.artifactSeq === latestArtifactSeq ? tabPref.tab : autoTab;
+  const autoTab: ArtifactTab = latestArtifactSeq >= 0 && latestArtifactSeq === latestPdfSeq
+    ? 'pdf' : reading.cited.length ? 'evidence' : 'graph';
+  const preferred = tabPref?.artifactSeq === latestArtifactSeq ? tabPref.tab : autoTab;
+  const tab = preferred === 'evidence' && !reading.cited.length ? 'list' : preferred;
   const setTab = (next: ArtifactTab) => setTabPref({ artifactSeq: latestArtifactSeq, tab: next });
   const liveSeq = turns.find(turn => turn.id === 'live')?.seq;
   const graphPending = Boolean(streaming && active && active.seq === liveSeq);
@@ -267,26 +284,54 @@ export function ConversationView({
     if (!latest) return;
     setSelection({ latestSeq: latest.seq, seq, key: paper ? keyOf(paper) : null, answerSeq, questionId: lastQuestion?.id });
     // A citation must reveal its paper even when the reader was inspecting a PDF or report.
-    const hasGraph = results.some(entry => entry.seq === seq && entry.graph);
-    setTab(nextTab ?? (tab === 'list' || !hasGraph ? 'list' : 'graph'));
+    const origin = results.find(entry => entry.seq === seq);
+    const refs = readingContext(turns, citations, seq, answerSeq);
+    setTab(nextTab ?? (refs.cited.length ? 'evidence' : origin?.graph ? 'graph' : 'list'));
     setArtifactOpen(true);
   };
 
   // Follow a short reply, then hold at its question so a long stream never
   // pushes the opening answer off screen. Samples are read from the beginning.
   const questionId = useRef<string | null>(null);
-  const isSample = !onInsertNumber;
+  // Only the position of the last visit is kept in this tab. A newer
+  // exchange must still take the reader to the new question.
+  useLayoutEffect(() => {
+    const box = scrollRef.current;
+    if (isSample || !box || !lastQuestion || !conversation) return;
+    const savePosition = () => {
+      try {
+        sessionStorage.setItem(`jh.reading:${id}`, JSON.stringify({ question: lastQuestion.id, top: box.scrollTop }));
+      } catch { /* Browsers can disable storage. */ }
+    };
+    window.addEventListener('pagehide', savePosition);
+    return () => {
+      window.removeEventListener('pagehide', savePosition);
+      savePosition();
+    };
+  }, [id, isSample, lastQuestion, conversation]);
+
   useLayoutEffect(() => {
     const box = scrollRef.current;
     const question = lastQuestionRef.current;
     if (isSample || !box || !question || !lastQuestion) return;
     const newQuestion = questionId.current !== lastQuestion.id;
+    const reopening = !questionId.current && !navState.run && !navState.openReview;
     questionId.current = lastQuestion.id;
+    if (reopening) {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(`jh.reading:${id}`) ?? 'null');
+        if (saved?.question === lastQuestion.id && Number.isFinite(saved.top)) {
+          box.scrollTop = saved.top;
+          stickRef.current = false;
+          return;
+        }
+      } catch { /* Default to the latest question. */ }
+    }
     if (newQuestion) stickRef.current = true;
     if (!stickRef.current) return;
     const start = box.scrollTop + question.getBoundingClientRect().top - box.getBoundingClientRect().top - 16;
     box.scrollTop = !newQuestion && box.scrollTop > start + 2 ? box.scrollHeight : start;
-  }, [turns, liveStatus, lastQuestion, isSample]);
+  }, [turns, liveStatus, lastQuestion, isSample, id, navState.run, navState.openReview]);
 
   useEffect(() => {
     const end = endRef.current;
@@ -298,12 +343,7 @@ export function ConversationView({
     return () => observer.disconnect();
   }, []);
 
-  const ask = (query: string) => {
-    rememberRecentSearch(query);
-    createConversation(query)
-      .then(created => navigate(`/c/${created.id}`, { state: { run: true } }))
-      .catch(() => navigate(`/?q=${encodeURIComponent(query)}`));
-  };
+  const ask = (researchDraft: string) => navigate('/', { state: { researchDraft } });
 
   const closePeek = () => {
     if (peekTimerRef.current) clearTimeout(peekTimerRef.current);
@@ -411,11 +451,14 @@ export function ConversationView({
     const pdf = pdfBlockOf(turn);
     const bookmarkRefs = bookmarkRefsOf(turn);
     const summary = turnSummary(turn);
+    const source = citations.get(turn.id);
+    const ranks = source ? citationOrder(turn.content).filter(n => n > 0 && n <= source.search.papers.length) : [];
     const isLast = turn === lastTurn;
     const serverCancelled = turn.status === 'error' && turn.content.trim() === CANCELLED_CONTENT;
     // Search turns: lead paragraph, status, results, then the summary. Chat and
     // clarify turns stream text only and show no status line.
     const { lead, rest } = splitLead(serverCancelled ? '' : turn.content, Boolean(search || review || pdf) || Boolean(turn.statusSeen), turn.leadLength);
+    const overview = search && !live && turn.status === 'done' ? paperOverview(rest, search.papers) : null;
     const showLiveStatus = live && turn.status === 'running'
       && (Boolean(turn.statusSeen) || (!turn.content && turn.blocks.length === 0));
     const markdown = (text: string) => text && (
@@ -433,7 +476,7 @@ export function ConversationView({
           {/* Shown from the first moment, including while the turn is still "생각하는 중…". */}
           <MascotFace size={32} className="conv-avatar" />
           <span className="conv-assistant-name">집현전</span>
-          <span className="conv-assistant-role">{turn.intent === 'clarify' ? '추가 확인' : '논문 연구 도우미'}</span>
+          {!search && <span className="conv-assistant-role">{turn.intent === 'clarify' ? '추가 확인' : '논문 연구 도우미'}</span>}
         </div>
         {bookmarkRefs && (
           <BookmarkRefsStrip block={bookmarkRefs} idPrefix={`bookmark-ref-${turn.seq}`} onOpenReview={openReport} />
@@ -466,6 +509,29 @@ export function ConversationView({
           <p className="conv-status">{summary}</p>
         ) : null}
 
+        {review && <ReviewBlock block={review} onCompleted={addReview} onOpenReport={sessionId => openReport(sessionId, review.paper_title)} />}
+        {pdf?.type === 'paper_pdf' && <PdfBlock block={pdf} onOpen={() => openPdf(turn.seq)} />}
+        {pdf?.type === 'pdf_highlights' && <HighlightsBlock block={pdf} onOpen={() => openPdf(turn.seq)} />}
+
+        {overview ? (
+          <>
+            {markdown(overview.first)}
+            <div className="conv-table conv-overview">
+              <table aria-label="논문별 설명 첫 문장">
+                <thead><tr><th>논문</th><th>주요 내용</th></tr></thead>
+                <tbody>{overview.rows.map(({ rank, excerpt }, index) => (
+                  <tr key={index}><td>{renderCitation(turn, CITE_PREFIX + rank, String(rank))}</td><td>{excerpt}</td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+            <details className="conv-original">
+              <summary>논문별 전체 설명 보기</summary>
+              {markdown(overview.original)}
+            </details>
+            {markdown(overview.rest)}
+          </>
+        ) : markdown(rest)}
+
         {search && search.papers.length > 0 && (
           <SearchResultsBlock
             block={search}
@@ -474,20 +540,27 @@ export function ConversationView({
           />
         )}
 
-        {review && <ReviewBlock block={review} onCompleted={addReview} onOpenReport={sessionId => openReport(sessionId, review.paper_title)} />}
-        {pdf?.type === 'paper_pdf' && <PdfBlock block={pdf} onOpen={() => openPdf(turn.seq)} />}
-        {pdf?.type === 'pdf_highlights' && <HighlightsBlock block={pdf} onOpen={() => openPdf(turn.seq)} />}
-
-        {markdown(rest)}
-
+        {!live && !serverCancelled && turn.status === 'done' && turn.content.trim() && (
+          <div className="conv-tools">
+            {source && ranks.length > 0 && <button type="button" className="conv-link-btn" onClick={() =>
+              showInArtifact(source.seq, null, 'evidence', turn.seq)}><Icon name="book" />근거 {ranks.length}편</button>}
+            <button type="button" className="conv-icon-btn" aria-label="답변 복사" title="답변 복사"
+              onClick={() => copyToClipboard(turn.content).then(() => setFeedback('답변을 복사했습니다.'))
+                .catch(() => setFeedback('답변을 복사하지 못했어요.'))}><Icon name="copy" /></button>
+            {isLast && onInsertNumber && !streaming && source && source.seq === latest?.seq && ranks.length > 0 && (
+              <div className="conv-followups">
+                {ranks.length > 1 && <button type="button" onClick={() => onInsertNumber(ranks[0],
+                  `${ranks[0]}번과 ${ranks[1]}번 논문의 접근 방법과 평가 기준을 비교해 줘.`)}>
+                  ↗ {ranks[0]}번과 {ranks[1]}번 비교</button>}
+                <button type="button" onClick={() => onInsertNumber(ranks[0], `${ranks[0]}번 논문의 실험 조건과 한계를 설명해 줘.`)}>
+                  ↗ {ranks[0]}번의 실험 조건</button>
+              </div>
+            )}
+          </div>
+        )}
         {(() => {
-          const source = citations.get(turn.id);
           if (!source || serverCancelled) return null;
-          const entries = citationOrder(turn.content)
-            .flatMap(n => {
-              const paper = source.search.papers[n - 1];
-              return paper ? [{ n, paper }] : [];
-            })
+          const entries = ranks.map(n => ({ n, paper: source.search.papers[n - 1] }))
             .sort((left, right) => left.n - right.n);
           return <CitedPapers entries={entries} turnSeq={turn.seq} onSelect={paper => showInArtifact(source.seq, paper, undefined, turn.seq)} />;
         })()}
@@ -510,12 +583,28 @@ export function ConversationView({
   };
 
   return (
-    <div className={`home-shell conv-shell${artifactOpen ? ' has-artifact' : ''}`}>
-      <HomeSidebar onNew={() => navigate('/')} onAsk={ask} activeConversationId={id} activeConversationTitle={conversation?.title} />
+    <SavePaperProvider onLogin={() => { if (!wide) setArtifactOpen(false); }}>
+      <div className={`home-shell conv-shell${artifactOpen ? ' has-artifact' : ''}`}>
+      <HomeSidebar onNew={() => navigate('/')} onAsk={ask} activeConversationId={id} activeConversationTitle={conversation?.title} sampleLinks={sampleLinks} />
 
-      <main id="main" className="conv-main">
         <header className="conv-topbar">
-          <h1 className="conv-title" title={conversation?.title}>{conversation?.title ?? (loadError ? '대화' : '불러오는 중…')}</h1>
+          <h1 className="conv-title" aria-label={conversation?.title} title={conversation?.title}>
+            {(isSample ? conversation?.title.split(' · 상담 예시 · ')[0] : conversation?.title) ?? (loadError ? '대화' : '불러오는 중…')}
+          </h1>
+          {isSample && conversation && <span className="conv-sample-label">공개 예시 · {conversation.created_at}</span>}
+          <span className="conv-spacer" />
+          {!isSample && conversation && (
+            <button type="button" className="conv-icon-btn conv-pin" aria-pressed={pinned}
+              aria-label={pinned ? '이 기기에서 대화 고정 해제' : '이 기기에서 대화 고정'}
+              title={pinned ? '대화 고정 해제' : '내 연구 맨 위에 고정'} onClick={() => {
+                if (togglePin(id)) {
+                  setPinned(!pinned);
+                  setFeedback(pinned ? '대화 고정을 해제했습니다.' : '이 기기의 내 연구 상단에 고정했습니다.');
+                } else setFeedback('이 기기에서 대화를 고정하지 못했습니다.');
+              }}><Icon name="bookmark" /></button>
+          )}
+          {activeSearch && reading.cited.length > 0 && <SourceReport papers={activeSearch.papers}
+            cited={reading.cited} partial={activeSearch.partial || activeSearch.degraded?.includes('source_incomplete')} />}
           {showEnd && (
             <button
               type="button"
@@ -547,6 +636,8 @@ export function ConversationView({
           </button>
         </header>
 
+      <main id="main" className="conv-main">
+        {feedback && <div className="conv-feedback" role="status">{feedback}</div>}
         <div
           className="conv-scroll"
           ref={scrollRef}
@@ -620,7 +711,7 @@ export function ConversationView({
         <ArtifactPanel
           wide={wide}
           previous={active !== latest}
-          context={readingContext(turns, citations, active?.seq ?? -1, answerSeq ?? (isSample ? active?.seq : undefined))}
+          context={reading}
           resultSeq={active?.seq}
           onInsertNumber={onInsertNumber && active === latest && !streaming ? (rank, question) => {
             if (!wide) setArtifactOpen(false);
@@ -633,13 +724,19 @@ export function ConversationView({
           pdf={activePdf?.block ?? null}
           pdfKey={activePdf ? `${activePdf.seq}:${activePdf.block.type}` : ''}
           tab={tab}
-          onTab={setTab}
+          onTab={next => {
+            // Re-entering a collection should reveal that collection, even
+            // after visiting an uncited paper on the map.
+            if (next === 'list' || next === 'evidence') setSelection(old => old && { ...old, key: null });
+            setTab(next);
+          }}
           selectedPaper={selectedPaper}
           onSelect={paper => { if (active) showInArtifact(active.seq, paper, tab, answerSeq); }}
           onClose={() => setArtifactOpen(false)}
         />
       )}
-    </div>
+      </div>
+    </SavePaperProvider>
   );
 }
 
