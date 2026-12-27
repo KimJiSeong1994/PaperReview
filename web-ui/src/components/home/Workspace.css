@@ -133,7 +133,6 @@
 @media (min-width: 861px) {
   .home-shell:has(> .ws-fold[aria-expanded=false]) { --ws-width: 0px; --ws-material: clamp(410px, 36vw, 620px); }
   .home-shell > .ws-fold[aria-expanded=false] ~ .home-sidebar { display: none; }
-  .home-shell > .home-main, .home-shell > .research-home-main, .home-shell > .ws-library { grid-column: 2; }
 }
 @media (max-width: 1240px) {
   .app .home-shell { --ws-pad: 23px; --ws-width: 210px; --ws-material: 365px; }
@@ -224,7 +223,12 @@
 }
 
 .app .home-shell.research-home-shell { grid-template-rows: var(--ws-bar) minmax(0, 1fr); }
+/* The final explicit column is the workspace on both the two-column desktop
+   and single-column mobile grid, even when the sidebar leaves the flow. */
+.research-home-shell > main, .ws-library { grid-column: -2 / -1; }
+.research-home-shell > main { grid-row: 2; }
 .ws-home-top {
+  grid-area: 1 / -2 / 2 / -1;
   display: flex; align-items: center; gap: 16px; padding: 0 24px 0 72px;
   border-bottom: var(--home-line); color: var(--ws-ink); min-width: 0;
 }
