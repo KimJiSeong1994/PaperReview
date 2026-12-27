@@ -1,7 +1,7 @@
 """Fixture-routed browser evidence for the local graph presentation.
 
-Set GRAPH_UI_BASE_URL to a running local frontend to opt in. API responses are
-synthetic and are labeled fixture-routed in every generated transcript.
+Set GRAPH_UI_BASE_URL to a running local frontend to opt in. The search view
+uses synthetic results. Chat tests also exercise a committed public conversation.
 """
 
 from __future__ import annotations
@@ -1039,4 +1039,262 @@ def test_search_request_failure_keeps_the_search_error_state(
             status=status,
             error=error,
         )
+        context.close()
+
+
+# Conversation graph fixture -------------------------------------------------
+
+CONVERSATION_SAMPLE = "graphrag-core-explained"
+
+
+def _public_conversation_fixture() -> dict:
+    """Return the committed public sample, exactly as the public API serves it."""
+    return json.loads(
+        (
+            REPO_ROOT
+            / "data"
+            / "samples"
+            / "conversations"
+            / f"{CONVERSATION_SAMPLE}.json"
+        ).read_text(encoding="utf-8")
+    )
+
+
+def _open_fixture_conversation(
+    browser,
+    base_url: str,
+    viewport: dict[str, int],
+    sample: dict | None = None,
+):
+    sample = sample or _public_conversation_fixture()
+    context = browser.new_context(viewport=viewport, device_scale_factor=1)
+    page = context.new_page()
+    page.add_init_script(
+        "localStorage.clear();"
+        "localStorage.setItem('analytics_consent', 'denied');"
+    )
+    base_host = urlsplit(base_url).hostname
+    private_requests: list[str] = []
+
+    def fulfill_public_fixture(route) -> None:
+        request = route.request
+        parsed = urlsplit(request.url)
+        path = parsed.path
+        if parsed.hostname not in {base_host, "127.0.0.1", "localhost"}:
+            route.abort()
+            return
+        if not path.startswith("/api/"):
+            route.continue_()
+            return
+        if path == f"/api/samples/conversations/{CONVERSATION_SAMPLE}":
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps(sample),
+            )
+            return
+        if path == "/api/samples/conversations":
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps(
+                    [
+                        {
+                            key: sample[key]
+                            for key in ("id", "slug", "title", "question", "asof")
+                        }
+                    ]
+                ),
+            )
+            return
+        private_requests.append(path)
+        route.fulfill(status=401, content_type="application/json", body="{}")
+
+    page.route("**/*", fulfill_public_fixture)
+    page.goto(
+        f"{base_url}/samples/{CONVERSATION_SAMPLE}",
+        wait_until="domcontentloaded",
+    )
+    page.locator(".conv-thread").wait_for(timeout=30_000)
+    if viewport["width"] <= 1100:
+        page.get_by_role("button", name="연구 자료", exact=True).click()
+    page.locator(".reading-graph").wait_for(state="visible", timeout=30_000)
+    return context, page, private_requests
+
+
+@pytest.mark.parametrize(
+    ("width", "height"),
+    [(360, 740), (390, 844), (820, 1024), (1440, 960)],
+)
+def test_conversation_graph_fits_the_artifact_without_horizontal_overflow(
+    graph_ui_base_url: str,
+    chromium_browser,
+    width: int,
+    height: int,
+) -> None:
+    context, page, private_requests = _open_fixture_conversation(
+        chromium_browser,
+        graph_ui_base_url,
+        {"width": width, "height": height},
+    )
+    try:
+        widths = page.locator(
+            ".conv-artifact-body, .reading-graph, .reading-map"
+        ).evaluate_all(
+            "elements => elements.map(element => "
+            "[element.clientWidth, element.scrollWidth])"
+        )
+        assert widths and all(scroll <= client + 1 for client, scroll in widths)
+        assert page.get_by_role("tab", name="목록 20").count() == 1
+        page.locator("button.reading-node[data-rank='16']").click()
+        for rank in (14, 16, 18):
+            assert page.locator(f".reading-node[data-rank='{rank}'] .reading-tag").is_visible()
+        assert not private_requests
+    finally:
+        context.close()
+
+
+def test_conversation_graph_keyboard_selection_updates_the_reading_guide(
+    graph_ui_base_url: str,
+    chromium_browser,
+) -> None:
+    context, page, _ = _open_fixture_conversation(
+        chromium_browser,
+        graph_ui_base_url,
+        {"width": 1440, "height": 960},
+    )
+    try:
+        selected = page.locator("button.reading-node[data-rank='16']")
+        selected.focus()
+        selected.press("Enter")
+        assert selected.get_attribute("aria-pressed") == "true"
+        guide = page.locator(".reading-guide")
+        assert "16번" in guide.inner_text()
+        assert guide.locator(".reading-branch[data-rank='14']").count() == 1
+        assert guide.locator(".reading-branch[data-rank='18']").count() == 1
+    finally:
+        context.close()
+
+
+def test_conversation_graph_reading_branch_selects_the_corresponding_node(
+    graph_ui_base_url: str,
+    chromium_browser,
+) -> None:
+    context, page, _ = _open_fixture_conversation(
+        chromium_browser,
+        graph_ui_base_url,
+        {"width": 390, "height": 844},
+    )
+    try:
+        page.locator("button.reading-node[data-rank='16']").click()
+        branch = page.locator(".reading-guide .reading-branch[data-rank='14']")
+        branch.press("Enter")
+        selected = page.locator("button.reading-node[data-rank='14']")
+        assert selected.get_attribute("aria-pressed") == "true"
+        assert "14번" in page.locator(".reading-guide").inner_text()
+    finally:
+        context.close()
+
+
+def test_conversation_graph_settings_escape_closes_settings_before_artifact(
+    graph_ui_base_url: str,
+    chromium_browser,
+) -> None:
+    context, page, _ = _open_fixture_conversation(
+        chromium_browser,
+        graph_ui_base_url,
+        {"width": 390, "height": 844},
+    )
+    try:
+        trigger = page.get_by_role("button", name="보기 설정", exact=True)
+        trigger.click()
+        settings = page.get_by_role("dialog", name="그래프 보기 설정")
+        settings.wait_for(state="visible")
+        assert settings.evaluate("element => element.contains(document.activeElement)")
+        page.keyboard.press("Escape")
+        settings.wait_for(state="hidden")
+        assert page.locator(".conv-artifact").is_visible()
+        assert trigger.evaluate("element => element === document.activeElement")
+    finally:
+        context.close()
+
+
+def test_conversation_graph_renders_only_connected_nodes_and_edges(
+    graph_ui_base_url: str,
+    chromium_browser,
+) -> None:
+    context, page, _ = _open_fixture_conversation(
+        chromium_browser,
+        graph_ui_base_url,
+        {"width": 1440, "height": 960},
+    )
+    try:
+        assert page.locator(".reading-map button.reading-node").count() == 9
+        assert page.locator(".reading-map path.reading-edge").count() == 8
+        assert "연결 없는 논문 11편" in page.locator(".reading-graph").inner_text()
+    finally:
+        context.close()
+
+
+def test_conversation_graph_dense_nodes_remain_clickable_on_mobile(
+    graph_ui_base_url: str,
+    chromium_browser,
+) -> None:
+    sample = _public_conversation_fixture()
+    sample["turns"] = sample["turns"][:2]
+    search, graph = _fixture_payloads()
+    for block in sample["turns"][1]["blocks"]:
+        if block["type"] == "search_results":
+            block.update(papers=search["results"]["arxiv"], total=PAPER_COUNT)
+        elif block["type"] == "graph":
+            block["graph"] = graph
+    context, page, _ = _open_fixture_conversation(
+        chromium_browser, graph_ui_base_url, {"width": 360, "height": 830}, sample
+    )
+    try:
+        nodes = page.locator(".reading-node")
+        assert nodes.count() == 37
+        page.wait_for_function(
+            """() => [...document.querySelectorAll('.reading-node')].every(el => {
+                const r = el.getBoundingClientRect();
+                const center = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                return center?.closest('.reading-node') === el;
+            })""",
+            timeout=5_000,
+        )
+        nodes.last.click()
+        assert nodes.last.get_attribute("aria-pressed") == "true"
+        assert "62번" in page.locator(".reading-byline").inner_text()
+    finally:
+        context.close()
+
+
+def test_conversation_graph_paths_zoom_isolates_and_filters(
+    graph_ui_base_url: str,
+    chromium_browser,
+) -> None:
+    context, page, _ = _open_fixture_conversation(
+        chromium_browser, graph_ui_base_url, {"width": 390, "height": 844}
+    )
+    try:
+        page.locator("button.reading-node[data-rank='16']").click()
+        page.locator(".reading-path > button").click()
+        assert page.locator("path.reading-edge.is-path").count() == 2
+        page.get_by_role("button", name="그래프 확대", exact=True).click()
+        zoom = page.get_by_role("button", name="그래프 위치 초기화")
+        assert zoom.inner_text() == "150%"
+        zoom.click()
+        assert zoom.inner_text() == "100%"
+        page.locator(".reading-isolated").click()
+        assert page.locator(".reading-jump").count() == 11
+        page.locator(".reading-jump").first.click()
+        assert page.locator(".reading-branch").count() == 0
+        assert "직접 연결 0편" in page.locator(".reading-guide").inner_text()
+        page.get_by_role("button", name="보기 설정", exact=True).click()
+        page.get_by_label("시작 연도").fill("2100")
+        page.get_by_role("button", name="적용하기").click()
+        assert page.locator(".reading-node").count() == 0
+        page.get_by_role("button", name="필터 초기화").click()
+        assert page.locator(".reading-node").count() == 9
+    finally:
         context.close()

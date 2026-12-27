@@ -24,7 +24,12 @@ Keep the answer in view. Let readers open evidence on demand. Show the exact num
 Reuse the theme tokens in `web-ui/src/index.css`, indigo actions, Pretendard, 1.75 or greater body line height, fine dividers and a restrained composer. Keep meaningful text visible without hover. Keep motion optional.
 
 ## Components
-Reuse HomeComposer, HomeSidebar, PaperList and DetailPanel. ConversationPage owns the active search and reading position. ArtifactPanel owns materials navigation. Keep conversation styling scoped to ConversationPage.css.
+Reuse HomeComposer, HomeSidebar, PaperList and DetailPanel. ConversationPage owns the active search and reading position. ArtifactPanel owns materials navigation. Keep conversation styling scoped to ConversationPage.css and ReadingGraph.css.
+
+## Paper relationships
+Use ReadingGraph only in the conversation artifact. Group papers by real links in the visible results. Curves represent similarity, dashed rings mark answer citations and numbers preserve the original search ranks. Explain the method on demand and keep unconnected papers accessible. Keep the map stable while selecting within the same results.
+
+Use dark navy or a light surface for the map, with teal for direct connections. Below the selected paper, offer up to two reading questions from directly linked papers. Respect the question and citations belonging to the specific answer. Mark the similarity path to the top search result only when a path exists. Keep comparisons editable and available only for the latest writable results.
 
 ## Accessibility
 Aim for WCAG 2.2 AA. Provide visible focus, labeled ranks, keyboard tabs, native modal focus containment, Escape and focus restoration. Use text as well as color for incomplete searches. Respect reduced motion.

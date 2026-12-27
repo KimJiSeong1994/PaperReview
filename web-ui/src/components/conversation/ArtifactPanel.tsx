@@ -8,7 +8,9 @@ import type { GraphData, Paper, PaperPdfBlock, PdfHighlightsBlock, SearchResults
 import ReviewTab from './ReviewTab';
 import { searchLabel } from './conversationBlocks';
 
-const GraphView = lazy(() => import('../GraphView'));
+import ReadingGraph from './ReadingGraph';
+import { paperKey as keyOf, type ReadingContext } from './readingGraphData';
+
 // The /paper-viewer route's viewer: same pdf.js core, proxy and highlight overlay.
 const PaperViewerPanel = lazy(() => import('../mypage/PaperViewerPanel'));
 
@@ -17,7 +19,9 @@ export type ArtifactTab = 'graph' | 'list' | 'review' | 'pdf';
 interface ArtifactPanelProps {
   wide: boolean;
   previous: boolean;
-  onInsertNumber?: (rank: number) => void;
+  onInsertNumber?: (rank: number, question?: string) => void;
+  context: ReadingContext;
+  resultSeq?: number;
   search: SearchResultsBlock | null;
   graph: GraphData | null;
   /** The turn that owns this search is still streaming, so its graph may yet arrive. */
@@ -35,11 +39,10 @@ interface ArtifactPanelProps {
   onClose: () => void;
 }
 
-const keyOf = (paper: Paper): string => String(paper.result_key ?? paper.doc_id);
 const TAB_LABEL: Partial<Record<ArtifactTab, string>> = { graph: '그래프', review: '리뷰', pdf: 'PDF' };
 
 /** Right-hand results surface: relation graph or ranked list, with the selected paper's detail below. */
-function ArtifactPanel({ wide, previous, onInsertNumber, search, graph, graphPending, review, pdf, pdfKey, tab, onTab, selectedPaper, onSelect, onClose }: ArtifactPanelProps) {
+function ArtifactPanel({ wide, previous, onInsertNumber, context, resultSeq, search, graph, graphPending, review, pdf, pdfKey, tab, onTab, selectedPaper, onSelect, onClose }: ArtifactPanelProps) {
   const papers = useMemo(() => search?.papers ?? [], [search]);
   const tabs: ArtifactTab[] = ['graph', 'list', ...(review ? ['review' as const] : []), ...(pdf ? ['pdf' as const] : [])];
   // The viewer resets whenever bookmarkDetail changes identity, so build it once per paper.
@@ -105,17 +108,17 @@ function ArtifactPanel({ wide, previous, onInsertNumber, search, graph, graphPen
           <span className="conv-artifact-query">{pdf.paper_title}</span>
         ) : tab === 'review' && review ? (
           <span className="conv-artifact-query">{review.title}</span>
-        ) : search && (
+        ) : search && (tab !== 'graph' || !graph) && (
           <span className="conv-artifact-query" title={searchLabel(search)}>{searchLabel(search)}</span>
         )}
-        <button type="button" className="conv-icon-btn" aria-label="연구 자료 닫기" onClick={onClose}>
+        <button type="button" className="conv-icon-btn conv-artifact-close" aria-label="연구 자료 닫기" onClick={onClose}>
           <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
             <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
           </svg>
         </button>
       </div>
 
-      {!wide && search && (tab === 'graph' || tab === 'list') && (
+      {!wide && search && (tab === 'list' || (tab === 'graph' && !graph)) && (
         <div className="conv-sheet-query">{searchLabel(search)}</div>
       )}
       {previous && (tab === 'graph' || tab === 'list') && (
@@ -149,16 +152,9 @@ function ArtifactPanel({ wide, previous, onInsertNumber, search, graph, graphPen
           <p className="conv-artifact-empty">검색 결과가 생기면 관계 그래프와 목록이 여기에 열립니다.</p>
         ) : tab === 'graph' ? (
           graph ? (
-            <Suspense fallback={<p className="conv-artifact-empty">그래프를 불러오는 중…</p>}>
-              <GraphView
-                key={search.query_hash}
-                graphData={graph}
-                selectedPaper={selectedPaper}
-                highlightedPapers={highlightedPapers}
-                papers={papers}
-                onNodeClick={onSelect}
-              />
-            </Suspense>
+            <ReadingGraph key={resultSeq ?? search.query_hash} graph={graph} search={search}
+              context={context} selectedPaper={selectedPaper} onSelect={onSelect}
+              onInsertNumber={onInsertNumber} onShowList={() => onTab('list')} />
           ) : graphPending ? (
             <p className="conv-artifact-empty">관계 그래프를 그리는 중이에요. 목록은 먼저 볼 수 있어요.</p>
           ) : (
@@ -178,7 +174,7 @@ function ArtifactPanel({ wide, previous, onInsertNumber, search, graph, graphPen
         )}
       </div>
 
-      {selectedPaper && (tab === 'graph' || tab === 'list') && (
+      {selectedPaper && tab === 'list' && (
         <div className="conv-artifact-detail" key={selectedKey}>
           <div className="conv-detail-bar">
             <strong>{rank > 0 ? `${rank}번 논문` : '논문 정보'}</strong>
