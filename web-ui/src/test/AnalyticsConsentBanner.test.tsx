@@ -66,6 +66,18 @@ describe('AnalyticsConsentBanner', () => {
     ]);
   });
 
+  it('renders the privacy choice in English without changing its consent behavior', async () => {
+    const user = userEvent.setup();
+
+    render(<AnalyticsConsentBanner locale="en" />);
+    const banner = screen.getByLabelText('Analytics consent');
+    expect(banner).toHaveTextContent('Search queries, paper titles, and private URLs are not sent');
+    expect(banner).toHaveTextContent('stored with your account username');
+
+    await user.click(screen.getByRole('button', { name: 'Decline' }));
+    expect(localStorage.getItem(ANALYTICS_CONSENT_STORAGE_KEY)).toBe('denied');
+  });
+
   it('persists decline without loading the remote GA script', async () => {
     const user = userEvent.setup();
 

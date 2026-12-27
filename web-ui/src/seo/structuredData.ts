@@ -123,10 +123,10 @@ export const APP_DESCRIPTION =
 
 export const APP_FEATURES = [
   'Ask about papers in plain language, in a saved conversation',
-  'Academic paper search across six configured scholarly sources',
+  'Paper search across multiple scholarly sources, depending on the query and source availability',
   'Answers with numbered citations to the papers they draw on',
-  'Relation graph and result list for every search',
-  'PDF reader with automatic key-sentence highlights',
+  'Cited papers, a full result list and a graph of available relationships',
+  'PDF highlights on request when paper text is available',
   'Fast deep review, and full review with source-grounded claim verification',
   'Sample answers readable without sign-in',
   'Study curriculum builder and citation graph explorer',
@@ -137,15 +137,12 @@ export const INTRODUCE_META = {
   en: {
     title: 'AI Paper Search & Review | About Jiphyeonjeon',
     description:
-      'Jiphyeonjeon is an AI research assistant for papers: ask a question, get an answer '
-      + 'numbered with the papers it came from across six scholarly sources, and check '
-      + 'important claims against the source in a full review.',
+      'Find relevant papers with Jiphyeonjeon, follow citations from an answer to its sources, and check claims against the text in a full review.',
   },
   ko: {
     title: 'AI 논문 검색·리뷰 도구 | 집현전 소개',
     description:
-      '집현전은 논문에 대해 묻고 답을 받는 AI 연구 도우미입니다. 여섯 개 학술 출처에서 찾은 논문을 '
-      + '번호로 달아 답하고, 정밀 리뷰에서 중요한 주장을 원문과 대조합니다.',
+      '집현전은 관련 논문을 찾고 답변의 인용 근거를 확인할 수 있는 AI 연구 도우미입니다. 정밀 리뷰에서는 주요 주장을 원문과 대조합니다.',
   },
 } as const;
 

@@ -300,7 +300,7 @@ Content after the formula.`,
     expect(document.querySelectorAll('main')).toHaveLength(1);
     expect(document.getElementById('claude')).not.toBeNull();
     expect(screen.getByText('How are claims in an AI paper review verified?')).toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: 'See a sample answer' })[0]).toHaveAttribute('href', '/samples/graphrag-vs-rag');
+    expect(screen.getAllByRole('link', { name: 'View sample in Korean' })[0]).toHaveAttribute('href', '/samples/graphrag-vs-rag');
   });
 
   it('serves a separately indexable Korean introduction route', async () => {
@@ -335,10 +335,41 @@ Content after the formula.`,
     expect(document.querySelectorAll('main')).toHaveLength(1);
     expect(document.getElementById('claude')).not.toBeNull();
     expect(screen.getByText(/^정밀 리뷰에서 검증합니다\./)).toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: '무료로 물어보기' })[0]).toHaveAttribute('href', '/');
+    expect(screen.getAllByRole('link', { name: '내 질문 작성하기' })[0]).toHaveAttribute('href', '/');
     expect(screen.getAllByRole('link', { name: '샘플 답변 보기' })[0]).toHaveAttribute('href', '/samples/graphrag-vs-rag');
     expect(screen.queryByText(/검색은 바로 시작할 수 있습니다/)).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: '집현전 샘플 답변' })).toHaveTextContent('GraphRAG가 기존 RAG보다 나은 경우는 언제야?');
+  });
+
+  it.each(['/ko/introduce/', '/introduce/'])('lets guests inspect each cited source and skip to content on %s', async path => {
+    renderWithAuth(path, <App />);
+    const main = await screen.findByRole('main');
+    const skip = screen.getByRole('link', { name: /본문 바로가기|Skip to (?:main )?content/i });
+    expect(skip).toHaveAttribute('href', '#main');
+    expect(main).toHaveAttribute('id', 'main');
+    expect(main).toHaveAttribute('tabindex', '-1');
+    const references = within(main).getByRole('group', { name: /인용 논문|Cited papers/i });
+    const [third, eighth] = within(references).getAllByRole('button');
+    expect(third).toHaveAccessibleName(/3/);
+    expect(eighth).toHaveAccessibleName(/8/);
+    const paper = document.getElementById(third.getAttribute('aria-controls')!)!;
+    expect(paper).toHaveAttribute('aria-live', 'polite');
+    expect(eighth).toHaveAttribute('aria-pressed', 'true');
+    expect(paper).toHaveTextContent('M. Berkan Sesen');
+    expect(within(paper).getByRole('link')).toHaveAttribute('href', 'https://doi.org/10.1101/2025.11.25.25341010');
+    fireEvent.click(third);
+    expect(third).toHaveAttribute('aria-pressed', 'true');
+    expect(eighth).toHaveAttribute('aria-pressed', 'false');
+    expect(paper).toHaveTextContent('Structured Knowledge for Multi-hop QA');
+    expect(within(paper).getByRole('link')).toHaveAttribute('href', 'https://doi.org/10.21203/rs.3.rs-8283065/v1');
+    fireEvent.click(eighth);
+    expect(paper).toHaveTextContent('complex clinical cases');
+    expect(main.querySelector('a[href="#outputs"]')).toBeTruthy();
+    expect(main.querySelector('a[href="#faq"]')).toBeTruthy();
+    expect(main.querySelector('#outputs a[href="https://arxiv.org/pdf/2602.05143v2#page=4"]')).toBeTruthy();
+    expect(main.querySelector('#outputs')!.compareDocumentPosition(main.querySelector('#workflow')!))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(main.querySelectorAll('a[href="/samples/graphrag-vs-rag"]')).toHaveLength(3);
   });
 
   it('supports BlogPage slug mode without first loading the list', async () => {

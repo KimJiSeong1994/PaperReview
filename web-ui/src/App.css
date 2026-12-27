@@ -246,6 +246,65 @@ body {
 
 }
 
+/* Let the introduction header and the consent notice reserve their own height. */
+.app-introduce > .app-header {
+  position: sticky;
+}
+
+.app-introduce .introduce-shell {
+  padding-top: 0;
+  scroll-margin-top: 80px;
+}
+
+@media (max-width: 760px) {
+  .app-introduce .app-header {
+    padding: 8px 10px;
+  }
+
+  .app-introduce .header-nav {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .app-introduce .header-right {
+    display: contents;
+  }
+
+  .app-introduce .header-actions {
+    margin-left: auto;
+  }
+
+  .app-introduce .header-utilities {
+    margin-left: 2px;
+  }
+
+  .app-introduce :is(.logo, .nav-btn, .language-tab, .theme-toggle) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .app-introduce .language-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px;
+    font-size: 11px;
+  }
+
+  .app-introduce .site-footer-column a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+/* On small screens the About icon would just reopen the current page. */
+@media (max-width: 379px) {
+  .app-introduce .nav-btn[aria-current="page"] {
+    display: none;
+  }
+}
+
 /* Below ~340px the six items an authenticated admin sees stop fitting once the
    gap is there — measured against a preview build, the theme toggle clips at
    330px and under, and is exactly flush at 320 without it. Give the space back
@@ -1669,11 +1728,11 @@ body {
   min-height: 0;
   overflow: hidden;
 }
+.app-introduce > .analytics-choice,
 .app:has(.home-shell) > .analytics-choice {
   position: static;
   display: flex;
   flex: none;
-  order: 2;
   width: 100%;
   padding: 10px max(18px, 3vw);
   gap: 16px;
@@ -1681,11 +1740,14 @@ body {
   align-items: center;
   border-radius: 0;
   border: 0;
-  border-top: 1px solid var(--wov-15);
   box-shadow: none;
 }
+.app-introduce > .analytics-choice { border-bottom: 1px solid var(--wov-15); }
+.app:has(.home-shell) > .analytics-choice { order: 2; border-top: 1px solid var(--wov-15); }
+.app-introduce .analytics-choice-actions,
 .app:has(.home-shell) .analytics-choice-actions { margin-top: 0; }
 @media (max-width: 720px) {
+  .app-introduce > .analytics-choice,
   .app:has(.home-shell) > .analytics-choice { flex-direction: column; align-items: stretch; gap: 6px; font-size: 12.5px; padding: 9px 16px; }
   .analytics-choice-actions button { flex: 1; min-height: 44px; }
 }

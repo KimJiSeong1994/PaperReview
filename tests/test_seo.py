@@ -500,7 +500,8 @@ def test_llms_txt_has_geo_sections(client: TestClient) -> None:
     assert "[한국어](https://jiphyeonjeon.kr/ko/introduce/)" in body
     assert "[Claude extension overview](https://jiphyeonjeon.kr/introduce/#claude)" in body
     assert "github.com/KimJiSeong1994/jiphyeonjeon-agent" in body
-    assert "quotation, paraphrase, inference, and unverified claims" in body
+    assert "verified, partially verified, unverified or contradicted claims" in body
+    assert "PDF highlights on request when paper text is available" in body
     # Published posts carry an ISO date (from created_at 2026-01-15).
     assert "(2026-01-15)" in body
 

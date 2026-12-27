@@ -8,10 +8,10 @@ import {
   YOUTUBE_CHANNEL_URL,
 } from '../components/siteFooterData';
 
-function renderFooter(entry = '/') {
+function renderFooter(entry = '/', locale: 'ko' | 'en' = 'ko') {
   return render(
     <MemoryRouter initialEntries={[entry]}>
-      <SiteFooter />
+      <SiteFooter locale={locale} />
     </MemoryRouter>,
   );
 }
@@ -73,5 +73,14 @@ describe('SiteFooter', () => {
       expect(container.querySelector('a[href="/introduce/"]')).toBeNull();
       unmount();
     }
+  });
+
+  it('labels Korean destinations before an English introduction visitor follows them', () => {
+    renderFooter('/introduce/', 'en');
+
+    expect(screen.getByRole('navigation', { name: 'Jiphyeonjeon' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ask about papers (Korean)' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'Browse articles (Korean)' })).toHaveAttribute('href', '/blog');
+    expect(screen.getByRole('link', { name: 'About Jiphyeonjeon' })).toHaveAttribute('href', '/introduce/');
   });
 });
