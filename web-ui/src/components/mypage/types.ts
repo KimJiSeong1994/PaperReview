@@ -9,6 +9,9 @@ export interface Bookmark {
   created_at: string;
   tags: string[];
   topic: string;
+  source_conversation_ids?: string[];
+  manual_conversation_id?: string | null;
+  paper_key?: string | null;
   has_notes?: boolean;
   has_citation_tree?: boolean;
   has_share?: boolean;

@@ -1,6 +1,6 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { getBookmarkDetail, getBookmarks, saveBookmarkFromPaper } from '../../api/bookmarks';
+import { getBookmarkDetail, getBookmarks, saveBookmarkFromPaper, setBookmarkConversation } from '../../api/bookmarks';
 import { useAuth } from '../../contexts/AuthContext';
 import type { Paper } from '../../types';
 import type { Bookmark } from '../mypage/types';
@@ -17,7 +17,7 @@ const SavedPapers = createContext<Saves | null>(null);
 
 // Matching titles alone can describe different papers. Verify the source
 // identifier on demand, before creating another standalone paper bookmark.
-async function savePaper(paper: Paper): Promise<string> {
+async function savePaper(paper: Paper, conversationId?: string): Promise<string> {
   const title = paper.title.trim().slice(0, 500);
   const data = await getBookmarks();
   const items: Bookmark[] = Array.isArray(data) ? data : data.bookmarks ?? [];
@@ -26,7 +26,10 @@ async function savePaper(paper: Paper): Promise<string> {
     const existing = (await getBookmarkDetail(candidate.id)).papers?.[0];
     const identity = ['doi', 'arxiv_id', 'openalex_id', 'semantic_scholar_id', 'pmid', 'url', 'pdf_url']
       .find(k => paper[k] && existing?.[k]);
-    if (identity && existing[identity] === paper[identity]) return candidate.id;
+    if (identity && existing[identity] === paper[identity]) {
+      if (conversationId) await setBookmarkConversation(candidate.id, conversationId, 'save');
+      return candidate.id;
+    }
   }
   const year = paperYear(paper.year);
   const result = await saveBookmarkFromPaper({
@@ -34,13 +37,18 @@ async function savePaper(paper: Paper): Promise<string> {
     venue: (paper.journal || paper.venue)?.slice(0, 500),
     doi: paper.doi, arxiv_id: paper.arxiv_id, openalex_id: paper.openalex_id,
     semantic_scholar_id: paper.semantic_scholar_id, pmid: paper.pmid,
-    pdf_url: paper.pdf_url, url: paper.url, topic: '저장한 논문',
+    pdf_url: paper.pdf_url, url: paper.url, topic: '저장한 논문', conversation_id: conversationId,
   });
   if (!result?.id) throw new Error('No bookmark id');
   return result.id;
 }
 
-export function SavePaperProvider({ children, onLogin }: { children: ReactNode; onLogin: () => void }) {
+export function SavePaperProvider({ children, onLogin, conversationId }: {
+  children: ReactNode;
+  onLogin: () => void;
+  /** Only live, private conversations supply this. Public samples never create links. */
+  conversationId?: string;
+}) {
   const auth = useAuth();
   const [entries, setEntries] = useState(new Map<string, string>());
   const pending = useRef(new Set<string>());
@@ -50,7 +58,7 @@ export function SavePaperProvider({ children, onLogin }: { children: ReactNode; 
     pending.current.add(key);
     const update = (value: string) => setEntries(prev => new Map(prev).set(key, value));
     update('pending');
-    try { update(await savePaper(paper)); }
+    try { update(await savePaper(paper, conversationId)); }
     catch { update('error'); }
     finally { pending.current.delete(key); }
   };

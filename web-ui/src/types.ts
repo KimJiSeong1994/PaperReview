@@ -124,6 +124,10 @@ export interface SearchResponse {
 // ── Conversations (home → /c/:id) ─────────────────────────────────────
 
 export interface ConversationSummary {
+  /** Only requested by the research library. */
+  last_question?: string | null;
+  bookmark_ids?: string[];
+  review_links?: { session_id: string; bookmark_id?: string | null; paper_key?: string | null }[];
   id: string;
   title: string;
   updated_at: string;

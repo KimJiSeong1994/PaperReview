@@ -162,6 +162,53 @@ def test_create_list_get_and_ownership(env):
     assert env.client.get("/api/me/conversations").json() == []
 
 
+def test_library_conversation_links_are_explicit_opt_in_and_owner_scoped(env):
+    created = env.client.post("/api/conversations", json={"message": "  첫 질문  "}).json()
+    conversation_id = created["id"]
+    env.db.append_turn(
+        conversation_id,
+        "assistant",
+        "답변",
+        blocks=[
+            {"type": "search_results", "papers": [{"title": "do not load"}]},
+            {"type": "review_started", "session_id": "review-1", "paper_key": "doi:10.1/x"},
+            {"type": "review_started", "session_id": "review-weak", "paper_key": "title only"},
+            {"type": "paper_pdf", "source": "bookmark", "bookmark_id": "bm-1"},
+            {"type": "pdf_highlights", "source": "bookmark", "bookmark_id": "bm-1"},
+            {"type": "bookmark_refs", "bookmarks": [
+                {"id": "bm-2", "session_id": "review-1"},
+                {"id": "bm-3", "session_id": "review-2", "paper_key": "provider:openalex:W1"},
+                {"id": "", "session_id": ""},
+            ]},
+        ],
+    )
+    env.db.append_turn(conversation_id, "user", "  후속   질문 " + "가" * 180)
+
+    compact = env.client.get("/api/me/conversations").json()[0]
+    assert set(compact) == {"id", "title", "updated_at", "turn_count", "last_intent"}
+
+    linked = env.client.get("/api/me/conversations?include_links=true").json()[0]
+    assert linked["last_question"] == ("후속 질문 " + "가" * 180)[:160]
+    assert linked["bookmark_ids"] == ["bm-1", "bm-2", "bm-3"]
+    assert linked["review_links"] == [
+        {"session_id": "review-1", "paper_key": "doi:10.1/x", "bookmark_id": "bm-2"},
+        {"session_id": "review-weak"},
+        {"session_id": "review-2", "bookmark_id": "bm-3", "paper_key": "provider:openalex:W1"},
+    ]
+
+    other = env.db.create_conversation("bob", "inc-b", "other")
+    env.db.append_turn(other["id"], "user", "other secret")
+    archived = env.db.create_conversation("alice", "inc-a", "archived")
+    env.db.append_turn(archived["id"], "user", "archived secret")
+    assert env.db.owns_active(conversation_id, "alice", "inc-a")
+    assert not env.db.owns_active(conversation_id, "alice", "another-incarnation")
+    assert not env.db.owns_active(other["id"], "alice", "inc-a")
+    env.db.archive(archived["id"], "alice", "inc-a")
+    assert not env.db.owns_active(archived["id"], "alice", "inc-a")
+    listed = env.client.get("/api/me/conversations?include_links=true").json()
+    assert [item["id"] for item in listed] == [conversation_id]
+
+
 def test_search_turn_stream_order_and_persistence(env):
     conv_id = env.client.post("/api/conversations", json={"message": "트랜스포머"}).json()["id"]
     events = _events(env.client, conv_id)

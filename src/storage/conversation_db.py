@@ -132,8 +132,21 @@ class ConversationDB:
                 conn.close()
         return conv
 
-    def list_conversations(self, username: str, incarnation: str, limit: int = 20) -> List[Dict[str, Any]]:
-        """Return non-archived conversations, newest first, with turn stats."""
+    def list_conversations(
+        self,
+        username: str,
+        incarnation: str,
+        limit: int = 20,
+        *,
+        include_links: bool = False,
+    ) -> List[Dict[str, Any]]:
+        """Return non-archived conversations, newest first, with turn stats.
+
+        ``include_links`` is an opt-in library projection. It reads only the
+        latest user question and the small block types that carry explicit
+        bookmark/review identities. Search-result and graph payloads stay in
+        the conversation detail endpoint.
+        """
         with self._lock:
             conn = self._connect()
             try:
@@ -151,9 +164,133 @@ class ConversationDB:
                     """,
                     (username, incarnation, limit),
                 ).fetchall()
+                result = [dict(row) for row in rows]
+                if include_links and result:
+                    self._add_library_links(conn, result)
             finally:
                 conn.close()
-        return [dict(r) for r in rows]
+        return result
+
+    def owns_active(self, conversation_id: str, username: str, incarnation: str) -> bool:
+        """Whether *conversation_id* is an active conversation of this account."""
+        with self._lock:
+            conn = self._connect()
+            try:
+                row = conn.execute(
+                    """SELECT 1 FROM conversations
+                         WHERE id = ? AND username = ? AND account_incarnation = ?
+                           AND archived = 0""",
+                    (conversation_id, username, incarnation),
+                ).fetchone()
+            finally:
+                conn.close()
+        return row is not None
+
+    @staticmethod
+    def _strong_paper_key(value: object) -> Optional[str]:
+        key = str(value or "").strip()
+        return key if key.startswith(("doi:", "arxiv:", "provider:")) else None
+
+    @classmethod
+    def _add_library_links(
+        cls, conn: sqlite3.Connection, conversations: List[Dict[str, Any]]
+    ) -> None:
+        """Attach explicit library relations with two owner-bounded batch reads."""
+        ids = [row["id"] for row in conversations]
+        placeholders = ",".join("?" for _ in ids)
+        questions = conn.execute(
+            f"""
+            SELECT conversation_id, content
+              FROM (
+                    SELECT conversation_id, content,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY conversation_id ORDER BY seq DESC
+                           ) AS position
+                      FROM turns
+                     WHERE role = 'user' AND conversation_id IN ({placeholders})
+                   )
+             WHERE position = 1
+            """,
+            ids,
+        ).fetchall()
+        last_questions = {
+            row["conversation_id"]: " ".join(str(row["content"] or "").split())[:160]
+            for row in questions
+        }
+
+        blocks = conn.execute(
+            f"""
+            SELECT t.conversation_id, b.value AS block_json
+              FROM turns t JOIN json_each(CASE WHEN json_valid(t.blocks_json)
+                                             THEN t.blocks_json ELSE '[]' END) b
+             WHERE t.conversation_id IN ({placeholders}) AND t.role = 'assistant'
+               AND t.blocks_json <> '[]'
+               AND (instr(t.blocks_json, '"bookmark_refs"') OR instr(t.blocks_json, '"review_started"')
+                    OR instr(t.blocks_json, '"bookmark_id"'))
+               AND CASE WHEN b.type = 'object' THEN json_extract(b.value, '$.type') END IN (
+                   'bookmark_refs', 'review_started', 'paper_pdf', 'pdf_highlights'
+               )
+             ORDER BY t.conversation_id, t.seq, CAST(b.key AS INTEGER)
+            """,
+            ids,
+        ).fetchall()
+        relations: Dict[str, Dict[str, Any]] = {
+            conversation_id: {"bookmark_ids": [], "reviews": {}}
+            for conversation_id in ids
+        }
+
+        def add_bookmark(relation: Dict[str, Any], value: object) -> Optional[str]:
+            bookmark_id = str(value or "").strip()
+            if bookmark_id and bookmark_id not in relation["bookmark_ids"]:
+                relation["bookmark_ids"].append(bookmark_id)
+            return bookmark_id or None
+
+        def add_review(
+            relation: Dict[str, Any], session: object, *,
+            bookmark_id: object = None, paper_key: object = None,
+        ) -> None:
+            session_id = str(session or "").strip()
+            if not session_id:
+                return
+            reviews = relation["reviews"]
+            if session_id not in reviews:
+                reviews[session_id] = {"session_id": session_id}
+            review = reviews[session_id]
+            bookmark = add_bookmark(relation, bookmark_id)
+            if bookmark and "bookmark_id" not in review:
+                review["bookmark_id"] = bookmark
+            strong_key = cls._strong_paper_key(paper_key)
+            if strong_key and "paper_key" not in review:
+                review["paper_key"] = strong_key
+
+        for row in blocks:
+            block = json.loads(row["block_json"])
+            relation = relations[row["conversation_id"]]
+            block_type = block.get("type")
+            if block_type == "bookmark_refs":
+                for bookmark in block.get("bookmarks") or []:
+                    if not isinstance(bookmark, dict):
+                        continue
+                    bookmark_id = add_bookmark(relation, bookmark.get("id"))
+                    add_review(
+                        relation, bookmark.get("session_id"), bookmark_id=bookmark_id,
+                        paper_key=bookmark.get("paper_key"),
+                    )
+                continue
+            bookmark_id = block.get("bookmark_id") if block.get("source") == "bookmark" else None
+            if bookmark_id:
+                add_bookmark(relation, bookmark_id)
+            if block_type == "review_started":
+                add_review(
+                    relation, block.get("session_id"), bookmark_id=bookmark_id,
+                    paper_key=block.get("paper_key"),
+                )
+
+        for conversation in conversations:
+            relation = relations[conversation["id"]]
+            conversation["last_question"] = last_questions.get(conversation["id"], "")
+            conversation["bookmark_ids"] = relation["bookmark_ids"]
+            conversation["review_links"] = list(relation["reviews"].values())
 
     def get_conversation(self, conversation_id: str, username: str, incarnation: str) -> Optional[Dict[str, Any]]:
         """Return the conversation with ordered turns, or None if not the caller's."""

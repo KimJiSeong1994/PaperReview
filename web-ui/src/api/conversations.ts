@@ -40,8 +40,9 @@ export const createConversation = async (message: string): Promise<CreatedConver
 export const fetchMyConversations = async (
   limit = 20,
   signal?: AbortSignal,
+  includeLinks = false,
 ): Promise<ConversationSummary[]> => {
-  const response = await api.get<ConversationSummary[]>('/api/me/conversations', { params: { limit }, signal });
+  const response = await api.get<ConversationSummary[]>('/api/me/conversations', { params: includeLinks ? { limit, include_links: true } : { limit }, signal });
   return Array.isArray(response.data) ? response.data : [];
 };
 

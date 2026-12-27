@@ -15,6 +15,7 @@ export const saveBookmark = async (request: {
 };
 
 export const saveBookmarkFromPaper = async (request: {
+  conversation_id?: string;
   title: string;
   authors: string[];
   year?: number;
@@ -35,8 +36,18 @@ export const saveBookmarkFromPaper = async (request: {
   return response.data;
 };
 
-export const getBookmarks = async (signal?: AbortSignal) => {
-  const response = await api.get('/api/bookmarks', { signal });
+export const setBookmarkConversation = async (
+  bookmarkId: string, conversationId: string | null, source: 'manual' | 'save' = 'manual',
+): Promise<void> => {
+  await api.patch(`/api/bookmarks/${encodeURIComponent(bookmarkId)}/conversation`, {
+    conversation_id: conversationId, source,
+  });
+};
+
+export const getBookmarks = async (signal?: AbortSignal, includeLinks = false) => {
+  const response = await api.get('/api/bookmarks', {
+    signal, params: includeLinks ? { include_links: true } : undefined,
+  });
   return response.data;
 };
 
