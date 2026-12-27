@@ -1,7 +1,7 @@
 # Design
 
 ## Source of truth
-Active, refreshed 2026-12-26. [Product design](docs/DESIGN.md) governs the whole site. This companion covers the research conversation in `web-ui/src/components/conversation/`, its reply composer and the shared paper list. Evidence comes from `data/samples/conversations/`, `app/assistant/turn_runner.py` (latest search and numbered references), `app/assistant/tools.py` (search blocks), and the rendered React views. The examples illustrate workflows, not usage frequencies.
+Active, refreshed 2026-12-27. [Product design](docs/DESIGN.md) governs the whole site. This companion covers the research conversation in `web-ui/src/components/conversation/`, its reply composer and the shared paper list. Evidence comes from `data/samples/conversations/`, `app/assistant/turn_runner.py` (latest search and numbered references), `app/assistant/tools.py` (search blocks), and the rendered React views. The examples illustrate workflows, not usage frequencies.
 
 ## Brand
 Use the site's calm, Korean-first academic voice. Retain the mascot, dark and light palettes, and verifiable links to papers. Avoid implying that viewing a paper changes the assistant's memory.
@@ -29,7 +29,9 @@ Reuse HomeComposer, HomeSidebar, PaperList and DetailPanel. ConversationPage own
 ## Paper relationships
 Use ReadingGraph only in the conversation artifact. Group papers by real links in the visible results. Curves represent similarity, dashed rings mark answer citations and numbers preserve the original search ranks. Explain the method on demand and keep unconnected papers accessible. Keep the map stable while selecting within the same results.
 
-Use dark navy or a light surface for the map, with teal for direct connections. Below the selected paper, offer up to two reading questions from directly linked papers. Respect the question and citations belonging to the specific answer. Mark the similarity path to the top search result only when a path exists. Keep comparisons editable and available only for the latest writable results.
+Carry the map’s navy or cool light surface and side margins through the selected paper and reading guide. Use teal for direct connections on the map. Repeat the selection ring next to the paper number. Use fine curves and the map’s teal and violet accents to distinguish the two reading questions. Keep similarity scores secondary and reserve the warm highlight for an active path to the first result. Stack the questions when the panel is too narrow for two readable columns.
+
+Below the selected paper, offer up to two reading questions from directly linked papers. Respect the question and citations belonging to the specific answer. Mark the similarity path to the top search result only when a path exists. Keep comparisons editable and available only for the latest writable results.
 
 ## Accessibility
 Aim for WCAG 2.2 AA. Provide visible focus, labeled ranks, keyboard tabs, native modal focus containment, Escape and focus restoration. Use text as well as color for incomplete searches. Respect reduced motion.
