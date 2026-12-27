@@ -146,22 +146,29 @@ async def _search_papers(t: Turn) -> None:
     except Exception:
         logger.exception("assistant graph build failed; continuing without graph")
 
-    tr._status(t.emit, "answer", "검색 결과를 요약하는 중…")
     previous = f"이전 검색어: {latest['query']}\n" if latest else ""
     constraints = user_excerpts(t.history, t.route.get("constraint_turns", ()))
     if constraints:
         previous += f"사용자가 밝힌 적용 조건 (논문 근거와 구분): {tr.as_data(constraints)}\n"
+    # A request with conditions is answered from the papers that meet them, not simply the top ranks.
+    check: Dict[str, Any] = {}
+    if (route.get("qualified") or constraints) and len(papers) > 1:
+        tr._status(t.emit, "answer", "요청 조건에 맞는 논문을 확인하는 중…")
+        check = await tr.check_fit(t.message, constraints, query, papers)
+    chosen = tr.summary_papers(check, len(papers))
+    system = tr._SEARCH_SUMMARY_PROMPT + (tr._FIT_SUMMARY_RULE if check else "")
+    listing = tr._paper_list(papers, tr.SUMMARY_PAPERS, SYNTHESIS_ABSTRACT_CHARS, chosen)
     messages = [
-        {"role": "system", "content": tr._with_memory(tr._SEARCH_SUMMARY_PROMPT, t.memory)},
+        {"role": "system", "content": tr._with_memory(system, t.memory)},
         {"role": "user", "content": (
             f"질문: {t.message}\n{previous}이번 검색어: {query}\n\n"
-            f"상위 논문:\n<papers>\n{tr._paper_list(papers, 8, SYNTHESIS_ABSTRACT_CHARS)}\n</papers>"
+            f"{tr.fit_note(check, chosen) if check else ''}"
+            f"상위 논문:\n<papers>\n{listing}\n</papers>"
         )},
     ]
     fallback = f"{len(papers)}편의 논문을 찾았습니다. 오른쪽 그래프와 목록에서 논문 사이의 관계를 살펴보세요."
-    summary, t.model = await tr._speak(
-        messages, fallback, t.emit, allowed=[str(i) for i in range(1, min(len(papers), 8) + 1)],
-    )
+    tr._status(t.emit, "answer", "검색 결과를 요약하는 중…")
+    summary, t.model = await tr._speak(messages, fallback, t.emit, allowed=[str(n) for n in chosen])
     t.content += summary
 
 
@@ -624,7 +631,8 @@ TOOLS: List[Tool] = [
         "논문이 필요한 요청. query 는 핵심 개념 2–3개만 담은 간결한 주제구 하나(2–8단어). 사용자 언어 그대로 쓰고"
         "(한국어는 한국어, 영어 기술 용어는 쓰인 그대로), 같은 단어 반복·요청어(논문, 찾아줘, 보여줘, paper, papers, find, show)·"
         "따옴표·연산자는 넣지 마세요. 검색 단계가 알아서 확장합니다. 이전 검색을 좁히는 말이면 이전 검색어와 합치고 "
-        "연도는 year_start/year_end 로.",
+        "연도는 year_start/year_end 로. 요청에 주제를 좁히는 한정어(특정 방법·데이터·평가 방식·실행 환경·기간·문서 "
+        "유형)가 있으면 qualified 를 true 로 하세요. query 는 지금처럼 그 한정어를 담아 씁니다.",
         ("장기 대화 기억 에이전트 메모리 논문 찾아줘", "그 중 2024년 이후만", "한국어 데이터로 한정해서"),
         _search_papers,
     ),

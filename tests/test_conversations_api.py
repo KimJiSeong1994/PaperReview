@@ -105,6 +105,11 @@ def env(tmp_path, monkeypatch):
             calls.setdefault("extract_inputs", []).append(kwargs["messages"])
             content = calls.get("extract", '{"items": []}')
             return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))], usage=None)
+        if kwargs["messages"][0]["content"] == turn_runner._FIT_PROMPT:
+            calls.setdefault("fit_inputs", []).append(kwargs["messages"])
+            if calls.get("fit") is None:
+                raise RuntimeError("check down")
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=calls["fit"]))], usage=None)
         calls["route_inputs"].append(kwargs["messages"])
         if calls.get("route") is None:
             raise RuntimeError("router down")
@@ -586,6 +591,102 @@ def test_same_search_as_previous_turn_is_not_rerun(env):
     env.calls["route"] = json.dumps({**route, "year_start": 2025})  # changed condition → runs
     assert any("block" in e for e in _events(env.client, conv_id, "2025년 이후만"))
     assert len(env.calls["search"]) == 2
+
+
+def _papers(count):
+    return {"openalex": [
+        {"result_key": f"k{i}", "_rank": i, "source": "openalex", "title": f"T{i}", "year": 2024, "abstract": f"abstract {i}"}
+        for i in range(1, count + 1)
+    ]}
+
+
+def _summary_numbers(env):
+    user = env.calls["llm"][-1][1]["content"]
+    return [line.split("]")[0] + "]" for line in user.split("<papers>")[1].splitlines() if line.startswith("[")]
+
+
+_QUALIFIED = {"tool": "search_papers", "query": "적은 라벨 의료 영상 분할", "qualified": True, "lead": "찾아볼게요."}
+
+
+def test_qualified_search_summarises_the_papers_that_meet_the_request(env, monkeypatch):
+    async def cites_chosen_and_unlisted(messages, emit):
+        env.calls["llm"].append(messages)
+        emit({"delta": "근거 [3] 그리고 [1]"})
+        return "근거 [3] 그리고 [1]"
+
+    monkeypatch.setattr(turn_runner, "stream_llm", cites_chosen_and_unlisted)
+    env.calls["search_response"] = _search_response(results=_papers(25))
+    env.calls["route"] = json.dumps(_QUALIFIED)
+    # Repeated, out-of-range and non-integer numbers are ignored; a paper in both lists counts as meeting the request.
+    env.calls["fit"] = json.dumps({"requirements": ["의료 영상 분할", "적은 라벨"], "yes": [9, 3, 3, 99, "4"], "no": [1, 9]})
+    conv_id = env.client.post("/api/conversations", json={"message": "라벨이 적은 의료 영상 분할 논문"}).json()["id"]
+    events = _events(env.client, conv_id)
+
+    check_input = env.calls["fit_inputs"][0][1]["content"]
+    assert "메시지: 라벨이 적은 의료 영상 분할 논문" in check_input
+    assert "[20] T20 (2024)" in check_input and "[21]" not in check_input  # only the top 20 are checked
+    system, user = (m["content"] for m in env.calls["llm"][-1])
+    assert turn_runner._FIT_SUMMARY_RULE in system
+    assert ("<fit>\n요청에서 읽은 요건: 의료 영상 분할; 적은 라벨\n요건 확인(상위 20편): 모두 충족 2편 — [3], [9]\n"
+            "초록으로 요건을 확인하지 못한 논문: [2], [4], [5], [6], [7], [8]\n</fit>\n") in user
+    assert _summary_numbers(env) == ["[3]", "[9]", "[2]", "[4]", "[5]", "[6]", "[7]", "[8]"]  # met first, off-request [1] left out
+    statuses = [e["status"] for e in events if "status" in e]
+    assert statuses[-2:] == ["요청 조건에 맞는 논문을 확인하는 중…", "검색 결과를 요약하는 중…"]
+    # A chosen paper may be cited; one the summary was not given is withheld by the citation guard.
+    turn = env.client.get(f"/api/conversations/{conv_id}").json()["turns"][-1]
+    assert turn["content"].endswith("근거 [3] 그리고 (출처 확인 필요)")
+    assert [p["result_key"] for p in turn["blocks"][0]["papers"]][:3] == ["k1", "k2", "k3"]  # the list keeps its order
+
+
+@pytest.mark.parametrize("fit", [None, "{}", '{"yes": "all"}', '{"yes": ["1", "2"]}', '{"yes": [25, 26]}'])
+def test_unusable_check_leaves_the_summary_as_it_was(env, fit):
+    env.calls["search_response"] = _search_response(results=_papers(10))
+    env.calls["route"] = json.dumps(_QUALIFIED)
+    env.calls["fit"] = fit
+    conv_id = env.client.post("/api/conversations", json={"message": "조건 있는 요청"}).json()["id"]
+    _events(env.client, conv_id)
+    system, user = (m["content"] for m in env.calls["llm"][-1])
+    assert _summary_numbers(env) == [f"[{i}]" for i in range(1, 9)]
+    assert "<fit>" not in user and turn_runner._FIT_SUMMARY_RULE not in system
+
+
+def test_check_that_finds_nothing_says_so_and_keeps_the_top_ranks(env):
+    env.calls["search_response"] = _search_response(results=_papers(10))
+    env.calls["route"] = json.dumps(_QUALIFIED)
+    env.calls["fit"] = json.dumps({"requirements": ["x"], "yes": [], "no": list(range(1, 11))})
+    conv_id = env.client.post("/api/conversations", json={"message": "조건 있는 요청"}).json()["id"]
+    _events(env.client, conv_id)
+    user = env.calls["llm"][-1][1]["content"]
+    assert _summary_numbers(env) == [f"[{i}]" for i in range(1, 9)]
+    assert "모두 충족 0편\n요청과 맞지 않는다고 본 논문: [1], [2], [3], [4], [5], [6], [7], [8]\n" in user
+
+
+def test_check_runs_only_for_a_qualified_search_with_something_to_choose_from(env):
+    plain = {**_QUALIFIED, "qualified": False}
+    for route, count in ((plain, 10), (_QUALIFIED, 1)):
+        env.calls["search_response"] = _search_response(results=_papers(count))
+        env.calls["route"] = json.dumps(route)
+        conv_id = env.client.post("/api/conversations", json={"message": "GraphRAG 논문"}).json()["id"]
+        events = _events(env.client, conv_id)
+        system, user = (m["content"] for m in env.calls["llm"][-1])
+        assert "fit_inputs" not in env.calls
+        assert [e["status"] for e in events if "status" in e][-1] == "검색 결과를 요약하는 중…"
+        assert _summary_numbers(env) == [f"[{i}]" for i in range(1, min(count, 8) + 1)]
+        assert "<fit>" not in user and turn_runner._FIT_SUMMARY_RULE not in system
+    # The flag belongs to a search; other actions never carry it.
+    assert turn_runner.finalize_route({"tool": "chat", "qualified": True}, "안녕", [])["qualified"] is False
+
+
+def test_carried_user_condition_triggers_the_check_without_the_flag(env):
+    env.calls["route"] = json.dumps({"tool": "chat", "lead": "", "constraint_turns": [1]})
+    conv_id = env.client.post("/api/conversations", json={"message": "내 실험은 GPU 한 장으로만 돌릴 수 있어"}).json()["id"]
+    _events(env.client, conv_id)
+    env.calls["search_response"] = _search_response(results=_papers(10))
+    env.calls["route"] = json.dumps({**_QUALIFIED, "qualified": False, "constraint_turns": [1], "refinement": True})
+    env.calls["fit"] = json.dumps({"requirements": ["미세조정", "GPU 한 장"], "yes": [2], "no": []})
+    _events(env.client, conv_id, "그 조건에서 쓸 수 있는 미세조정 방법 논문 찾아줘")
+    assert "사용자 조건:\n#1 내 실험은 GPU 한 장으로만 돌릴 수 있어" in env.calls["fit_inputs"][0][1]["content"]
+    assert _summary_numbers(env)[0] == "[2]"
 
 
 def test_bare_reply_after_review_reports_that_turns_own_session(env, monkeypatch):
