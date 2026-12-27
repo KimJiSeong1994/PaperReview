@@ -35,8 +35,8 @@ export const saveBookmarkFromPaper = async (request: {
   return response.data;
 };
 
-export const getBookmarks = async () => {
-  const response = await api.get('/api/bookmarks');
+export const getBookmarks = async (signal?: AbortSignal) => {
+  const response = await api.get('/api/bookmarks', { signal });
   return response.data;
 };
 

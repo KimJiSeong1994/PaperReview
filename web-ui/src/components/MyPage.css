@@ -105,9 +105,56 @@
   text-decoration: none;
 }
 
+.mypage-library-return {
+  color: var(--indigo);
+  font-weight: 600;
+}
+
 .mypage-nav-btn:hover {
   background: var(--wov-05);
   color: var(--text);
+}
+
+@media (max-width: 560px) {
+  .mypage-app-header {
+    padding-inline: 16px;
+  }
+
+  .mypage-brand-name {
+    display: none;
+  }
+
+  .mypage-header-actions {
+    gap: 4px;
+  }
+
+  .mypage-library-return {
+    padding-inline: 9px;
+  }
+
+  .mypage-header-actions > .mypage-nav-link:not(.mypage-library-return) {
+    width: 44px;
+    padding-inline: 0;
+    justify-content: center;
+  }
+
+  .mypage-agent-key {
+    font-size: 13px;
+    padding-inline: 6px;
+  }
+
+  .mypage-agent-key svg {
+    margin-right: 0 !important;
+  }
+
+  .mypage-nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
 }
 
 /* ===== 3-Panel Content ===== */
@@ -2485,13 +2532,6 @@
   width: min(920px, calc(100% - 32px));
   margin: 28px auto 60px;
 }
-.mypage-direct-review-back {
-  display: inline-flex;
-  margin-bottom: 18px;
-  color: var(--indigo);
-  text-underline-offset: 3px;
-}
-.mypage-direct-review-back:hover { text-decoration: underline; }
 .shared-view-paper-title {
   font-size: 0.84rem;
   font-weight: 500;
