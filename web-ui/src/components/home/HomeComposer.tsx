@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import type { Paper } from '../../types';
 
 export interface ReplyComposerHandle {
-  appendNumber: (rank: number) => void;
+  appendNumber: (rank: number, question?: string) => void;
 }
 
 interface HomeComposerProps {
@@ -56,8 +56,9 @@ function HomeComposer({
     : [];
 
   useImperativeHandle(replyRef, () => ({
-    appendNumber(rank) {
-      setQuery(current => `${current}${current && !/\s$/.test(current) ? ' ' : ''}${rank}번 `);
+    appendNumber(rank, question) {
+      const addition = question || `${rank}번 `;
+      setQuery(current => `${current}${current && !/\s$/.test(current) ? ' ' : ''}${addition}`);
       // A mobile materials dialog must close before the textarea can take focus.
       requestAnimationFrame(() => {
         const box = textareaRef.current;

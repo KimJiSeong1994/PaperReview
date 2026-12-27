@@ -53,12 +53,6 @@ vi.mock('../components/mypage/PaperViewerPanel', () => ({
 }));
 vi.mock('../api/me', () => ({ fetchMyReviewSessions: vi.fn().mockResolvedValue({ sessions: [], total: 0 }) }));
 vi.mock('../api/curriculum', () => ({ fetchCurricula: vi.fn().mockResolvedValue({ curricula: [] }) }));
-// Plotly does not render in jsdom; the panel's wiring is what this suite checks.
-vi.mock('../components/GraphView', () => ({
-  default: ({ selectedPaper }: { selectedPaper: Paper | null }) => (
-    <div data-testid="graph">graph:{selectedPaper?.title ?? 'none'}</div>
-  ),
-}));
 
 const papers: Paper[] = [
   { doc_id: 'd1', result_key: 'k1', title: 'GraphRAG Survey', authors: [], year: 2025, source: 'arxiv' },
@@ -118,7 +112,7 @@ describe('ConversationPage', () => {
 
     act(() => live!.onBlock({ type: 'graph', query_hash: 'h1', graph: { nodes: [], edges: [] } }));
     expect(screen.getByRole('complementary', { name: '연구 자료' })).toBeTruthy();
-    expect(await screen.findByTestId('graph')).toBeTruthy();
+    expect(await screen.findByRole('region', { name: '논문 관계 그래프' })).toBeTruthy();
 
     act(() => {
       live!.onDelta('두 편을 찾았어요. 특히 ');
@@ -128,7 +122,7 @@ describe('ConversationPage', () => {
     expect(screen.getByText('출처 2곳 · 2편 · 그래프')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '참고 논문 2: HippoRAG 2024, HippoRAG' }));
-    expect(screen.getByTestId('graph').textContent).toBe('graph:HippoRAG');
+    expect(within(screen.getByRole('region', { name: '논문 관계 그래프' })).getByTitle('HippoRAG')).toBeVisible();
 
     fireEvent.click(screen.getByRole('button', { name: '연구 자료' }));
     expect(screen.queryByRole('complementary', { name: '연구 자료' })).toBeNull();
@@ -279,6 +273,50 @@ describe('ConversationPage', () => {
     expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull();
   });
 
+  it('offers a comparison draft for real links and updates its reading context with the next answer', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: '그래프 RAG' });
+    const results = [...papers,
+      { doc_id: 'k3', title: 'Latency and Cost of Retrieval', authors: [] },
+      { doc_id: 'k4', title: 'Clinical cases', authors: [] },
+    ];
+    act(() => {
+      live!.onBlock({ type: 'search_results', query: 'q', total: 4, query_hash: 'h', partial: false, degraded: [], papers: results });
+      live!.onBlock({ type: 'graph', query_hash: 'h', graph: {
+        nodes: results.map((p, i) => ({ id: 'k' + (i + 1), title: p.title, x: i, y: i })),
+        edges: [
+          { source: 'k1', target: 'k2', weight: .8 },
+          { source: 'k1', target: 'k3', weight: .1 },
+          { source: 'k1', target: 'k4', weight: .4 },
+        ],
+      } });
+      live!.onDelta('시작 [1]');
+    });
+    expect(screen.queryByText('비교 질문 쓰기')).toBeNull();
+    act(() => live!.onDone({ turn_id: 'a', intent: 'search' }));
+    const first = screen.getByRole('button', { name: /^참고 논문 1:/ });
+    fireEvent.click(first);
+    const guide = screen.getByRole('region', { name: '함께 읽을 논문' });
+    const options = () => [...guide.querySelectorAll('.reading-branch')].map(el => el.getAttribute('data-rank'));
+    expect(options()).toEqual(['2', '4']);
+    const draft = screen.getByRole('textbox', { name: '이어서 물어보세요' });
+    fireEvent.change(draft, { target: { value: '비용이 궁금해' } });
+    fireEvent.keyDown(draft, { key: 'Enter' });
+    act(() => {
+      live!.onDelta('3번과 4번 [3][4]');
+      live!.onDone({ turn_id: 'b', intent: 'answer' });
+    });
+    expect(options()).toEqual(['3', '4']);
+    expect(guide).toHaveTextContent('어디에서 비용이 들까?');
+    fireEvent.change(draft, { target: { value: '기존 초안' } });
+    fireEvent.click(within(guide).getAllByText('비교 질문 쓰기')[0]);
+    expect(draft).toHaveValue('기존 초안 1번과 3번 논문을 비교해줘. 어디에서 비용이 들까?');
+    expect(streamTurn).toHaveBeenCalledTimes(2);
+    fireEvent.click(first);
+    expect(options()).toEqual(['2', '4']);
+  });
+
+
   it('keys results by turn, so the same query asked again cites and opens the newer results', async () => {
     renderPage();
     await screen.findByRole('heading', { name: '그래프 RAG' });
@@ -301,7 +339,7 @@ describe('ConversationPage', () => {
     });
     expect(screen.getByRole('complementary', { name: '연구 자료' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '참고 논문 1: HippoRAG 2024, HippoRAG' }));
-    expect((await screen.findByTestId('graph')).textContent).toBe('graph:HippoRAG');
+    expect(within(await screen.findByRole('region', { name: '논문 관계 그래프' })).getByTitle('HippoRAG')).toBeVisible();
   });
 
   it('keeps numbers tied to the latest search while inspecting a citation from an older one', async () => {
@@ -311,6 +349,9 @@ describe('ConversationPage', () => {
     expect(screen.queryByText('논문 번호 기준')).toBeNull();
     const finish = (id: string, query: string, paper: Paper) => act(() => {
       live!.onBlock({ type: 'search_results', query, total: 1, query_hash: 'same', partial: false, degraded: [], papers: [paper] });
+      live!.onBlock({ type: 'graph', query_hash: 'same', graph: {
+        nodes: [{ id: paper.result_key!, title: paper.title, x: 0, y: 0 }], edges: [],
+      } });
       live!.onDelta('결과 [1]');
       live!.onDone({ turn_id: id, intent: 'search' });
     });
@@ -323,6 +364,7 @@ describe('ConversationPage', () => {
     fireEvent.click(firstMarker);
     const context = screen.getByRole('button', { name: /논문 번호 기준.*다음 검색.*1편/ });
     expect(screen.getByText('이전 검색 결과')).toBeVisible();
+    expect(screen.getByRole('region', { name: '논문 관계 그래프' })).toHaveTextContent('GraphRAG Survey');
     expect(screen.queryByRole('button', { name: '질문에 1번 넣기' })).toBeNull();
     fireEvent.click(context);
     const list = screen.getByRole('list', { name: '검색된 논문' });

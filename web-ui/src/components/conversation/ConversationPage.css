@@ -1256,32 +1256,7 @@
   margin: 0;
 }
 
-/* The panel is narrower than the results page's graph column: give the graph header
-   its two-row layout (stats/caption, then view modes), as GraphView does below 900px. */
-.conv-artifact .graph-insight-bar {
-  flex-wrap: wrap;
-  row-gap: 6px;
-  padding: 6px 2px;
-}
-
-.conv-artifact .graph-insight-copy {
-  flex: 1 1 100%;
-  flex-wrap: wrap;
-  row-gap: 4px;
-}
-
-.conv-artifact .graph-selection-summary {
-  flex-wrap: wrap;
-  row-gap: 2px;
-}
-
-.conv-artifact .graph-selection-summary span {
-  flex-shrink: 1;
-}
-
-.conv-artifact .graph-selection-summary strong {
-  max-width: 100%;
-}
+.conv-artifact-close { margin-left: auto; }
 
 .conv-artifact-detail {
   position: relative;

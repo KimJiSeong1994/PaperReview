@@ -31,9 +31,6 @@ vi.mock('../analytics/events', () => ({
 }));
 vi.mock('../api/me', () => ({ fetchMyReviewSessions: vi.fn().mockResolvedValue({ sessions: [], total: 0 }) }));
 vi.mock('../api/curriculum', () => ({ fetchCurricula: vi.fn().mockResolvedValue({ curricula: [] }) }));
-vi.mock('../components/GraphView', () => ({
-  default: ({ papers }: { papers: Paper[] }) => <div data-testid="graph">graph:{papers.length}</div>,
-}));
 
 import { fetchSampleConversation } from '../api/samples';
 import { trackConversationStart, trackSampleCtaClick, trackSampleView } from '../analytics/events';
@@ -81,7 +78,10 @@ describe('SampleConversationPage', () => {
           content: '두 편을 찾았어요.\n\n전역 질문에는 GraphRAG가 유리합니다 [1].',
           blocks: [
             { type: 'search_results', query: 'q', total: 2, query_hash: 'h', partial: false, degraded: [], papers },
-            { type: 'graph', query_hash: 'h', graph: { nodes: [], edges: [] } },
+            { type: 'graph', query_hash: 'h', graph: {
+              nodes: papers.map((p, i) => ({ id: p.result_key!, title: p.title, x: i, y: 0 })),
+              edges: [{ source: 'k1', target: 'k2', weight: .4 }],
+            } },
           ],
         },
       ],
@@ -97,8 +97,10 @@ describe('SampleConversationPage', () => {
     expect(within(screen.getByRole('region', { name: '참고 논문' })).getByText('From Local to Global')).toBeTruthy();
 
     const artifact = screen.getByRole('complementary', { name: '연구 자료' });
-    expect(await within(artifact).findByTestId('graph')).toBeTruthy();
+    expect(await within(artifact).findByRole('region', { name: '논문 관계 그래프' })).toBeTruthy();
 
+    expect(within(artifact).getByRole('region', { name: '함께 읽을 논문' })).toHaveTextContent('유사도 0.400');
+    expect(within(artifact).queryByText('비교 질문 쓰기')).toBeNull();
     expect(screen.queryByRole('textbox', { name: '이어서 물어보세요' })).toBeNull();
     // A guest's sidebar here ends with the sign-in card.
     const signin = document.querySelector('.home-signin') as HTMLElement;
