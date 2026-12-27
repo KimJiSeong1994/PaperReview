@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ConversationPage from '../components/conversation/ConversationPage';
 import { fetchConversation, streamTurn, type TurnStreamHandlers } from '../api/conversations';
@@ -67,10 +67,13 @@ const setViewport = (wide: boolean) => vi.stubGlobal('matchMedia', (query: strin
 let live: TurnStreamHandlers | null = null;
 
 function renderPage(state: unknown = { run: true }) {
+  function StateProbe() {
+    return <div data-testid="navigation-state">{JSON.stringify(useLocation().state)}</div>;
+  }
   return render(
     <MemoryRouter initialEntries={[{ pathname: '/c/conv-1', state }]}>
       <Routes>
-        <Route path="/c/:id" element={<ConversationPage id="conv-1" />} />
+        <Route path="/c/:id" element={<><ConversationPage id="conv-1" /><StateProbe /></>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -82,6 +85,7 @@ describe('ConversationPage', () => {
   beforeEach(() => {
     setViewport(true);
     storage.clear();
+    sessionStorage.clear();
     live = null;
     vi.mocked(streamTurn).mockReset().mockImplementation(async (_id, _message, handlers) => { live = handlers; });
     vi.mocked(fetchConversation).mockReset().mockResolvedValue({
@@ -94,6 +98,64 @@ describe('ConversationPage', () => {
         created_at: '2026-10-31T00:00:00Z',
       }],
     });
+  });
+
+  it('opens a My Research follow-up as an editable one-shot draft without sending it', async () => {
+    setViewport(false);
+    renderPage({ libraryDraft: '이 리뷰에서 빠진 조건을 근거와 함께 정리해 줘.' });
+
+    const box = await screen.findByRole('textbox', { name: '이어서 물어보세요' });
+    expect(box).toHaveValue('이 리뷰에서 빠진 조건을 근거와 함께 정리해 줘.');
+    expect(box).not.toBeDisabled();
+    expect(streamTurn).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId('navigation-state')).toHaveTextContent('null'));
+
+    fireEvent.change(box, { target: { value: '사용자가 수정한 후속 질문' } });
+    expect(box).toHaveValue('사용자가 수정한 후속 질문');
+  });
+
+  it('preserves an existing conversation draft instead of replacing it with a library suggestion', async () => {
+    sessionStorage.setItem(`jh.composerDraft:reply:guest:${window.location.pathname}`, '이미 작성하던 질문');
+    renderPage({ libraryDraft: '라이브러리가 제안한 질문' });
+
+    expect(await screen.findByRole('textbox', { name: '이어서 물어보세요' })).toHaveValue('이미 작성하던 질문');
+    expect(streamTurn).not.toHaveBeenCalled();
+  });
+
+  it('keeps a linked review sheet closed on mobile while its follow-up draft is editable', async () => {
+    setViewport(false);
+    renderPage({
+      libraryDraft: '리뷰 결과를 바탕으로 다음 실험 조건을 정리해 줘.',
+      openReview: 'rev-bm',
+      openReviewTitle: 'GraphRAG 서베이',
+    });
+
+    expect(await screen.findByRole('textbox', { name: '이어서 물어보세요' }))
+      .toHaveValue('리뷰 결과를 바탕으로 다음 실험 조건을 정리해 줘.');
+    expect(screen.queryByRole('complementary', { name: '연구 자료' })).toBeNull();
+    expect(streamTurn).not.toHaveBeenCalled();
+  });
+
+  it('prioritizes a linked review over the graph restored with the conversation', async () => {
+    vi.mocked(fetchConversation).mockResolvedValueOnce({
+      id: 'conv-1', title: '그래프 RAG', created_at: '', updated_at: '',
+      turns: [
+        { id: 'u', seq: 1, role: 'user', content: '그래프 RAG', blocks: [], intent: null, status: 'done', created_at: '' },
+        { id: 'a', seq: 2, role: 'assistant', content: '근거 [1]', intent: 'search', status: 'done', created_at: '',
+          blocks: [
+            { type: 'search_results', query: 'q', total: 2, query_hash: 'h', partial: false, degraded: [], papers },
+            { type: 'graph', query_hash: 'h', graph: { nodes: [], edges: [] } },
+          ] },
+      ],
+    });
+    vi.mocked(getReviewReport).mockResolvedValue({
+      session_id: 'rev-bm', report_markdown: '리뷰 결과', num_papers: 1, created_at: '',
+    });
+    reviewApi.getVerificationDetail.mockResolvedValue({ claims: [] });
+    renderPage({ libraryDraft: '근거를 다시 확인해 줘', openReview: 'rev-bm', openReviewTitle: '리뷰' });
+    await screen.findByRole('heading', { name: '그래프 RAG' });
+    expect(screen.getByRole('tab', { name: '리뷰' })).toHaveAttribute('aria-selected', 'true');
+    expect(streamTurn).not.toHaveBeenCalled();
   });
 
   it('runs the pending turn, streams status, results, graph and answer into the thread and artifact', async () => {

@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { getBookmarks } from '../../api/bookmarks';
+import { getBookmarks, setBookmarkConversation } from '../../api/bookmarks';
 import { fetchMyConversations } from '../../api/conversations';
 import { fetchMyReviewSessions } from '../../api/me';
 import type { Bookmark } from '../mypage/types';
 
-const history = (signal: AbortSignal) => fetchMyConversations(100, signal);
-const saved = async (signal: AbortSignal): Promise<Bookmark[]> => (await getBookmarks(signal)).bookmarks;
+const history = (signal: AbortSignal) => fetchMyConversations(100, signal, true);
+const saved = async (signal: AbortSignal): Promise<Bookmark[]> => (await getBookmarks(signal, true)).bookmarks;
 const reviews = (signal: AbortSignal) => fetchMyReviewSessions(20, signal);
 
 // A slow or failed source must not delay the others or force them to refetch.
@@ -32,9 +32,15 @@ function useSource<T>(load: (signal: AbortSignal) => Promise<T>) {
     setAttempt(value => value + 1);
   }
 
-  return { data, status, reload };
+  return { data, status, reload, setData };
 }
 
 export function useResearchLibrary() {
-  return { history: useSource(history), saved: useSource(saved), reviews: useSource(reviews) };
+  const bookmarks = useSource(saved);
+  async function linkBookmark(bookmarkId: string, conversationId: string | null) {
+    await setBookmarkConversation(bookmarkId, conversationId);
+    bookmarks.setData(list => list?.map(item => item.id === bookmarkId
+      ? { ...item, manual_conversation_id: conversationId } : item));
+  }
+  return { history: useSource(history), saved: bookmarks, reviews: useSource(reviews), linkBookmark };
 }

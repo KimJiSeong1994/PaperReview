@@ -233,7 +233,8 @@ function MyPage({ onBack }: MyPageProps) {
             <span className="mypage-brand-name">Jiphyeonjeon</span>
           </div>
           <div className="mypage-header-actions">
-            <Link className="mypage-nav-btn mypage-nav-link mypage-library-return" to={returnTo}>
+            <Link className="mypage-nav-btn mypage-nav-link mypage-library-return" to={returnTo}
+              state={location.state?.libraryContext}>
               <span aria-hidden="true">←</span>
               {returnCopy}
             </Link>

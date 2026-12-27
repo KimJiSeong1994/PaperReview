@@ -18,7 +18,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -46,7 +46,8 @@ from src.storage.bookmark_db import bookmark_belongs_to_account
 from src.storage.user_db import AccountLifecycleError
 from src.recommendation_attribution import attribute_recommendation_outcome
 from .deps.auth import AuthenticatedPrincipal, get_authenticated_principal
-from .deps.storage import _get_user_db, _get_bookmark_db
+from .deps.storage import _get_user_db, _get_bookmark_db, _get_conversation_db
+from src.utils.paper_utils import generate_result_key
 
 router = APIRouter(prefix="/api", tags=["bookmarks"])
 
@@ -191,6 +192,12 @@ class BookmarkFromPaperRequest(BaseModel):
     source_curriculum: Optional[str] = Field(None, max_length=500)
     topic: str = Field("Curriculum Papers", max_length=100)
     tags: List[str] = Field(default_factory=list, max_length=50)
+    conversation_id: Optional[str] = Field(None, max_length=200)
+
+
+class BookmarkConversationUpdateRequest(BaseModel):
+    conversation_id: Optional[str] = Field(None, max_length=200)
+    source: Literal["manual", "save"] = "manual"
 
 
 class BulkDeleteBookmarksRequest(BaseModel):
@@ -293,6 +300,13 @@ async def create_bookmark_from_paper(
         f"bm_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}"
     )
 
+    if payload.conversation_id and not _get_conversation_db().owns_active(
+        payload.conversation_id,
+        principal.username,
+        principal.account_incarnation,
+    ):
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
     report_lines = [f"# {payload.title}\n"]
     if payload.authors:
         report_lines.append(f"**Authors**: {', '.join(payload.authors)}\n")
@@ -330,6 +344,9 @@ async def create_bookmark_from_paper(
         "created_at": datetime.now().isoformat(),
         "tags": payload.tags or (["curriculum"] if payload.source_curriculum else []),
         "topic": payload.topic,
+        "source_conversation_ids": (
+            [payload.conversation_id] if payload.conversation_id else []
+        ),
     }
 
     with _modify_owned(principal) as data:
@@ -365,6 +382,7 @@ async def create_bookmark_from_paper(
 @router.get("/bookmarks")
 async def list_bookmarks(
     principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
+    include_links: bool = False,
 ):
     """List bookmarks for the current user (summary only)."""
     with _account_guard(principal) as account:
@@ -373,25 +391,106 @@ async def list_bookmarks(
             for bm in load_bookmarks_for_user(principal.username, include_reports=False)
             if _belongs(bm, principal, account)
         ]
-    return {
-        "bookmarks": [
-            {
-                "id": bm.get("id", ""),
-                "title": bm.get("title", ""),
-                "session_id": bm.get("session_id", ""),
-                "query": bm.get("query", ""),
-                "num_papers": bm.get("num_papers", 0),
-                "created_at": bm.get("created_at", ""),
-                "tags": bm.get("tags", []),
-                "topic": bm.get("topic", "General"),
-                "has_notes": bool((bm.get("notes") or "").strip())
-                or bool(bm.get("highlights", [])),
-                "has_citation_tree": bool(bm.get("citation_tree")),
-                "has_share": bool(bm.get("share")),
-            }
-            for bm in user_bookmarks
-        ]
-    }
+    bookmarks = []
+    for bm in user_bookmarks:
+        summary = {
+            "id": bm.get("id", ""),
+            "title": bm.get("title", ""),
+            "session_id": bm.get("session_id", ""),
+            "query": bm.get("query", ""),
+            "num_papers": bm.get("num_papers", 0),
+            "created_at": bm.get("created_at", ""),
+            "tags": bm.get("tags", []),
+            "topic": bm.get("topic", "General"),
+            "has_notes": bool((bm.get("notes") or "").strip())
+            or bool(bm.get("highlights", [])),
+            "has_citation_tree": bool(bm.get("citation_tree")),
+            "has_share": bool(bm.get("share")),
+        }
+        if include_links:
+            source_ids = bm.get("source_conversation_ids")
+            summary.update(
+                source_conversation_ids=(
+                    list(
+                        dict.fromkeys(
+                            value
+                            for value in source_ids
+                            if isinstance(value, str) and value
+                        )
+                    )
+                    if isinstance(source_ids, list)
+                    else []
+                ),
+                manual_conversation_id=(
+                    bm.get("manual_conversation_id")
+                    if isinstance(bm.get("manual_conversation_id"), str)
+                    and bm.get("manual_conversation_id")
+                    else None
+                ),
+                paper_key=_strong_single_paper_key(bm),
+            )
+        bookmarks.append(summary)
+    return {"bookmarks": bookmarks}
+
+
+def _strong_single_paper_key(bookmark: dict) -> Optional[str]:
+    """Return only an externally grounded identity for a single-paper save."""
+    papers = bookmark.get("papers")
+    if (
+        not isinstance(papers, list)
+        or len(papers) != 1
+        or not isinstance(papers[0], dict)
+    ):
+        return None
+    key = generate_result_key(papers[0])
+    return key if key.startswith(("doi:", "arxiv:", "provider:")) else None
+
+
+@router.patch("/bookmarks/{bookmark_id}/conversation")
+@limiter.limit("30/minute")
+async def update_bookmark_conversation(
+    request: Request,
+    bookmark_id: str,
+    payload: BookmarkConversationUpdateRequest,
+    principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
+):
+    """Attach an owned bookmark to an owned, active conversation."""
+    conversation_id = (
+        payload.conversation_id.strip() if payload.conversation_id else None
+    )
+    if payload.source == "save" and not conversation_id:
+        raise HTTPException(
+            status_code=422, detail="Save source requires a conversation"
+        )
+    if conversation_id and not _get_conversation_db().owns_active(
+        conversation_id,
+        principal.username,
+        principal.account_incarnation,
+    ):
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    with _modify_owned(principal) as data:
+        bookmark = next(
+            (bm for bm in data["bookmarks"] if bm.get("id") == bookmark_id), None
+        )
+        if bookmark is None:
+            raise HTTPException(status_code=404, detail="Bookmark not found")
+        if payload.source == "manual":
+            if conversation_id:
+                bookmark["manual_conversation_id"] = conversation_id
+            else:
+                bookmark.pop("manual_conversation_id", None)
+        else:
+            source_ids = bookmark.get("source_conversation_ids")
+            source_ids = (
+                [value for value in source_ids if isinstance(value, str) and value]
+                if isinstance(source_ids, list)
+                else []
+            )
+            bookmark["source_conversation_ids"] = list(
+                dict.fromkeys([*source_ids, conversation_id])
+            )
+    return {"success": True}
 
 
 @router.get("/bookmarks/{bookmark_id}")

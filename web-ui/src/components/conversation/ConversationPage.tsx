@@ -115,6 +115,8 @@ interface NavState {
   run?: boolean;
   openReview?: string | null;
   openReviewTitle?: string;
+  /** Editable follow-up suggested by My Research. It is never sent automatically. */
+  libraryDraft?: string;
 }
 
 /** One saved conversation: the live thread with a follow-up composer. */
@@ -128,9 +130,12 @@ function ConversationPage({ id }: ConversationPageProps) {
   const replyRef = useRef<ReplyComposerHandle>(null);
   const { conversation, turns, loadError, streaming, liveStatus, send, stop, retry, reload } = useConversation(id, runOnLoad);
 
-  // The run flag is one-shot: a reload of this entry must not re-run the turn.
+  // Navigation handoff is one-shot. Keep this render's snapshot, then clear
+  // history state so reload/back cannot re-run a turn or reapply a library draft.
   useEffect(() => {
-    if (runOnLoad) navigate(location.pathname, { replace: true, state: null });
+    if (runOnLoad || navState.openReview || navState.libraryDraft) {
+      navigate(location.pathname, { replace: true, state: null });
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -151,7 +156,7 @@ function ConversationPage({ id }: ConversationPageProps) {
           variant="reply"
           replyRef={replyRef}
           replyPapers={resultsOf(turns).at(-1)?.search.papers}
-          initialQuery=""
+          initialQuery={navState.libraryDraft ?? ''}
           onSearch={send}
           guidanceMessage={null}
           guidanceSticky={false}
@@ -208,7 +213,9 @@ export function ConversationView({
   // Opening a past citation is a viewing preference for this result set only.
   const [selection, setSelection] = useState<{ latestSeq: number; seq: number; key: string | null; answerSeq?: number; questionId?: string } | null>(null);
   const [artifactPref, setArtifactPref] = useState<{ artifactSeq: number; open: boolean } | null>(
-    () => (navState.openReview ? { artifactSeq: -1, open: true } : null),
+    () => (navState.openReview
+      ? { artifactSeq: -1, open: !(navState.libraryDraft && !wide) }
+      : null),
   );
   const [tabPref, setTabPref] = useState<{ artifactSeq: number; tab: ArtifactTab } | null>(
     () => (navState.openReview ? { artifactSeq: -1, tab: 'review' } : null),
@@ -252,7 +259,11 @@ export function ConversationView({
     : latestArtifactSeq >= 0 && wide;
   const autoTab: ArtifactTab = latestArtifactSeq >= 0 && latestArtifactSeq === latestPdfSeq
     ? 'pdf' : reading.cited.length ? 'evidence' : 'graph';
-  const preferred = tabPref?.artifactSeq === latestArtifactSeq ? tabPref.tab : autoTab;
+  // The saved graph/PDF arrives after the navigation target. Keep the requested
+  // review selected until an explicit tab change or a newly generated artifact.
+  const restoredReview = navState.libraryDraft && navState.openReview &&
+    tabPref?.artifactSeq === -1 && latestArtifactSeq <= (conversation?.turns.at(-1)?.seq ?? -1);
+  const preferred = tabPref && (tabPref.artifactSeq === latestArtifactSeq || restoredReview) ? tabPref.tab : autoTab;
   const tab = preferred === 'evidence' && !reading.cited.length ? 'list' : preferred;
   const setTab = (next: ArtifactTab) => setTabPref({ artifactSeq: latestArtifactSeq, tab: next });
   const liveSeq = turns.find(turn => turn.id === 'live')?.seq;
@@ -583,7 +594,7 @@ export function ConversationView({
   };
 
   return (
-    <SavePaperProvider onLogin={() => { if (!wide) setArtifactOpen(false); }}>
+    <SavePaperProvider conversationId={isSample ? undefined : id} onLogin={() => { if (!wide) setArtifactOpen(false); }}>
       <div className={`home-shell conv-shell${artifactOpen ? ' has-artifact' : ''}`}>
       <HomeSidebar onNew={() => navigate('/')} onAsk={ask} activeConversationId={id} activeConversationTitle={conversation?.title} sampleLinks={sampleLinks} />
 

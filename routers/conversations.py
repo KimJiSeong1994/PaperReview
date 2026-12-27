@@ -148,10 +148,16 @@ async def run_turn(
 async def list_my_conversations(
     limit: int = Query(default=20, ge=1, le=100),
     principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
+    include_links: bool = False,
 ):
-    """List the caller's non-archived conversations, newest first."""
+    """List the caller's non-archived conversations, newest first.
+
+    The library opts into explicit bookmark/review links. Other consumers keep
+    the original compact response.
+    """
     return _get_conversation_db().list_conversations(
-        principal.username, principal.account_incarnation, limit
+        principal.username, principal.account_incarnation, limit,
+        include_links=include_links,
     )
 
 

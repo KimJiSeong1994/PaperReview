@@ -1,11 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ResearchLibrary from '../components/home/ResearchLibrary';
 import { exportSources } from '../components/conversation/exportSources';
 import { paperOverview } from '../components/conversation/paperOverview';
 import SavePaperButton, { SavePaperProvider } from '../components/conversation/SavePaperButton';
-import { getBookmarks, getBookmarkDetail, saveBookmarkFromPaper } from '../api/bookmarks';
+import { getBookmarks, getBookmarkDetail, saveBookmarkFromPaper, setBookmarkConversation } from '../api/bookmarks';
 import { fetchMyConversations } from '../api/conversations';
 import { fetchMyReviewSessions } from '../api/me';
 import type { Paper } from '../types';
@@ -13,7 +13,7 @@ import type { Paper } from '../types';
 const auth = vi.hoisted(() => ({ isAuthenticated: true, setShowLoginModal: vi.fn(), userRole: 'user', logout: vi.fn() }));
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => auth }));
 vi.mock('../api/bookmarks', () => ({
-  getBookmarks: vi.fn(), getBookmarkDetail: vi.fn(), saveBookmarkFromPaper: vi.fn(),
+  getBookmarks: vi.fn(), getBookmarkDetail: vi.fn(), saveBookmarkFromPaper: vi.fn(), setBookmarkConversation: vi.fn(),
 }));
 vi.mock('../api/conversations', () => ({ fetchMyConversations: vi.fn().mockResolvedValue([
   { id: 'thread-42', title: '내 연구 기록', updated_at: '2026-10-15', turn_count: 6 },
@@ -30,6 +30,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   auth.isAuthenticated = true;
   vi.mocked(getBookmarks).mockResolvedValue({ bookmarks: [{ id: 'bk1', title: 'Alpha', num_papers: 1, session_id: '', created_at: '', topic: '논문' }] });
+  vi.mocked(setBookmarkConversation).mockResolvedValue(undefined);
 });
 describe('research workspace', () => {
   it('opens the saved thread, each named review and the selected bookmark by identity', async () => {
@@ -95,6 +96,59 @@ describe('research workspace', () => {
     expect(page.queryByText('일치하는 연구 기록이 없습니다.')).toBeNull();
   });
 
+  it('keeps the selected thread and shows only its saved items and reviews in both directions', async () => {
+    vi.mocked(fetchMyConversations).mockResolvedValueOnce([{
+      id: 'c 1', title: '기준 질문', last_question: '재현할 수 있나?', updated_at: '', turn_count: 8, last_intent: null,
+      review_links: [{ session_id: 'rev-a', bookmark_id: 'bk1' }],
+    }]);
+    function Destination() {
+      const location = useLocation();
+      return <output data-testid="destination">{JSON.stringify([location.pathname, location.state])}</output>;
+    }
+    render(<MemoryRouter initialEntries={['/mypage?library=history']}><ResearchLibrary /><Destination /></MemoryRouter>);
+    const main = within(screen.getByRole('main'));
+    fireEvent.click(await main.findByRole('button', { name: /저장 자료 1건/ }));
+    expect(main.getByRole('link', { name: /Alpha/ })).toBeInTheDocument();
+    expect(main.getByRole('link', { name: /딥리뷰 1/ })).toBeInTheDocument();
+    fireEvent.click(main.getByRole('button', { name: /딥리뷰 보기/ }));
+    expect(main.queryByRole('link', { name: /둘째 리뷰/ })).toBeNull();
+    expect(main.getByRole('link', { name: /첫 리뷰/ })).toHaveAttribute('href', '/mypage?review=rev-a');
+    fireEvent.click(main.getByRole('button', { name: /연결 자료 보기/ }));
+    expect(main.getByRole('link', { name: /Alpha/ })).toBeInTheDocument();
+    fireEvent.click(main.getByRole('link', { name: /딥리뷰 1/ }));
+    fireEvent.click(main.getByRole('button', { name: /이어서 묻기/ }));
+    const [path, state] = JSON.parse(screen.getByTestId('destination').textContent!);
+    expect(path).toBe('/c/c%201');
+    expect(state).toMatchObject({ openReview: 'rev-a', libraryDraft: expect.stringContaining('첫 리뷰') });
+    expect(state.run).toBeUndefined();
+  });
+
+  it('changes tabs without clearing the search and only updates manual links after a successful save', async () => {
+    render(<MemoryRouter initialEntries={['/mypage?library=saved']}><ResearchLibrary /></MemoryRouter>);
+    const main = within(screen.getByRole('main'));
+    await main.findByRole('link', { name: /Alpha/ });
+    const input = main.getByRole('searchbox');
+    fireEvent.change(input, { target: { value: 'Alpha' } });
+    fireEvent.click(main.getByRole('link', { name: /딥리뷰 0/ }));
+    expect(input).toHaveValue('Alpha');
+    fireEvent.click(within(main.getByRole('navigation')).getByRole('link', { name: /저장한 논문 1/ }));
+    fireEvent.click(main.getByRole('button', { name: '대화에 연결하기' }));
+    vi.mocked(setBookmarkConversation).mockRejectedValueOnce(new Error('offline'));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.click(dialog.getByRole('button', { name: /내 연구 기록/ }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('연결을 변경하지 못했습니다');
+    fireEvent.click(dialog.getByRole('button', { name: /내 연구 기록/ }));
+    await main.findByRole('button', { name: '연결 변경' });
+    expect(setBookmarkConversation).toHaveBeenCalledWith('bk1', 'thread-42');
+    fireEvent.click(main.getByRole('button', { name: '연결 변경' }));
+    fireEvent.click(screen.getByRole('button', { name: '직접 연결 해제' }));
+    await waitFor(() => expect(main.queryByRole('link', { name: /Alpha/ })).toBeNull());
+    expect(setBookmarkConversation).toHaveBeenLastCalledWith('bk1', null);
+    fireEvent.click(main.getByRole('button', { name: '전체 연구' }));
+    expect(input).toHaveValue('Alpha');
+    expect(main.getByRole('link', { name: /Alpha/ })).toBeInTheDocument();
+  });
+
   it('reuses an existing matched paper and prevents double submission', async () => {
     vi.mocked(getBookmarkDetail).mockResolvedValue({ papers: [papers[0]] });
     vi.mocked(saveBookmarkFromPaper).mockResolvedValue({ id: 'bk2' });
@@ -104,6 +158,7 @@ describe('research workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: /논문 저장 · Alpha/ }));
     expect(await screen.findByRole('link', { name: /저장한 논문 열기 · Alpha/ })).toHaveAttribute('href', '/mypage?bookmark=bk1');
     expect(saveBookmarkFromPaper).not.toHaveBeenCalled();
+    expect(setBookmarkConversation).not.toHaveBeenCalled();
     const save = screen.getByRole('button', { name: /논문 저장 · Beta/ });
     fireEvent.click(save);
     fireEvent.click(save);
@@ -120,6 +175,36 @@ describe('research workspace', () => {
     expect(auth.setShowLoginModal).toHaveBeenCalledWith(true);
     expect(getBookmarks).not.toHaveBeenCalled();
     expect(saveBookmarkFromPaper).not.toHaveBeenCalled();
+  });
+
+  it('links both a reused and a new paper save to the live conversation', async () => {
+    vi.mocked(getBookmarkDetail).mockResolvedValue({ papers: [papers[0]] });
+    vi.mocked(saveBookmarkFromPaper).mockResolvedValue({ id: 'bk-new' });
+    render(<MemoryRouter><SavePaperProvider conversationId="conv-7" onLogin={vi.fn()}>
+      <SavePaperButton paper={papers[0]} /><SavePaperButton paper={papers[1]} />
+    </SavePaperProvider></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole('button', { name: /논문 저장 · Alpha/ }));
+    await screen.findByRole('link', { name: /저장한 논문 열기 · Alpha/ });
+    expect(setBookmarkConversation).toHaveBeenCalledWith('bk1', 'conv-7', 'save');
+
+    fireEvent.click(screen.getByRole('button', { name: /논문 저장 · Beta/ }));
+    await screen.findByRole('link', { name: /저장한 논문 열기 · Beta/ });
+    expect(saveBookmarkFromPaper).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Beta', conversation_id: 'conv-7',
+    }));
+  });
+
+  it('does not present a reused paper as saved when linking it fails', async () => {
+    vi.mocked(getBookmarkDetail).mockResolvedValue({ papers: [papers[0]] });
+    vi.mocked(setBookmarkConversation).mockRejectedValueOnce(new Error('link failed'));
+    render(<MemoryRouter><SavePaperProvider conversationId="conv-7" onLogin={vi.fn()}>
+      <SavePaperButton paper={papers[0]} />
+    </SavePaperProvider></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole('button', { name: /논문 저장 · Alpha/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('재시도');
+    expect(screen.queryByRole('link', { name: /저장한 논문 열기/ })).toBeNull();
   });
 
   it('exports cited metadata in citation order without drafts, uncited results or active markup', () => {
