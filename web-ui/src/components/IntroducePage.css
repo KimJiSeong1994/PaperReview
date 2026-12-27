@@ -1,5 +1,4 @@
-/* The introduce pages: the same 1120px page width and gutters as the guest home (.home-guest),
-   and the same pill, mascot tile and card language, so the two landings read as one product. */
+/* The introduction has its own reading width and static sample card. */
 .introduce-shell {
   overflow: hidden;
 }

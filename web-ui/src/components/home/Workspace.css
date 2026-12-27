@@ -12,7 +12,7 @@
   --ws-wash: #292c51;
   --ws-jade: #78e0cf;
   --ws-amber: #f2c67d;
-  --home-header: 0px;
+  --home-ease: 160ms ease;
   --home-line: 1px solid var(--ws-line);
   --ws-width: clamp(214px, 16.8vw, 267px);
   --ws-bar: 64px;
@@ -29,9 +29,11 @@
   min-height: 0;
   min-width: 0;
   position: relative;
+  display: grid;
+  width: 100%;
   height: 100%;
+  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
   grid-template-columns: var(--ws-width) minmax(0, 1fr);
-
   letter-spacing: -.016em;
 }
 :root[data-theme=light] .home-shell {
@@ -133,7 +135,6 @@
 @media (min-width: 861px) {
   .home-shell:has(> .ws-fold[aria-expanded=false]) { --ws-width: 0px; --ws-material: clamp(410px, 36vw, 620px); }
   .home-shell > .ws-fold[aria-expanded=false] ~ .home-sidebar { display: none; }
-  .home-shell > .home-main, .home-shell > .research-home-main, .home-shell > .ws-library { grid-column: 2; }
 }
 @media (max-width: 1240px) {
   .app .home-shell { --ws-pad: 23px; --ws-width: 210px; --ws-material: 365px; }
@@ -177,14 +178,9 @@
 .home-shell:not(.conv-shell) { grid-template-rows: minmax(0, 1fr); }
 .home-shell .home-attach { border: none; background: transparent; font-family: inherit; cursor: pointer; border-radius: 8px; }
 .home-shell .home-attach:hover { background: var(--ws-soft); }
-.home-shell .home-composer-hint { display: none; }
 .home-shell .home-send { margin-left: auto; }
 .home-shell .home-composer button { cursor: pointer; }
 .home-shell .home-composer button:disabled { cursor: default; }
-.home-shell .research-home-main .home-sample-card {
-  box-shadow: none; text-decoration: none; align-items: center; gap: 14px;
-}
-.home-shell .research-home-main .home-sample-card:hover { box-shadow: none; }
 .ws-sample-symbol {
   display: grid; place-items: center; width: 36px; height: 36px; flex: none;
   border-radius: 11px; background: var(--ws-wash); color: var(--ws-accent);
@@ -194,7 +190,6 @@
 }
 .research-home-main .home-lead { margin: 0 0 10px; }
 .research-home-main .home-disclaimer { margin: 25px 0 0; }
-.research-home-main .home-composer-note { text-align: center; }
 .home-shell .home-account-actions { gap: 8px; }
 .home-shell .home-account-actions .theme-toggle { width: 30px; height: 32px; justify-content: center; }
 .home-shell .home-account-actions a svg { display: none; }
@@ -204,7 +199,6 @@
 .ws-library [role=alert] button { background: transparent; border: none; color: inherit; font: inherit; cursor: pointer; }
 .home-shell .home-composer .home-paper-picker > div > button { border-bottom: var(--home-line); text-align: left; }
 @media(max-width:860px) {
-  .home-shell .research-home-inner { padding-top: 60px; }
   .home-shell .home-account-actions .theme-toggle { width: 44px; height: 44px; }
 }
 
@@ -224,7 +218,12 @@
 }
 
 .app .home-shell.research-home-shell { grid-template-rows: var(--ws-bar) minmax(0, 1fr); }
+/* The final explicit column is the workspace on both the two-column desktop
+   and single-column mobile grid, even when the sidebar leaves the flow. */
+.research-home-shell > main, .ws-library { grid-column: -2 / -1; }
+.research-home-shell > main { grid-row: 2; }
 .ws-home-top {
+  grid-area: 1 / -2 / 2 / -1;
   display: flex; align-items: center; gap: 16px; padding: 0 24px 0 72px;
   border-bottom: var(--home-line); color: var(--ws-ink); min-width: 0;
 }
@@ -236,11 +235,9 @@
 }
 .ws-home-top button { display: none; }
 .ws-home-top a:hover, .ws-home-top button:hover { color: var(--ws-accent); }
-.home-shell .home-main { padding-top: 48px; }
 .research-member-composer .home-composer { background: var(--ws-paper); border-radius: 18px; border-color: var(--ws-line); box-shadow: 0 8px 28px #1723410d; }
 @media(max-width:860px) {
   .ws-home-top { padding-inline: 53px 16px; }
   .ws-home-top button { display: inline-flex; }
   .home-shell .research-home-inner { padding-top: 25px; }
-  .home-shell .home-main { padding-top: 28px; }
 }

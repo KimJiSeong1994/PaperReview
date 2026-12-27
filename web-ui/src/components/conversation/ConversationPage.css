@@ -88,7 +88,7 @@
 }
 
 .conv-thread {
-  /* Korean breaks at spaces and punctuation only; long tokens still wrap (see .home-guest). */
+  /* Korean breaks at spaces and punctuation only; long tokens still wrap. */
   word-break: keep-all;
   overflow-wrap: anywhere;
   display: flex;
@@ -1110,17 +1110,6 @@
   text-overflow: ellipsis;
 }
 
-.conv-sheet-query {
-  flex: none;
-  padding: 8px 16px;
-  border-bottom: var(--home-line);
-  font-size: 13px;
-  color: var(--text-soft);
-  max-height: 4.5em;
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-}
-
 .conv-disclaimer {
   margin-top: 8px;
   margin-bottom: 0;
@@ -1286,7 +1275,7 @@
 @media (max-width: 760px) {
   .conv-shell .conv-title { font-size: 15px; }
   .conv-toggle, .conv-icon-btn, .conv-tab, .conv-expand,
-  .conv-results-more, .conv-context, .conv-detail-bar .conv-btn { min-height: 44px; }
+  .conv-results-more, .conv-context { min-height: 44px; }
   .conv-icon-btn, .conv-ref-link { width: 44px; height: 44px; }
   .conv-cite { min-width: 24px; height: 24px; }
   .conv-topbar::before { display: none; }
@@ -1335,7 +1324,6 @@
   border-radius: 18px; box-shadow: 0 8px 26px #15234e0e, 0 1px 4px #26345911;
 }
 .conv-shell .conv-composer .home-composer:focus-within { border-color: var(--ws-accent); box-shadow: 0 0 0 3px var(--ws-wash); }
-.conv-shell .home-composer-hint { display: none; }
 .conv-shell .home-send { margin-left: auto; }
 .home-shell .home-send { border-radius: 10px; background: var(--ws-brand); color: white; }
 .home-shell .home-send:disabled { opacity: .72; }

@@ -1042,25 +1042,69 @@ def test_search_request_failure_keeps_the_search_error_state(
         context.close()
 
 
+@pytest.mark.parametrize("member", [False, True], ids=["guest", "member"])
+def test_home_sidebar_preserves_workspace_geometry_and_draft(
+    chromium_browser, graph_ui_base_url: str, member: bool
+) -> None:
+    context = chromium_browser.new_context(
+        viewport={"width": 1283, "height": 909}, reduced_motion="reduce"
+    )
+    try:
+        page = context.new_page()
+        page.add_init_script(
+            "localStorage.setItem('analytics_consent','denied');"
+            + (
+                "localStorage.setItem('access_token','fixture');"
+                "localStorage.setItem('username','fixture-user');"
+                if member else ""
+            )
+        )
+        _install_fixture_routes(page)
+        page.route("**/api/samples/conversations", lambda route: route.fulfill(json=[]))
+        page.goto(graph_ui_base_url, wait_until="domcontentloaded")
+        field = page.get_by_role("textbox", name="논문 검색")
+        draft = "그래프 검색의 평가 기준"
+        field.fill(draft)
+        page.evaluate("document.fonts.ready")
+        header = page.locator(".ws-home-top")
+        main = page.locator("main#main")
+        rail = page.locator("#home-sidebar")
+
+        def assert_layout() -> None:
+            bar = header.bounding_box()
+            body = main.bounding_box()
+            box = field.bounding_box()
+            assert bar and body and box
+            assert abs(bar["x"] - body["x"]) <= 1
+            assert abs(bar["width"] - body["width"]) <= 1
+            assert abs(bar["y"] + bar["height"] - body["y"]) <= 1
+            assert body["height"] > 500 and box["width"] > 220
+            assert box["y"] + box["height"] <= page.viewport_size["height"]
+            assert header.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+            assert field.input_value() == draft
+
+        assert_layout()
+        page.get_by_role("button", name="사이드바 접기").click()
+        assert not rail.is_visible()
+        assert_layout()
+        assert main.bounding_box()["x"] == 0
+        # The mobile drawer has its own state. Returning to desktop restores the fold.
+        for width in (860, 861):
+            page.set_viewport_size({"width": width, "height": 909})
+            assert_layout()
+        page.get_by_role("button", name="사이드바 열기").click()
+        assert rail.is_visible()
+        assert_layout()
+    finally:
+        context.close()
+
+
 # Conversation graph fixture -------------------------------------------------
 
 CONVERSATION_SAMPLE = "graphrag-core-explained"
 
 
-def _public_conversation_fixture() -> dict:
-    """Return the committed public sample, exactly as the public API serves it."""
-    return json.loads(
-        (
-            REPO_ROOT
-            / "data"
-            / "samples"
-            / "conversations"
-            / f"{CONVERSATION_SAMPLE}.json"
-        ).read_text(encoding="utf-8")
-    )
-
-
-def _public_conversation_fixture_for(slug: str) -> dict:
+def _public_conversation_fixture(slug: str = CONVERSATION_SAMPLE) -> dict:
     """Return one committed public sample without changing its stored fields."""
     return json.loads(
         (
@@ -1081,7 +1125,7 @@ def _open_fixture_conversation(
     slug: str = CONVERSATION_SAMPLE,
     open_graph: bool = True,
 ):
-    sample = sample or _public_conversation_fixture_for(slug)
+    sample = sample or _public_conversation_fixture(slug)
     context = browser.new_context(viewport=viewport, device_scale_factor=1)
     page = context.new_page()
     page.add_init_script(

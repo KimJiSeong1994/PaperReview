@@ -14,9 +14,9 @@ import { userInitials } from './userInitials';
 import './Workspace.css';
 
 interface HomeSidebarProps {
-  /** "새 대화": the home resets its composer, other pages go home. */
+  /** "새 연구 시작": the home resets its composer, other pages go home. */
   onNew: () => void;
-  /** Runs a remembered search again (fallback rows, before any conversation exists). */
+  /** Offer a recent query for editing when the conversation list is empty. */
   onAsk: (query: string) => void;
   /** Conversation shown beside the sidebar, highlighted in the list. */
   activeConversationId?: string;
@@ -211,7 +211,7 @@ function HomeSidebar({
           새 연구 시작
         </button>
 
-        {/* History scrolls between the fixed 새 대화 button and the pinned account footer. */}
+        {/* History scrolls between the fixed 새 연구 시작 button and the pinned account footer. */}
         <div className="home-sidebar-scroll">
           <div className="ws-links">
             {isAuthenticated && <>

@@ -1,5 +1,4 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import HomeWorkspace from '../components/home/HomeWorkspace';
@@ -8,7 +7,6 @@ import { fetchMyConversations } from '../api/conversations';
 import { fetchMyReviewSessions } from '../api/me';
 import { relativeLabel } from '../components/home/homeTime';
 import { userInitials } from '../components/home/userInitials';
-import { clipToSentence, sampleExchange } from '../components/home/sampleExchange';
 
 // jsdom's default localStorage is broken in this setup (see AdminPage.members.test);
 // use the same in-memory shim the analytics tests rely on.
@@ -66,7 +64,7 @@ const samplesApi = vi.hoisted(() => ({
   fetchSampleConversation: vi.fn(),
 }));
 vi.mock('../api/samples', () => samplesApi);
-const events = vi.hoisted(() => ({ trackSampleView: vi.fn(), trackSampleCtaClick: vi.fn() }));
+const events = vi.hoisted(() => ({ trackSampleView: vi.fn() }));
 vi.mock('../analytics/events', () => events);
 vi.mock('../api/blog', () => ({
   fetchBlogPosts: vi.fn().mockResolvedValue({ data: { posts: [{ slug: 'kronlstm', title: 'KronLSTM 페어 리뷰' }] } }),
@@ -136,7 +134,7 @@ describe('HomeWorkspace', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: '새 연구 시작' }));
     });
-    // 새 대화 remounts the composer, so query the fresh box.
+    // 새 연구 시작 remounts the composer, so query the fresh box.
     expect((screen.getByRole('textbox', { name: '논문 검색' }) as HTMLTextAreaElement).value).toBe('');
 
     // Vitest loads the CSS, which hides the drawer button at desktop width; include hidden elements.
@@ -242,10 +240,6 @@ describe('HomeWorkspace', () => {
       authState.isAuthenticated = false;
       samplesApi.fetchSampleConversations.mockResolvedValue(summaries);
     });
-    afterEach(() => {
-      vi.useRealTimers();
-      vi.unstubAllGlobals();
-    });
 
     it('shows the guest composer and three direct sample links', async () => {
       renderHome();
@@ -265,24 +259,20 @@ describe('HomeWorkspace', () => {
         .toBe('예) GraphRAG가 RAG보다 나은 경우는?');
     });
 
-  });
-
-  it('trims a sample to one exchange, cutting a long conclusion at a sentence end', () => {
-    const long = `${'가'.repeat(150)}. ${'나'.repeat(150)}. 끝.`;
-    expect(clipToSentence(long)).toBe(`${'가'.repeat(150)}.…`);
-    expect(clipToSentence('짧은 결론입니다.')).toBe('짧은 결론입니다.');
-    expect(clipToSentence('마침표 없는 '.repeat(40)).endsWith('…')).toBe(true);
-    expect(clipToSentence('마침표 없는 '.repeat(40)).length).toBeLessThanOrEqual(241);
-
-    const exchange = sampleExchange({
-      id: 's', slug: 's', title: 't', asof: '',
-      turns: [
-        { seq: 1, role: 'user', content: '질문', blocks: [], intent: null },
-        { seq: 2, role: 'assistant', content: `리드.\n\n${long}\n\n셋째.`, blocks: [], intent: null },
-        { seq: 3, role: 'user', content: '다음 질문', blocks: [], intent: null },
-      ],
-    })!;
-    expect(exchange).toEqual({ question: '질문', lead: '리드.', papers: [], conclusion: `${'가'.repeat(150)}.…` });
+    it('keeps the draft and records only a deliberate sample selection', async () => {
+      events.trackSampleView.mockClear();
+      const onSearch = renderHome();
+      const sampleLink = await screen.findByRole('link', { name: /장기 대화 기억 논문/ });
+      const field = screen.getByRole('textbox', { name: '논문 검색' });
+      fireEvent.change(field, { target: { value: '저장할 검색 조건' } });
+      expect(events.trackSampleView).not.toHaveBeenCalled();
+      expect(samplesApi.fetchSampleConversation).not.toHaveBeenCalled();
+      fireEvent.click(sampleLink);
+      expect(events.trackSampleView).toHaveBeenCalledTimes(1);
+      expect(events.trackSampleView).toHaveBeenCalledWith('home_card', 'long-term-agent-memory');
+      expect(field).toHaveValue('저장할 검색 조건');
+      expect(onSearch).not.toHaveBeenCalled();
+    });
   });
 
   it('labels time relative to now', () => {

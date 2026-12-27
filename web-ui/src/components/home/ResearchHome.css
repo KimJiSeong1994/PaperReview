@@ -19,9 +19,11 @@
   padding: clamp(38px, 7vh, 76px) 0 48px;
 }
 
-.research-home-main .home-guest-intro {
+.home-guest-intro {
+  display: flex;
+  flex-direction: column;
   gap: 16px;
-  align-items: stretch;
+  min-width: 0;
 }
 
 .research-home-mascot {
@@ -34,6 +36,7 @@
 }
 
 .research-home-main .home-title {
+  margin: 0;
   font-size: clamp(30px, 4vw, 42px);
   line-height: 1.18;
 }
@@ -61,40 +64,76 @@
   font-size: 17px;
 }
 
-.research-home-main .home-samples {
-  margin-top: 25px;
-}
-
-.research-home-main .home-sample-cards {
-  display: block;
-}
-
-.research-home-main .home-sample-card {
-  min-height: 72px;
-  border: 0;
-  border-bottom: 1px solid var(--ws-line);
-  border-radius: 0;
-  background: transparent;
-  padding: 13px 8px;
-  color: var(--ws-ink);
-  text-decoration: none;
-}
-
-.research-home-main .home-sample-card-title,
-.research-home-main .home-sample-card-meta {
-  text-decoration: none;
-}
-
-.research-home-main .home-sample-card:hover {
-  background: var(--ws-soft);
-}
-
-.research-home-main .home-sample-card-meta {
+.home-composer-note {
+  margin: 8px 2px 0;
+  font-size: 12.5px;
+  text-align: center;
   color: var(--ws-muted);
 }
 
-.research-home-main .home-sample-card-icon {
+.home-samples {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 25px;
+}
+
+.home-samples-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.home-samples-head h2 {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ws-ink);
+}
+
+.home-samples-head span, .home-sample-card-meta {
+  font-size: 12.5px;
+  color: var(--ws-muted);
+}
+
+.home-sample-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.home-sample-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 72px;
+  border-bottom: 1px solid var(--ws-line);
+  padding: 13px 8px;
+  color: var(--ws-ink);
+  text-decoration: none;
+  transition: background var(--home-ease);
+}
+
+.home-sample-card:hover { background: var(--ws-soft); }
+
+.home-sample-card-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.home-sample-card-title {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.home-sample-card-icon {
+  flex-shrink: 0;
   color: var(--ws-accent);
+  font-size: 15px;
 }
 
 .home-composer-error {

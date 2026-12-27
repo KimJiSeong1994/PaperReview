@@ -5,7 +5,7 @@ import {
 } from '@dnd-kit/core';
 import {
   getBookmarks, getBookmarkDetail, deleteBookmark, updateBookmarkTitle, updateBookmarkTopic,
-  bulkDeleteBookmarks, bulkMoveBookmarks, buildLightRAG, getLightRAGStatus,
+  bulkDeleteBookmarks, bulkMoveBookmarks,
 } from '../api/client';
 import type { HighlightItem } from '../api/client';
 import type { Bookmark } from '../components/mypage/types';
@@ -30,8 +30,6 @@ export function useBookmarks() {
   const [searchQuery, setSearchQuery] = useState('');
   const [allNotesMode, setAllNotesMode] = useState(false);
 
-  // Topic-scoped chat
-
   // Accordion + topic management
   const [topicAccordionOpen, setTopicAccordionOpen] = useState<Record<string, boolean>>({});
   const [newTopicInput, setNewTopicInput] = useState('');
@@ -42,9 +40,6 @@ export function useBookmarks() {
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
   const [overTopicId, setOverTopicId] = useState<string | null>(null);
   const autoExpandTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // KG
-  const [kgBuilding, setKgBuilding] = useState(false);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
@@ -325,29 +320,6 @@ export function useBookmarks() {
     }
   }, [handleMoveBookmark]);
 
-  // KG
-  const handleBuildKG = useCallback(async () => {
-    if (kgBuilding) return;
-    setKgBuilding(true);
-    try {
-      await buildLightRAG(4);
-      alert('Knowledge Graph build started in background.');
-      const pollId = setInterval(async () => {
-        try {
-          const status = await getLightRAGStatus();
-          if (status.status === 'ready' && status.stats && status.stats.kg_nodes > 0) {
-            setKgBuilding(false);
-            clearInterval(pollId);
-          }
-        } catch { /* still building */ }
-      }, 10000);
-      setTimeout(() => { clearInterval(pollId); setKgBuilding(false); }, 600000);
-    } catch (error: any) {
-      alert(`KG build failed: ${error.message || error}`);
-      setKgBuilding(false);
-    }
-  }, [kgBuilding]);
-
   // Export
   const handleExportBibTeX = useCallback(() => {
     if (!bookmarkDetail?.papers) return;
@@ -396,8 +368,6 @@ export function useBookmarks() {
     // DnD
     activeDragId, overTopicId, activeDragBookmark, sensors,
     handleDragStart, handleDragOver, handleDragEnd,
-    // KG
-    kgBuilding, handleBuildKG,
     // Handlers
     handleSelectBookmark, handleDeleteBookmark, handleMoveBookmark, handleRenameBookmark,
     handleAddTopic, handleToggleSelection,
