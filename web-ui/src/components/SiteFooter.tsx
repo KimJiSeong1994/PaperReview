@@ -1,12 +1,14 @@
 import { Link } from 'react-router-dom';
 import './SiteFooter.css';
-import { SITE_FOOTER_BRAND, SITE_FOOTER_COLUMNS } from './siteFooterData';
+import { SITE_FOOTER_BRAND, SITE_FOOTER_COLUMNS, SITE_FOOTER_COLUMNS_EN } from './siteFooterData';
 
-function SiteFooter() {
+function SiteFooter({ locale = 'ko' }: { locale?: 'ko' | 'en' }) {
+  const columns = locale === 'en' ? SITE_FOOTER_COLUMNS_EN : SITE_FOOTER_COLUMNS;
+
   return (
-    <footer className="site-footer">
+    <footer className="site-footer" lang={locale}>
       <div className="site-footer-columns">
-        {SITE_FOOTER_COLUMNS.map((column) => (
+        {columns.map((column) => (
           <nav className="site-footer-column" key={column.heading} aria-label={column.heading}>
             <p className="site-footer-heading">{column.heading}</p>
             <ul className="site-footer-list">

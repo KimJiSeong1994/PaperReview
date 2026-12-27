@@ -37,3 +37,29 @@ export const SITE_FOOTER_COLUMNS: {
     ],
   },
 ];
+
+export const SITE_FOOTER_COLUMNS_EN: typeof SITE_FOOTER_COLUMNS = [
+  {
+    heading: 'Jiphyeonjeon',
+    links: [
+      { href: '/', label: 'Ask about papers (Korean)' },
+      { href: '/introduce/', label: 'About Jiphyeonjeon' },
+      { href: YOUTUBE_CHANNEL_URL, label: 'YouTube' },
+    ],
+  },
+  {
+    heading: 'Blog',
+    links: [
+      { href: '/blog', label: 'Browse articles (Korean)' },
+      { href: '/blog#series-index', label: 'Article series (Korean)' },
+      { href: '/blog/tags', label: 'Browse tags (Korean)' },
+    ],
+  },
+  {
+    heading: 'Created by',
+    links: [
+      { href: GITHUB_PROFILE_URL, label: 'GitHub' },
+      { href: LINKEDIN_PROFILE_URL, label: 'LinkedIn' },
+    ],
+  },
+];

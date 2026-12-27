@@ -24,7 +24,9 @@ def test_introduce_does_not_display_a_volatile_public_review_count() -> None:
 
 
 def test_introduce_avoids_unmeasured_review_duration_claims() -> None:
-    source = LANDING_SOURCE.read_text(encoding="utf-8")
+    source = "\n".join(path.read_text(encoding="utf-8") for path in (LANDING_SOURCE, FAQ_SOURCE, STATIC_ROUTE_SOURCE))
+    for phrase in ("몇 분", "takes minutes", "within minutes"):
+        assert phrase not in source
     assert "4~5분" not in source
     assert "4-5분" not in source
     assert "4–5 minutes" not in source
@@ -135,3 +137,31 @@ def test_introduce_static_route_keeps_claude_anchor_and_avoids_sample_links() ->
     source = STATIC_ROUTE_SOURCE.read_text(encoding="utf-8")
     assert source.count('<section id="claude">') == 2
     assert 'href="/samples' not in source
+
+
+def test_intro_preview_matches_first_answer_and_cited_papers() -> None:
+    """Keep the small browser excerpt in sync without bundling the conversation graph."""
+    sample = json.loads((ROOT / "data/samples/conversations/graphrag-vs-rag.json").read_text(encoding="utf-8"))
+    preview = json.loads((FAQ_SOURCE.parent / "introduceSample.json").read_text(encoding="utf-8"))
+    answer = sample["turns"][1]
+    results = next(block for block in answer["blocks"] if block["type"] == "search_results")
+    citations = [int(n) for n in re.findall(r"\[(\d+)\]", answer["content"])]
+    assert preview["asof"] == sample["asof"]
+    assert preview["ko"]["question"] == sample["question"]
+    assert preview["total"] == len(results["papers"])
+    assert preview["cited"] == len(set(citations))
+    first_pair = re.search(r"\[(\d+)\]\[(\d+)\]", answer["content"])
+    assert first_pair and [paper["rank"] for paper in preview["papers"]] == list(map(int, first_pair.groups()))
+    for paper in preview["papers"]:
+        actual = results["papers"][paper["rank"] - 1]
+        assert paper["author"] == actual["authors"][0]
+        for field in ("title", "url", "venue", "year"):
+            assert paper[field] == actual[field]
+
+
+def test_static_intro_readers_can_reach_the_example_without_scripts() -> None:
+    source = STATIC_ROUTE_SOURCE.read_text(encoding="utf-8")
+    assert source.count('href="#sample"') >= 2
+    assert 'id="sample"' in source
+    assert 'introduceSample.json' in source
+    assert "https://arxiv.org/pdf/2602.05143v2#page=4" in source

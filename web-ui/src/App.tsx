@@ -79,8 +79,8 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
   const location = useLocation();
   const { isAuthenticated, userRole, showLoginModal, setShowLoginModal, login, logout } = useAuth();
   const isLibrary = location.pathname === '/mypage' && new URLSearchParams(location.search).has('library');
-  const isKoreanIntroduce = location.pathname.startsWith('/ko/introduce');
-  const isIntroduceRoute = isKoreanIntroduce || location.pathname.startsWith('/introduce');
+  const isKoreanIntroduce = location.pathname === '/ko/introduce' || location.pathname === '/ko/introduce/';
+  const isIntroduceRoute = isKoreanIntroduce || location.pathname === '/introduce' || location.pathname === '/introduce/';
   // The site is Korean-first everywhere except the separately-indexed English
   // /introduce/ page, which keeps its own locale — SEOHead sets
   // documentElement.lang to match, so English chrome there is correct rather
@@ -143,7 +143,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
               Admin
             </button>
           )}
-          <Link className="nav-btn" to={englishChrome ? '/introduce/' : '/ko/introduce/'}>
+          <Link className="nav-btn" aria-current={isIntroduceRoute ? 'page' : undefined} to={englishChrome ? '/introduce/' : '/ko/introduce/'}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16" style={{ marginRight: '6px', verticalAlign: 'middle' }}>
               <circle cx="12" cy="12" r="10"></circle>
               <line x1="12" y1="16" x2="12" y2="12"></line>
@@ -216,13 +216,15 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
   );
 
   return (
-    <div className="app">
+    <div className={isIntroduceRoute ? 'app app-introduce' : 'app'}>
       {/* First focusable thing on the page. Without it a keyboard or screen
           reader user walks the consent banner, the logo and every nav button
           before reaching the search field — the one control the page exists
           for. Visually hidden until focused. */}
-      <a href="#main" className="skip-link">본문 바로가기</a>
-      <AnalyticsConsentBanner />
+      <a href="#main" className="skip-link">
+        {englishChrome ? 'Skip to main content' : '본문 바로가기'}
+      </a>
+      {!isIntroduceRoute && <AnalyticsConsentBanner />}
       {/* Global login modal overlay */}
       {showLoginModal && !isAuthenticated && (
         <LoginModal
@@ -378,6 +380,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
                 alternates={INTRODUCE_ALTERNATES}
               />
               {header}
+              <AnalyticsConsentBanner locale={englishChrome ? 'en' : 'ko'} />
               <Suspense fallback={<div className="app-loading">Loading...</div>}>
                 <IntroducePage locale="en" />
               </Suspense>
@@ -399,6 +402,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
                 alternates={INTRODUCE_ALTERNATES}
               />
               {header}
+              <AnalyticsConsentBanner locale={englishChrome ? 'en' : 'ko'} />
               <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
                 <IntroducePage locale="ko" />
               </Suspense>
@@ -429,7 +433,9 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
         />
       </Routes>
       {/* The home/search workspace and conversations are app surfaces; the site footer lives on the introduce, blog and other reading pages. */}
-      {location.pathname !== '/' && !isLibrary && !location.pathname.startsWith('/c/') && !location.pathname.startsWith('/samples/') && <SiteFooter />}
+      {location.pathname !== '/' && !isLibrary && !location.pathname.startsWith('/c/') && !location.pathname.startsWith('/samples/') && (
+        <SiteFooter locale={englishChrome ? 'en' : 'ko'} />
+      )}
     </div>
   );
 }

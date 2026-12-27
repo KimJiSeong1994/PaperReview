@@ -1,0 +1,35 @@
+{
+  "asof": "2026-11-02",
+  "total": 20,
+  "cited": 8,
+  "ko": {
+    "question": "GraphRAG가 기존 RAG보다 나은 경우는 언제야?",
+    "answer": "여러 단서를 연결해 답을 찾아야 할 때 GraphRAG가 더 유리할 수 있어요."
+  },
+  "en": {
+    "question": "When is GraphRAG better than standard RAG?",
+    "answer": "GraphRAG can help when answering a question requires connecting several clues."
+  },
+  "papers": [
+    {
+      "rank": 3,
+      "ko": "다단계 질문",
+      "en": "Multi-hop questions",
+      "author": "Nimet Aksoy",
+      "title": "Structured Knowledge for Multi-hop QA: A Comparative Study of GraphRAG and RAG",
+      "year": "2025",
+      "venue": "Research Square",
+      "url": "https://doi.org/10.21203/rs.3.rs-8283065/v1"
+    },
+    {
+      "rank": 8,
+      "ko": "임상 사례",
+      "en": "Clinical cases",
+      "author": "M. Berkan Sesen",
+      "title": "Development and validation of Retrieval Augmented Generation (RAG) and GraphRAG for complex clinical cases",
+      "year": "2025",
+      "venue": "medRxiv",
+      "url": "https://doi.org/10.1101/2025.11.25.25341010"
+    }
+  ]
+}
