@@ -48,7 +48,7 @@ from app.SearchAgent.search_agent import (
     apply_search_filters,
     classify_search_route,
 )
-from src.utils.paper_utils import generate_doc_id, generate_paper_id, generate_result_key
+from src.utils.paper_utils import generate_doc_id, generate_paper_id, generate_result_key, normalize_title
 from src.utils.model_defaults import DEFAULT_SEARCH_MODEL
 
 logger = logging.getLogger(__name__)
@@ -528,6 +528,15 @@ class SearchRequest(BaseModel):
     max_references_per_paper: int = 10
     use_llm_search: bool = False
     search_context: str = ""
+    criteria: List[str] = Field(
+        default_factory=list,
+        max_length=8,
+        description=(
+            'Short English key phrases a relevant paper must satisfy (task, method, '
+            'dataset, metric, claim). Ranking only: retrieval still uses query, so '
+            'adding criteria reorders candidates without narrowing what is fetched.'
+        ),
+    )
     include_related: bool = Field(default=False, description='Include graph-related papers outside the selected providers.')
     strict_sources: bool = Field(default=False, description='Disable graph expansion and Korean OpenAlex fallback; openalex_korean returns KCI records only.')
 
@@ -545,6 +554,14 @@ class SearchRequest(BaseModel):
         if not sources or any(source not in allowed for source in sources):
             raise ValueError("Unsupported or empty sources")
         return sorted(set(sources))
+
+    @field_validator("criteria")
+    @classmethod
+    def validate_criteria(cls, criteria):
+        cleaned = list(dict.fromkeys(" ".join(item.split()) for item in criteria))
+        if any(not 1 <= len(item) <= 120 for item in cleaned):
+            raise ValueError("Each criterion must be 1-120 characters")
+        return cleaned
 
     @field_validator("sort_by")
     @classmethod
@@ -758,7 +775,7 @@ SEARCH_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 # BUMP THIS STRING when ranking algorithm, result schema, or source list changes.
 # Old cache entries become unreachable (keys differ) and self-resolve within TTL (1h).
-_CACHE_SCHEMA_VERSION = "v9-search-integrity"
+_CACHE_SCHEMA_VERSION = "v10-lexical-criteria"
 
 _search_cache: Dict[str, Dict[str, Any]] = {}
 _cache_lock = threading.Lock()
@@ -877,6 +894,8 @@ def _compute_cache_key(query: str, sources: List[str], filters: Dict[str, Any]) 
         "author": filters.get("author"),
         "category": filters.get("category"),
         "sort_by": filters.get("sort_by", "relevance"),
+        # Criteria reorder the same candidates, so they are part of the answer.
+        "criteria": filters.get("criteria") or [],
         "include_related": filters.get("include_related", False),
         "strict_sources": filters.get("strict_sources", False),
         "fast_mode": filters.get("fast_mode", False),
@@ -1235,6 +1254,31 @@ _MAX_RANKING_CANDIDATES = 80
 def _remaining_budget(start_time: float, total_budget: int = _SEARCH_TIMEOUT) -> float:
     """Return remaining monotonic budget for the current search request."""
     return max(0.0, total_budget - (time.monotonic() - start_time))
+
+
+def _ranking_queries(query: str, criteria: List[str], analysis: Optional[Dict[str, Any]]) -> Tuple[str, str]:
+    """Return ``(ranking_query, lexical_query)`` for the ranker.
+
+    Retrieval keeps using ``query`` alone; criteria only reorder what came back.
+    BM25 splits on whitespace against English titles and abstracts, so a query
+    written in another script matches nothing, scores every candidate zero and
+    drops out of the fusion. For those queries the analyzer's English terms are
+    appended. English queries are left untouched: there is no gap to close, and
+    expanding them was not shown to help.
+    """
+    ranking_query = f"{query} ({'; '.join(criteria)})" if criteria else query
+    terms = [query, *criteria]
+    if (any(ord(ch) > 127 and ch.isalpha() for ch in query) and analysis
+            and not analysis.get("analysis_status") and analysis.get("confidence", 0) >= 0.8):
+        keywords = analysis.get("keywords")
+        terms += [k for k in keywords if isinstance(k, str)] if isinstance(keywords, list) else []
+        source_queries = analysis.get("source_queries")
+        default = source_queries.get("default") if isinstance(source_queries, dict) else None
+        if isinstance(default, str):
+            terms.append(default)
+    if len(terms) == 1:
+        return ranking_query, query
+    return ranking_query, " ".join(dict.fromkeys(" ".join(terms).lower().split()))
 
 
 def _ranking_candidate_cap(max_results: int) -> int:
@@ -1911,6 +1955,7 @@ async def search_papers(
             "fast_mode",
             "use_llm_search",
             "search_context",
+            "criteria",
             "include_related",
             "strict_sources",
         )
@@ -1943,6 +1988,7 @@ async def search_papers(
     search_query = request.query
     route = classify_search_route(request.query)
     cached_metadata = {}
+    interpretation = None  # how the ranker read the request; None when ranking did not run
     finalization_drops = collections.Counter()
 
     def _record_timing(name, elapsed):
@@ -1985,6 +2031,7 @@ async def search_papers(
         if cached is not None:
             cached_metadata = cached.pop("_metadata", {})
             filters.update(cached_metadata.get('effective_filters', {}))
+            interpretation = cached_metadata.get("interpretation")
             results = cached
             cache_hit = True
             modes.update(
@@ -2008,7 +2055,7 @@ async def search_papers(
                 and _hybrid_ranker is not None
                 and query_analyzer
             ):
-                _warm_hyde(request.query, deadline, stop)
+                _warm_hyde(_ranking_queries(request.query, request.criteria, None)[0], deadline, stop)
             if route["kind"] != "topic":
                 guard = True
                 modes["query_analysis_mode"] = "skipped_exact_route"
@@ -2177,11 +2224,15 @@ async def search_papers(
                             and route["kind"] == "topic"
                             and _remaining_budget(started) >= _MIN_BUDGET_FOR_HYDE_HARD
                         )
+                        ranking_query, lexical_query = _ranking_queries(
+                            request.query, request.criteria, analysis
+                        )
                         ranked = await stage(
                             "search_rank",
                             partial(
                                 _hybrid_ranker.rank_papers,
-                                query=request.query,
+                                query=ranking_query,
+                                lexical_query=lexical_query,
                                 papers=copy.deepcopy(papers),
                                 intent=(analysis or {}).get("intent", "paper_search"),
                                 openai_client=get_openai_client() if hyde else None,
@@ -2206,7 +2257,7 @@ async def search_papers(
                             jev_started = time.monotonic()
                             try:
                                 ranked, jev_modes = await _apply_jev_reranking(
-                                    request.query,
+                                    ranking_query,
                                     ranked,
                                     deadline=deadline,
                                     stop_event=stop,
@@ -2227,8 +2278,18 @@ async def search_papers(
                                 ranking_mode=base_ranking_mode,
                                 ranking_variant=_base_ranking_variant(),
                             )
+                        if route["kind"] == "title":
+                            # A quoted title asks for that paper: it leads, ahead of
+                            # better-cited papers that merely contain the same words.
+                            wanted = normalize_title(route["value"])
+                            ranked.sort(key=lambda p: normalize_title(p.get("title", "")) != wanted)
                         _stamp_global_rank(ranked)
                         results = _rebuild_results_from_ranked(ranked, list(results))
+                        interpretation = {
+                            "criteria": request.criteria,
+                            "ranking_query": ranking_query,
+                            "lexical_query": lexical_query,
+                        }
                         modes["hyde_mode"] = "enabled" if hyde else "disabled"
                     except Exception as exc:
                         healthy = False
@@ -2300,6 +2361,7 @@ async def search_papers(
                 'include_related', 'strict_sources')},
             "executed_query": search_query,
             "executed_queries": executed_queries,
+            "interpretation": interpretation,
             "routing": source_metadata.get("routing", route),
             "filter_drops": drops,
             "save_status": "not_requested",
@@ -2347,6 +2409,7 @@ async def search_papers(
                 "source_errors": source_errors,
                 "executed_query": search_query,
                 "executed_queries": executed_queries,
+                "interpretation": interpretation,
                 "jev_mode": modes.get("jev_mode", "skipped"),
                 "scored_count": modes.get("scored_count", 0),
                 "ranking_mode": modes.get("ranking_mode", "skipped"),

@@ -1007,7 +1007,8 @@ class SearchAgent:
 
             elif source_name == "openalex":
                 openalex_q = source_queries.get("openalex", query)
-                results_optimized = self.openalex_searcher.search(openalex_q, max_results, **budget)
+                author = {"author": filters["author"]} if filters.get("author") else {}
+                results_optimized = self.openalex_searcher.search(openalex_q, max_results, **author, **budget)
                 return results_optimized[:max_results]
 
             elif source_name == "dblp":
