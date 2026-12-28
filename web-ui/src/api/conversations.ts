@@ -1,5 +1,5 @@
 import { api, API_BASE_URL } from './base';
-import type { Conversation, ConversationSummary, TurnBlock } from '../types';
+import type { Conversation, ConversationSummary, ResearchRef, SearchResultsBlock, TurnBlock } from '../types';
 
 export interface CreatedConversation {
   id: string;
@@ -23,6 +23,7 @@ export interface TurnDoneEvent {
 export interface TurnStreamHandlers {
   onStatus: (event: TurnStatusEvent) => void;
   onBlock: (block: TurnBlock) => void;
+  onFit?: (event: Pick<SearchResultsBlock, 'query_hash' | 'summary_paper_indices' | 'fit_requirements' | 'fit_verdicts'>) => void;
   onDelta: (text: string) => void;
   onDone: (event: TurnDoneEvent) => void;
   /**
@@ -32,8 +33,14 @@ export interface TurnStreamHandlers {
   onError: (message: string, saved: boolean) => void;
 }
 
-export const createConversation = async (message: string): Promise<CreatedConversation> => {
-  const response = await api.post<CreatedConversation>('/api/conversations', { message });
+// Never infer a selection from the title. Only the server resolves the owned id.
+function turnBody(message: string | null, reference?: ResearchRef) {
+  if (message === null) return {};
+  return reference ? { message, research_ref: { kind: reference.kind, id: reference.id } } : { message };
+}
+
+export const createConversation = async (message: string, reference?: ResearchRef): Promise<CreatedConversation> => {
+  const response = await api.post<CreatedConversation>('/api/conversations', turnBody(message, reference));
   return response.data;
 };
 
@@ -41,8 +48,9 @@ export const fetchMyConversations = async (
   limit = 20,
   signal?: AbortSignal,
   includeLinks = false,
+  offset = 0,
 ): Promise<ConversationSummary[]> => {
-  const response = await api.get<ConversationSummary[]>('/api/me/conversations', { params: includeLinks ? { limit, include_links: true } : { limit }, signal });
+  const response = await api.get<ConversationSummary[]>('/api/me/conversations', { params: { limit, ...(includeLinks && { include_links: true }), ...(offset && { offset }) }, signal });
   return Array.isArray(response.data) ? response.data : [];
 };
 
@@ -74,6 +82,7 @@ export const streamTurn = async (
   message: string | null,
   handlers: TurnStreamHandlers,
   signal?: AbortSignal,
+  reference?: ResearchRef,
 ): Promise<void> => {
   let finished = false;
   const finish = (fire: () => void) => {
@@ -92,7 +101,7 @@ export const streamTurn = async (
     response = await fetch(`${API_BASE_URL}/api/conversations/${encodeURIComponent(id)}/turns`, {
       method: 'POST',
       headers,
-      body: JSON.stringify(message === null ? {} : { message }),
+      body: JSON.stringify(turnBody(message, reference)),
       signal,
     });
   } catch {
@@ -108,7 +117,7 @@ export const streamTurn = async (
       window.dispatchEvent(new Event('auth:logout'));
     }
     // FastAPI explains 400s (already answered, turn still running) in `detail`; prefer it.
-    const detail = response.status === 400
+    const detail = response.status === 400 || (reference && [403, 404, 409, 410].includes(response.status))
       ? await response.json().then(
         (body: { detail?: unknown }) => (typeof body?.detail === 'string' ? body.detail : null),
         () => null,
@@ -138,6 +147,10 @@ export const streamTurn = async (
     if (typeof data.error === 'string') fail(data.error);
     else if (data.done && typeof data.done === 'object') finish(() => handlers.onDone(data.done as TurnDoneEvent));
     else if (data.block && typeof data.block === 'object') handlers.onBlock(data.block as TurnBlock);
+    else if (data.fit && typeof data.fit === 'object') {
+      const { query_hash, summary_paper_indices, fit_requirements, fit_verdicts } = data.fit as SearchResultsBlock;
+      handlers.onFit?.({ query_hash, summary_paper_indices, fit_requirements, fit_verdicts });
+    }
     else if (typeof data.delta === 'string') handlers.onDelta(data.delta);
     else if (typeof data.status === 'string') handlers.onStatus(data as unknown as TurnStatusEvent);
   };

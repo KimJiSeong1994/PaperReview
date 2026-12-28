@@ -53,55 +53,52 @@ export function useDeepReview(options: UseDeepReviewOptions = {}) {
     setVerificationStats(null);
   }, []);
 
+  useEffect(() => {
+    if (!autoResetDelay || (reviewStatus !== 'completed' && reviewStatus !== 'failed')) return;
+    const timer = setTimeout(resetReview, autoResetDelay);
+    return () => clearTimeout(timer);
+  }, [autoResetDelay, resetReview, reviewStatus]);
+
   // Poll review status
   useEffect(() => {
     if (!reviewSessionId || reviewStatus !== 'processing') return;
 
+    let disposed = false;
     const startTime = Date.now();
     let timerRef: ReturnType<typeof setTimeout>;
 
     const poll = async () => {
       try {
         const status = await getReviewStatus(reviewSessionId);
+        if (disposed) return;
         setReviewProgress(status.progress || 'Analyzing papers...');
 
         if (status.status === 'completed') {
           try {
             const report = await getReviewReport(reviewSessionId);
+            if (disposed) return;
             const stats = report.verification_stats || status.verification_stats || null;
             setReviewReport(report.report_markdown);
             setVerificationStats(stats);
             setReviewStatus('completed');
             onCompletedRef.current?.(reviewSessionId, report.report_markdown, stats ?? undefined);
           } catch (err) {
+            if (disposed) return;
             console.error('Failed to fetch review report:', err);
             setReviewStatus('failed');
             setReviewProgress('Analysis done but failed to fetch report');
             onFailedRef.current?.('Failed to fetch report');
           }
-          if (autoResetDelay > 0) {
-            setTimeout(() => {
-              setReviewStatus('idle');
-              setReviewSessionId(null);
-              setReviewProgress('');
-            }, autoResetDelay);
-          }
           return; // stop polling
-        } else if (status.status === 'failed') {
+        } else if (['failed', 'error', 'interrupted', 'cancelled'].includes(status.status)) {
           const errorMsg = status.error || 'Analysis failed';
           setReviewStatus('failed');
           setReviewProgress(errorMsg);
           onFailedRef.current?.(errorMsg);
-          if (autoResetDelay > 0) {
-            setTimeout(() => {
-              setReviewStatus('idle');
-              setReviewSessionId(null);
-              setReviewProgress('');
-            }, autoResetDelay);
-          }
           return; // stop polling
         }
       } catch (error) {
+        if (disposed) return;
         const httpStatus = (error as { response?: { status?: number } })?.response?.status;
         if (httpStatus !== undefined && onStatusErrorRef.current?.(httpStatus)) return; // stop polling
         console.error('Status poll error:', error);
@@ -123,8 +120,8 @@ export function useDeepReview(options: UseDeepReviewOptions = {}) {
 
     timerRef = setTimeout(poll, 2000);
 
-    return () => clearTimeout(timerRef);
-  }, [reviewSessionId, reviewStatus, autoResetDelay]);
+    return () => { disposed = true; clearTimeout(timerRef); };
+  }, [reviewSessionId, reviewStatus]);
 
   return {
     reviewSessionId,

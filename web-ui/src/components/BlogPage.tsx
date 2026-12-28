@@ -1,3 +1,4 @@
+import { paperQuestion } from '../utils/blogPaperReference';
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import ReactMarkdown, { type Options as MarkdownOptions } from 'react-markdown';
@@ -1736,7 +1737,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
                     type="button"
                     className="blog-detail-pdf-link blog-detail-question-link"
                     onClick={() => navigate('/', { state: {
-                      researchDraft: `「${paperReference.title}」의 연구 방법과 한계를 정리해 줘.`,
+                      researchDraft: paperQuestion(paperReference),
                     } })}
                   >
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14" aria-hidden="true">

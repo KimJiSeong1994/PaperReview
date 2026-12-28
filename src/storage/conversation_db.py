@@ -25,6 +25,16 @@ CREATE TABLE IF NOT EXISTS conversations (
     updated_at          TEXT NOT NULL,
     archived            INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS research_projects (
+    id TEXT PRIMARY KEY,
+    username TEXT NOT NULL,
+    account_incarnation TEXT NOT NULL,
+    document TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_projects_owner
+    ON research_projects(username, account_incarnation, updated_at DESC);
 CREATE TABLE IF NOT EXISTS turns (
     id              TEXT PRIMARY KEY,
     conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
@@ -138,6 +148,7 @@ class ConversationDB:
         incarnation: str,
         limit: int = 20,
         *,
+        offset: int = 0,
         include_links: bool = False,
     ) -> List[Dict[str, Any]]:
         """Return non-archived conversations, newest first, with turn stats.
@@ -159,10 +170,10 @@ class ConversationDB:
                              ORDER BY t.seq DESC LIMIT 1) AS last_intent
                       FROM conversations c
                      WHERE c.username = ? AND c.account_incarnation = ? AND c.archived = 0
-                     ORDER BY c.updated_at DESC
-                     LIMIT ?
+                     ORDER BY c.updated_at DESC, c.id DESC
+                     LIMIT ? OFFSET ?
                     """,
-                    (username, incarnation, limit),
+                    (username, incarnation, limit, offset),
                 ).fetchall()
                 result = [dict(row) for row in rows]
                 if include_links and result:
@@ -226,9 +237,10 @@ class ConversationDB:
              WHERE t.conversation_id IN ({placeholders}) AND t.role = 'assistant'
                AND t.blocks_json <> '[]'
                AND (instr(t.blocks_json, '"bookmark_refs"') OR instr(t.blocks_json, '"review_started"')
+                    OR instr(t.blocks_json, '"review_ref"')
                     OR instr(t.blocks_json, '"bookmark_id"'))
                AND CASE WHEN b.type = 'object' THEN json_extract(b.value, '$.type') END IN (
-                   'bookmark_refs', 'review_started', 'paper_pdf', 'pdf_highlights'
+                   'bookmark_refs', 'review_started', 'review_ref', 'paper_pdf', 'pdf_highlights'
                )
              ORDER BY t.conversation_id, t.seq, CAST(b.key AS INTEGER)
             """,
@@ -285,6 +297,8 @@ class ConversationDB:
                     relation, block.get("session_id"), bookmark_id=bookmark_id,
                     paper_key=block.get("paper_key"),
                 )
+            elif block_type == "review_ref":
+                add_review(relation, block.get("session_id"))
 
         for conversation in conversations:
             relation = relations[conversation["id"]]
@@ -529,11 +543,67 @@ class ConversationDB:
         )
         return {(r[0], r[1]): (r[2], r[3]) for r in rows}
 
+    def list_projects(self, username: str, incarnation: str) -> List[Dict[str, Any]]:
+        rows = self._read(
+            """SELECT id, document, revision, updated_at FROM research_projects
+               WHERE username=? AND account_incarnation=? ORDER BY updated_at DESC, id""",
+            (username, incarnation),
+        )
+        return [
+            {**json.loads(r["document"]), "id": r["id"], "revision": r["revision"], "updated_at": r["updated_at"]}
+            for r in rows
+        ]
+
+    def write_project(
+        self, username: str, incarnation: str, document: Dict[str, Any],
+        project_id: Optional[str] = None, revision: int = 0,
+    ) -> Optional[Dict[str, Any]]:
+        now = _now()
+        payload = json.dumps(document, ensure_ascii=False)
+        with self._lock:
+            conn = self._connect()
+            try:
+                if project_id is None:
+                    project_id = uuid4().hex
+                    conn.execute(
+                        """INSERT INTO research_projects
+                           (id, username, account_incarnation, document, revision, updated_at)
+                           VALUES (?, ?, ?, ?, 1, ?)""",
+                        (project_id, username, incarnation, payload, now),
+                    )
+                else:
+                    changed = conn.execute(
+                        """UPDATE research_projects SET document=?, revision=revision+1, updated_at=?
+                           WHERE id=? AND username=? AND account_incarnation=? AND revision=?""",
+                        (payload, now, project_id, username, incarnation, revision),
+                    ).rowcount
+                    if not changed:
+                        return None
+                conn.commit()
+            finally:
+                conn.close()
+        return {**document, "id": project_id, "revision": revision + 1, "updated_at": now}
+
+    def remove_project(self, username: str, incarnation: str, project_id: str, revision: int) -> bool:
+        with self._lock:
+            conn = self._connect()
+            try:
+                changed = conn.execute(
+                    """DELETE FROM research_projects
+                       WHERE id=? AND username=? AND account_incarnation=? AND revision=?""",
+                    (project_id, username, incarnation, revision),
+                ).rowcount
+                conn.commit()
+                return bool(changed)
+            finally:
+                conn.close()
+
     def delete_by_username(self, username: str) -> int:
         """Delete every conversation (all incarnations) of *username*; returns the count."""
         with self._lock:
             conn = self._connect()
             try:
+                conn.execute("DELETE FROM research_projects WHERE username = ?", (username,))
                 cur = conn.execute("DELETE FROM conversations WHERE username = ?", (username,))
                 conn.commit()
             finally:

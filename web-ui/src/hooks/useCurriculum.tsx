@@ -20,6 +20,7 @@ import type {
   CurriculumPaper,
 } from '../components/curriculum/types';
 import { useDeepReview } from './useDeepReview';
+import { paperQuestion } from '../utils/blogPaperReference';
 
 const LS_PREFIX = 'curriculum_progress_';
 
@@ -179,9 +180,8 @@ export function useCurriculum() {
     });
   }, []);
 
-  // Search a paper in the main search page
   const handleSearchPaper = useCallback((paper: CurriculumPaper) => {
-    navigate(`/?q=${encodeURIComponent(paper.title)}`);
+    navigate('/', { state: { researchDraft: paperQuestion(paper) } });
   }, [navigate]);
 
   // Selected module data
@@ -349,107 +349,92 @@ export function useCurriculum() {
   // ── Deep Review & Bookmark integration ──
   const [reviewingPaperIds, setReviewingPaperIds] = useState<Set<string>>(new Set());
   const [reviewingModuleId, setReviewingModuleId] = useState<string | null>(null);
-  const reviewPapersRef = useRef<CurriculumPaper[]>([]);
+  type SaveInput = Parameters<typeof saveBookmark>[0];
+  const reviewInput = useRef<Omit<SaveInput, 'session_id' | 'report_markdown'> | null>(null);
+  const pendingSave = useRef<SaveInput | null>(null);
+  const saving = useRef(false);
+  const starting = useRef(false);
+  const [saveNotice, setSaveNotice] = useState<{ status: 'saving' | 'saved' | 'failed' | 'startError'; id?: string } | null>(null);
 
-  const clearReviewSelection = useCallback(() => {
-    setReviewingPaperIds(new Set());
-    setReviewingModuleId(null);
+  const saveReport = useCallback(async () => {
+    const input = pendingSave.current;
+    if (!input || saving.current) return;
+    saving.current = true;
+    setSaveNotice({ status: 'saving' });
+    try {
+      const result = await saveBookmark(input);
+      if (!result?.id) throw new Error('Missing saved record');
+      pendingSave.current = null;
+      setSaveNotice({ status: 'saved', id: result.id });
+    } catch {
+      setSaveNotice({ status: 'failed' });
+    } finally { saving.current = false; }
   }, []);
 
   const {
     reviewStatus, reviewProgress, startReview: startReviewHook, resetReview,
   } = useDeepReview({
-    autoResetDelay: 3000,
-    onCompleted: async (sessionId, reportMarkdown) => {
-      try {
-        const papers = reviewPapersRef.current;
-        const title = papers.length === 1
-          ? papers[0].title
-          : `${courseDetail?.name || 'Curriculum'} - Module Analysis`;
-
-        await saveBookmark({
-          session_id: sessionId,
-          title,
-          query: '',
-          papers: papers.map(p => ({
-            title: p.title,
-            authors: p.authors,
-            year: String(p.year),
-          })),
-          report_markdown: reportMarkdown,
-          tags: ['curriculum'],
-          topic: 'Curriculum Papers',
-        });
-      } catch (err) {
-        console.error('Failed to save bookmark after review:', err);
-      }
-      setTimeout(clearReviewSelection, 3000);
+    autoResetDelay: 0,
+    onCompleted: (sessionId, reportMarkdown) => {
+      const source = reviewInput.current;
+      if (!source) return;
+      pendingSave.current = { ...source, session_id: sessionId, report_markdown: reportMarkdown };
+      void saveReport();
     },
-    onFailed: () => {
-      setTimeout(clearReviewSelection, 3000);
+    onFailed: () => setSaveNotice({ status: 'startError' }),
+    onStatusError: status => {
+      if (![401, 403, 404].includes(status)) return false;
+      setSaveNotice({ status: 'startError' });
+      return true;
     },
   });
-
-  const resetReviewState = useCallback(() => {
-    resetReview();
-    clearReviewSelection();
-  }, [clearReviewSelection, resetReview]);
-
-  const handleDeepReviewPaper = useCallback(async (paper: CurriculumPaper) => {
-    if (reviewStatus === 'processing') return;
-    setReviewingPaperIds(new Set([paper.id]));
+  const dismissReview = () => {
+    if (saving.current) return;
+    pendingSave.current = null;
+    setSaveNotice(null);
+    setReviewingPaperIds(new Set());
     setReviewingModuleId(null);
-    reviewPapersRef.current = [paper];
-    try {
-      const response = await startDeepReview({
-        paper_ids: [paper.id],
-        papers: [{
-          title: paper.title,
-          authors: paper.authors,
-          year: paper.year,
-          venue: paper.venue,
-          doi: paper.doi || undefined,
-          arxiv_id: paper.arxiv_id || undefined,
-          context: paper.context,
-        }],
-      });
-      startReviewHook(response.session_id);
-    } catch (err) {
-      console.error('Failed to start deep review:', err);
-      setTimeout(resetReviewState, 3000);
-    }
-  }, [reviewStatus, resetReviewState, startReviewHook]);
+    resetReview();
+  };
 
-  const handleDeepReviewModule = useCallback(async (moduleId: string) => {
-    if (reviewStatus === 'processing') return;
-    if (!courseDetail) return;
-    const mod = courseDetail.modules.find(m => m.id === moduleId);
-    if (!mod) return;
-    const allPapers = mod.topics.flatMap(t => t.papers);
-    if (allPapers.length === 0) return;
-
-    setReviewingPaperIds(new Set(allPapers.map(p => p.id)));
+  const beginReview = useCallback(async (input: CurriculumPaper[], moduleId: string | null) => {
+    const papers = [...new Map(input.map(p => [p.id, p])).values()];
+    // Capture the course and original paper ids before the user can move to a different lesson.
+    if (!papers.length || starting.current || reviewStatus === 'processing' || pendingSave.current) return;
+    starting.current = true;
+    setSaveNotice(null);
+    setReviewingPaperIds(new Set(papers.map(p => p.id)));
     setReviewingModuleId(moduleId);
-    reviewPapersRef.current = allPapers;
+    const metadata = papers.map(paper => ({
+      doc_id: paper.id, title: paper.title, authors: paper.authors, year: paper.year, venue: paper.venue,
+      doi: paper.doi || undefined, arxiv_id: paper.arxiv_id || undefined,
+      url: paper.arxiv_id ? 'https://arxiv.org/abs/' + paper.arxiv_id :
+        paper.doi ? 'https://doi.org/' + paper.doi : undefined,
+      context: paper.context,
+    }));
+    reviewInput.current = {
+      title: papers.length === 1 ? papers[0].title : `${courseDetail?.name ?? '커리큘럼'} · ${courseDetail?.modules.find(m => m.id === moduleId)?.title ?? '모듈'}`,
+      papers: metadata, query: '', tags: ['curriculum'], topic: 'Curriculum Papers',
+      curriculum_origin: courseDetail ? {
+        course: courseDetail.id, module: moduleId || selectedModuleId || undefined,
+        paper: moduleId ? undefined : papers[0].id,
+      } : undefined,
+    };
     try {
-      const response = await startDeepReview({
-        paper_ids: allPapers.map(p => p.id),
-        papers: allPapers.map(p => ({
-          title: p.title,
-          authors: p.authors,
-          year: p.year,
-          venue: p.venue,
-          doi: p.doi || undefined,
-          arxiv_id: p.arxiv_id || undefined,
-          context: p.context,
-        })),
-      });
-      startReviewHook(response.session_id);
-    } catch (err) {
-      console.error('Failed to start module review:', err);
-      setTimeout(resetReviewState, 3000);
-    }
-  }, [reviewStatus, courseDetail, resetReviewState, startReviewHook]);
+      const result = await startDeepReview({ paper_ids: papers.map(p => p.id), papers: metadata });
+      startReviewHook(result.session_id);
+    } catch {
+      setSaveNotice({ status: 'startError' });
+      setReviewingModuleId(null);
+      setReviewingPaperIds(new Set());
+    } finally { starting.current = false; }
+  }, [reviewStatus, startReviewHook, courseDetail, selectedModuleId]);
+
+  const handleDeepReviewPaper = (paper: CurriculumPaper) => beginReview([paper], null);
+  const handleDeepReviewModule = (moduleId: string) => {
+    const module = courseDetail?.modules.find(item => item.id === moduleId);
+    if (module) return beginReview(module.topics.flatMap(topic => topic.papers), moduleId);
+  };
 
   // Polling is now handled by useDeepReview hook
 
@@ -516,6 +501,9 @@ export function useCurriculum() {
     forking,
     generateProgress,
     reviewStatus,
+    saveNotice,
+    saveReport,
+    dismissReview,
     reviewProgress,
     reviewingPaperIds,
     reviewingModuleId,

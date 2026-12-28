@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchConversation, streamTurn } from '../api/conversations';
-import type { Conversation, ConversationTurn } from '../types';
+import type { Conversation, ConversationTurn, ResearchRef } from '../types';
 
 /** A turn as the page shows it: server fields plus what only this tab knows. */
 export interface ViewTurn extends ConversationTurn {
@@ -10,6 +10,7 @@ export interface ViewTurn extends ConversationTurn {
   stopped?: boolean;
   /** The question this failed run sent but the server never stored; retry re-sends it. */
   retryMessage?: string;
+  retryRef?: ResearchRef;
   /** Live only: a status event arrived, so the turn shows a status line. */
   statusSeen?: boolean;
   /** Live only: length of the lead, the text streamed before the first status or block (frozen then). */
@@ -23,7 +24,7 @@ export interface ConversationState {
   streaming: boolean;
   /** Latest status line of the running turn. */
   liveStatus: string | null;
-  send: (message: string) => void;
+  send: (message: string, reference?: ResearchRef) => void;
   stop: () => void;
   retry: () => void;
   reload: () => void;
@@ -65,7 +66,7 @@ export function useConversation(id: string, runOnLoad: boolean): ConversationSta
     setTurns(prev => prev.map(turn => (turn.id === LIVE_ID ? patch(turn) : turn)));
   }, []);
 
-  const run = useCallback((message: string | null) => {
+  const run = useCallback((message: string | null, reference?: ResearchRef) => {
     streamRef.current?.abort();
     const controller = new AbortController();
     streamRef.current = controller;
@@ -90,6 +91,11 @@ export function useConversation(id: string, runOnLoad: boolean): ConversationSta
         patchLive(turn => ({ ...turn, statusSeen: true, leadLength: turn.leadLength ?? leadOf(turn) }));
       },
       onBlock: block => patchLive(turn => ({ ...turn, blocks: [...turn.blocks, block], leadLength: turn.leadLength ?? leadOf(turn) })),
+      onFit: fit => patchLive(turn => ({
+        ...turn,
+        blocks: turn.blocks.map(block => block.type === 'search_results' && block.query_hash === fit.query_hash
+          ? { ...block, ...fit } : block),
+      })),
       onDelta: text => patchLive(turn => ({ ...turn, content: turn.content + text })),
       onDone: done => {
         if (done.title) setConversation(current => (current ? { ...current, title: done.title! } : current));
@@ -98,10 +104,10 @@ export function useConversation(id: string, runOnLoad: boolean): ConversationSta
       },
       onError: (text, saved) => {
         const retryMessage = !saved && message !== null ? message : undefined;
-        patchLive(turn => ({ ...turn, id: `error-${turn.seq}`, status: 'error', error: text, retryMessage }));
+        patchLive(turn => ({ ...turn, id: `error-${turn.seq}`, status: 'error', error: text, retryMessage, retryRef: reference }));
         settle();
       },
-    }, controller.signal);
+    }, controller.signal, ...(reference ? [reference] as const : [] as const));
   }, [id, patchLive]);
 
   useEffect(() => {
@@ -130,9 +136,9 @@ export function useConversation(id: string, runOnLoad: boolean): ConversationSta
   // Leaving the page drops the stream; the server still finishes and saves the turn.
   useEffect(() => () => streamRef.current?.abort(), []);
 
-  const send = useCallback((message: string) => {
+  const send = useCallback((message: string, reference?: ResearchRef) => {
     const trimmed = message.trim();
-    if (trimmed && !streamRef.current) run(trimmed);
+    if (trimmed && !streamRef.current) run(trimmed, reference);
   }, [run]);
 
   const stop = useCallback(() => {
@@ -155,7 +161,7 @@ export function useConversation(id: string, runOnLoad: boolean): ConversationSta
     }
     // Drop the unsaved question and its error; run() adds the question back.
     setTurns(prev => prev.slice(0, -2));
-    run(retryMessage);
+    run(retryMessage, turns.at(-1)?.retryRef);
   }, [run, turns]);
 
   const reload = useCallback(() => setLoadKey(key => key + 1), []);

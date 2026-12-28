@@ -1,9 +1,10 @@
 import { api } from './base';
+import type { Paper } from '../types';
 
 // Deep Review API
 export interface DeepReviewRequest {
   paper_ids: string[];
-  papers?: any[];  // 선택한 논문의 전체 데이터 (ID 매칭 문제 해결)
+  papers?: Array<Partial<Paper> & Pick<Paper, 'title'>>;  // 선택한 논문의 전체 데이터
   num_researchers?: number;
   model?: string;
 }
@@ -24,6 +25,8 @@ export interface VerificationStats {
   unverified: number;
   contradicted: number;
   verification_rate: number;
+  verified_rate?: number;
+  verification_methods?: Record<string, number>;
 }
 
 export interface ReviewStatusResponse {
@@ -38,10 +41,12 @@ export interface ReviewStatusResponse {
 export interface ReviewReportResponse {
   session_id: string;
   report_markdown: string;
-  report_json?: any;
+  report_json?: unknown;
   num_papers: number;
   created_at: string;
   verification_stats?: VerificationStats;
+  papers?: Paper[];
+  mode?: 'fast' | 'full';
 }
 
 export const startDeepReview = async (request: DeepReviewRequest): Promise<DeepReviewResponse> => {
@@ -70,7 +75,11 @@ export interface VerificationClaim {
   claim_type?: string;
   report_section?: string;
   verification_status?: 'verified' | 'partially_verified' | 'unverified' | 'contradicted' | string;
+  verification_method?: 'model' | 'exact_match' | 'similarity_exact' | 'similarity_fallback' | 'legacy_unknown' | string;
+  match_type?: string;
   evidence?: string;
+  evidence_source?: { paper_id?: string; section?: string | null; chunk_index?: number } | null;
+  confidence?: number | null;
   evidences?: { text?: string; verification_status?: string }[];
 }
 
@@ -84,6 +93,11 @@ export interface VerificationDetailResponse {
 
 export const getVerificationDetail = async (sessionId: string): Promise<VerificationDetailResponse> => {
   const response = await api.get<VerificationDetailResponse>(`/api/deep-review/verification/${sessionId}`);
+  return response.data;
+};
+
+export const retryDeepReview = async (sessionId: string): Promise<{ session_id: string }> => {
+  const response = await api.post<{ session_id: string }>(`/api/deep-review/retry/${sessionId}`);
   return response.data;
 };
 

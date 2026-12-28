@@ -24,6 +24,8 @@ export interface Bookmark {
   manual_conversation_id?: string | null;
   paper_key?: string | null;
   paper_summary?: SavedPaper | null;
+  collection_index?: (Partial<SavedPaper> & { rank: number })[];
+  curriculum_origin?: { course: string; module?: string | null; paper?: string | null } | null;
   has_memo?: boolean;
   highlight_count?: number;
   has_notes?: boolean;

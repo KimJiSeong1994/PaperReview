@@ -29,9 +29,10 @@ export interface ReportViewerProps {
   notesText: string;
   setNotesText: (v: string) => void;
   notesSaving: boolean;
+  recoveredBase?: string | null;
   notesCollapsed: boolean;
   setNotesCollapsed: (v: boolean) => void;
-  saveStatus: 'idle' | 'saved' | 'error';
+  saveStatus: 'idle' | 'unsaved' | 'saving' | 'saved' | 'error' | 'conflict';
   autoHighlighting: boolean;
   onSaveNotes: () => void;
   onAutoHighlight: () => void;
@@ -80,7 +81,7 @@ export default function ReportViewer({
   userHighlights, sortedHighlights, applyUserHighlights,
   expandedHighlightId, setExpandedHighlightId,
   highlightPopover, popoverPos, setHighlightPopover,
-  notesText, setNotesText, notesSaving, notesCollapsed, setNotesCollapsed,
+  notesText, setNotesText, notesSaving, recoveredBase, notesCollapsed, setNotesCollapsed,
   saveStatus, autoHighlighting,
   onSaveNotes, onAutoHighlight, onClearAllHighlights, onRemoveHighlight,
   papersCollapsed, setPapersCollapsed,
@@ -449,7 +450,7 @@ export default function ReportViewer({
                       {/* The PDF used to open in MyPage's own tab; it now opens the standalone viewer. */}
                       <a
                         className="mypage-detail-paper-pdf"
-                        href={viewerHrefForPaper(p, 'bookmark')}
+                        href={viewerHrefForPaper(p, 'bookmark', bookmarkDetail.id)}
                         target="_blank"
                         rel="noopener noreferrer"
                       >
@@ -543,9 +544,16 @@ export default function ReportViewer({
                 <path d="M6 4l4 4-4 4z" />
               </svg>
               <span>메모와 하이라이트</span>
-              {notesSaving && <span className="mypage-notes-saving">저장 중...</span>}
+              {(notesSaving || saveStatus === 'saving') && <span className="mypage-notes-saving">저장 중...</span>}
+              {saveStatus === 'unsaved' && recoveredBase == null && <span className="mypage-notes-unsaved">저장 대기</span>}
               {saveStatus === 'saved' && <span className="mypage-notes-saved">저장됨</span>}
-              {saveStatus === 'error' && <span className="mypage-notes-error">저장 실패</span>}
+              {saveStatus === 'error' && (
+                <button type="button" className="mypage-notes-error" onClick={(event) => {
+                  event.stopPropagation();
+                  onSaveNotes();
+                }}>저장 실패 · 다시 시도</button>
+              )}
+              {saveStatus === 'conflict' && <span className="mypage-notes-conflict">다른 화면의 변경 감지 · 현재 초안 보관</span>}
               {userHighlights.length > 0 && (
                 <span className="mypage-notes-badge">{userHighlights.length}</span>
               )}
@@ -560,12 +568,21 @@ export default function ReportViewer({
             {!notesCollapsed && (
               <div className="mypage-notes-body">
                 <ConsensusMeter highlights={userHighlights} />
+                {recoveredBase != null && (
+                  <div className="mypage-recovered-note">
+                    <strong>이 탭에 남은 초안을 복구했습니다.</strong>
+                    <details><summary>현재 서버 메모 확인</summary><p>{recoveredBase || '저장된 메모가 없습니다.'}</p></details>
+                    <button type="button" onClick={onSaveNotes}>초안으로 저장</button>
+                    <button type="button" onClick={() => setNotesText(recoveredBase)}>초안 버리고 서버 메모 사용</button>
+                  </div>
+                )}
                 <textarea
                   ref={notesTextareaRef}
+                  aria-label="연구 메모"
                   className="mypage-notes-textarea"
                   value={notesText}
                   onChange={(e) => setNotesText(e.target.value)}
-                  onBlur={onSaveNotes}
+                  onBlur={recoveredBase == null ? onSaveNotes : undefined}
                   placeholder="메모를 남겨 보세요..."
                   rows={4}
                 />

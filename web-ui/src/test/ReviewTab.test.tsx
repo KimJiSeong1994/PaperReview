@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ReviewTab from '../components/conversation/ReviewTab';
 import {
-  downloadPosterPdf, generatePoster, generatePosterDirect, getReviewReport, getVerificationDetail,
+  downloadPosterPdf, generatePoster, generatePosterDirect, getReviewReport, getReviewStatus,
+  getVerificationDetail, retryDeepReview,
 } from '../api/review';
 
 vi.mock('../api/review', async () => {
@@ -11,7 +12,9 @@ vi.mock('../api/review', async () => {
     classifyPosterResponse: actual.classifyPosterResponse,
     classifyPosterError: actual.classifyPosterError,
     getReviewReport: vi.fn(),
+    getReviewStatus: vi.fn(),
     getVerificationDetail: vi.fn(),
+    retryDeepReview: vi.fn(),
     generatePoster: vi.fn(),
     generatePosterDirect: vi.fn(),
     downloadPosterPdf: vi.fn(),
@@ -21,18 +24,25 @@ vi.mock('../api/review', async () => {
 const report = {
   session_id: 'rev-1', report_markdown: '## 핵심 기여\n\n그래프 기반 기억.', num_papers: 1, created_at: '',
   verification_stats: {
-    total_claims: 3, verifiable_claims: 3, verified: 1, partially_verified: 1, unverified: 0, contradicted: 1, verification_rate: 0.5,
+    total_claims: 3, verifiable_claims: 3, verified: 1, partially_verified: 1, unverified: 0, contradicted: 1,
+    verification_rate: 2 / 3, verified_rate: 1 / 3, verification_methods: { model: 1, similarity_fallback: 1, unverified: 1 },
   },
+  papers: [
+    { doc_id: 'other', title: 'HippoRAG source', authors: [], year: 2024, doi: '10.1234/SOURCE', pdf_url: 'https://example.org/p.pdf' },
+    { doc_id: 'other-2', title: 'OpenAlex source', authors: [], year: 2025, openalex_id: 'W123', url: 'https://example.org/openalex' },
+  ],
 };
 
 describe('ReviewTab', () => {
   beforeEach(() => {
     vi.mocked(getReviewReport).mockReset().mockResolvedValue(report as never);
+    vi.mocked(getReviewStatus).mockReset();
+    vi.mocked(retryDeepReview).mockReset();
     vi.mocked(getVerificationDetail).mockReset().mockResolvedValue({
       session_id: 'rev-1', cross_references: [], consensus: [],
       claims: [
-        { id: 'c1', text: '기억 그래프가 회상을 높인다', verification_status: 'verified', evidence: 'Table 2 shows +12 recall.' },
-        { id: 'c2', text: '모든 언어에 일반화된다', evidences: [{ text: 'Only English corpora were used.', verification_status: 'contradicted' }] },
+        { id: 'c1', text: '기억 그래프가 회상을 높인다', verification_status: 'verified', verification_method: 'model', evidence: 'Table 2 shows +12 recall.', evidence_source: { paper_id: 'doi:10.1234/source', section: 'Results' } },
+        { id: 'c2', text: '모든 언어에 일반화된다', verification_method: 'similarity_fallback', evidence_source: { paper_id: 'provider:openalex:w123', section: 'Methods' }, evidences: [{ text: 'Only English corpora were used.', verification_status: 'contradicted' }] },
         { id: 'c3', text: '학습 비용이 낮다' },
       ],
     });
@@ -40,20 +50,22 @@ describe('ReviewTab', () => {
     vi.mocked(generatePosterDirect).mockReset();
     vi.mocked(downloadPosterPdf).mockReset();
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
   it('shows the report with its summary line, then the claims with Korean status and evidence', async () => {
     render(<ReviewTab sessionId="rev-1" title="HippoRAG" />);
     expect(await screen.findByRole('heading', { name: '핵심 기여' })).toBeTruthy();
-    expect(screen.getByText(/근거 확인 50%/)).toBeTruthy();
+    expect(screen.getByText(/완전 확인 33%/)).toBeTruthy();
+    expect(screen.getByText(/유사도 기반 보조 판정 1건/)).toBeTruthy();
     const table = await screen.findByRole('table');
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows.map(row => within(row).getAllByRole('cell').map(cell => cell.textContent))).toEqual([
-      ['기억 그래프가 회상을 높인다', '확인', 'Table 2 shows +12 recall.'],
-      ['모든 언어에 일반화된다', '반박', 'Only English corpora were used.'],
+      ['기억 그래프가 회상을 높인다', '확인모델 판정', 'Table 2 shows +12 recall.HippoRAG source · Results원문 열기 ↗'],
+      ['모든 언어에 일반화된다', '반박유사도 기반 보조 판정', 'Only English corpora were used.OpenAlex source · Methods원문 열기 ↗'],
       ['학습 비용이 낮다', '—', '—'],
     ]);
     expect(getVerificationDetail).toHaveBeenCalledWith('rev-1');
+    expect(screen.getAllByRole('link', { name: '원문 열기 ↗' })).toHaveLength(2);
   });
 
   it('generates the poster, previews it sandboxed, and downloads it as PDF', async () => {
@@ -109,10 +121,56 @@ describe('ReviewTab', () => {
     expect(screen.queryByText(/빠른 리뷰에는/)).toBeNull();
   });
 
+  it('does not call a full review fast when no claim file was produced', async () => {
+    vi.mocked(getReviewReport).mockResolvedValue({ ...report, mode: 'full', verification_stats: undefined } as never);
+    vi.mocked(getVerificationDetail).mockResolvedValue({
+      session_id: 'rev-1', claims: [], cross_references: [], consensus: [], verification_stats: null,
+    });
+    render(<ReviewTab sessionId="rev-1" title="HippoRAG" />);
+    expect(await screen.findByText('검증한 주장이 없어요.')).toBeTruthy();
+    expect(screen.queryByText(/빠른 리뷰에는/)).toBeNull();
+  });
+
   it('reads a vanished session as 확인 불가', async () => {
     vi.mocked(getReviewReport).mockRejectedValue({ response: { status: 404 } });
     render(<ReviewTab sessionId="gone" title="HippoRAG" />);
     expect((await screen.findByRole('status')).textContent).toContain('리뷰 세션을 더 이상 찾을 수 없어요.');
     expect(getVerificationDetail).not.toHaveBeenCalled();
+  });
+
+  it('polls an in-progress review and replaces the pending state with the report', async () => {
+    vi.useFakeTimers();
+    vi.mocked(getReviewReport)
+      .mockRejectedValueOnce({ response: { status: 400 } })
+      .mockResolvedValueOnce(report as never);
+    vi.mocked(getReviewStatus).mockResolvedValue({
+      session_id: 'rev-1', status: 'processing', progress: '원문 대조 중', report_available: false,
+    });
+    render(<ReviewTab sessionId="rev-1" title="HippoRAG" />);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(screen.getByRole('status')).toHaveTextContent('원문 대조 중');
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(screen.getByRole('heading', { name: '핵심 기여' })).toBeTruthy();
+    expect(getReviewReport).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+
+  it('labels failure accurately and starts a replacement only after an explicit click', async () => {
+    vi.mocked(getReviewReport).mockRejectedValue({ response: { status: 400 } });
+    vi.mocked(getReviewStatus).mockResolvedValue({
+      session_id: 'rev-1', status: 'failed', error: 'private provider error', report_available: false,
+    });
+    vi.mocked(retryDeepReview).mockResolvedValue({ session_id: 'replacement' });
+    const replacement = vi.fn();
+    render(<ReviewTab sessionId="rev-1" title="HippoRAG" onReplacement={replacement} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('리뷰가 실패했습니다.');
+    expect(screen.queryByText(/private provider error/)).toBeNull();
+    expect(retryDeepReview).not.toHaveBeenCalled();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '같은 논문으로 새 리뷰 시작' })); });
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('AI 사용량'));
+    expect(retryDeepReview).toHaveBeenCalledWith('rev-1');
+    expect(replacement).toHaveBeenCalledWith('replacement');
   });
 });

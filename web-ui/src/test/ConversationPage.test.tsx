@@ -100,6 +100,43 @@ describe('ConversationPage', () => {
     });
   });
 
+  it('opens an R1 citation against the selected review rather than the first search hit', async () => {
+    vi.mocked(getReviewReport).mockResolvedValue({
+      session_id: 'r7', report_markdown: '# 근거 원문', num_papers: 1, created_at: '',
+    });
+    renderPage();
+    await waitFor(() => expect(live).toBeTruthy());
+    act(() => {
+      live!.onBlock({ type: 'review_ref', session_id: 'r7', title: '선택한 리뷰' });
+      live!.onDelta('첫 실험은 표본이 작습니다 [R1].');
+      live!.onDone({ turn_id: 'a1', intent: 'answer_from_review' });
+    });
+    fireEvent.click(screen.getByRole('button', { name: '근거 리뷰 R1: 선택한 리뷰' }));
+    await waitFor(() => expect(getReviewReport).toHaveBeenCalledWith('r7'));
+  });
+
+  it('binds a library selection to the edited turn and preserves it on a rejected send', async () => {
+    renderPage({ libraryDraft: '고른 자료', researchRef: { kind: 'bookmark', id: 'bk4', title: '같은 제목' } });
+    const input = await screen.findByRole('textbox', { name: '이어서 물어보세요' });
+    expect(screen.getByRole('group', { name: '이번 질문의 근거' })).toHaveTextContent('같은 제목');
+    fireEvent.change(input, { target: { value: '수정한 질문' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    const calls = vi.mocked(streamTurn).mock.calls;
+    expect(calls[0][1]).toBe('수정한 질문');
+    expect(calls[0][4]).toMatchObject({ kind: 'bookmark', id: 'bk4' });
+    act(() => { live!.onError('잠시 후 다시 시도', false); });
+    fireEvent.click(screen.getByRole('button', { name: /다시 시도/ }));
+    expect(calls[1][4]).toMatchObject({ id: 'bk4' });
+  });
+
+  it('detaches a suggested source before the user submits', async () => {
+    renderPage({ libraryDraft: '자료 질문', researchRef: { kind: 'review', id: 'r4', title: '고른 리뷰' } });
+    const input = await screen.findByRole('textbox', { name: '이어서 물어보세요' });
+    fireEvent.click(screen.getByRole('button', { name: '참조 자료 해제' }));
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(vi.mocked(streamTurn).mock.calls[0][4]).toBeUndefined();
+  });
+
   it('opens a My Research follow-up as an editable one-shot draft without sending it', async () => {
     setViewport(false);
     renderPage({ libraryDraft: '이 리뷰에서 빠진 조건을 근거와 함께 정리해 줘.' });
@@ -632,7 +669,7 @@ describe('ConversationPage', () => {
       expect(within(artifact).getByRole('tab', { name: '리뷰' }).getAttribute('aria-selected')).toBe('true');
       await tick(0); // the 리뷰 tab loads the session's report on open
       expect(within(artifact).getByRole('heading', { name: '핵심 기여' })).toBeTruthy();
-      expect(within(artifact).getByText(/근거 확인 70%/)).toBeTruthy();
+      expect(within(artifact).getByText(/완전 확인 75%/)).toBeTruthy();
     });
   });
 

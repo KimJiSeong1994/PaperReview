@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from 'react';
-import type { Paper } from '../../types';
+import type { Paper, ResearchSource } from '../../types';
+import ResearchSourcePicker from './ResearchSourcePicker';
 import './ResearchHome.css';
 
 export interface ReplyComposerHandle {
@@ -13,7 +14,8 @@ interface HomeComposerProps {
   /** Per-account, per-surface draft persistence. */
   draftKey?: string;
   initialQuery: string;
-  onSearch: (query: string) => void;
+  initialReference?: ResearchSource;
+  onSearch: (query: string, reference?: ResearchSource) => void;
   guidanceMessage: string | null;
   guidanceSticky: boolean;
   onQueryChange: () => void;
@@ -38,6 +40,7 @@ const currentUsername = (): string => {
 /** The home's search box, shaped like a composer: Enter submits, Shift+Enter breaks a line. */
 function HomeComposer({
   initialQuery,
+  initialReference,
   onSearch,
   guidanceMessage,
   guidanceSticky,
@@ -67,6 +70,20 @@ function HomeComposer({
     if (!storageKey) return initialQuery;
     try { return sessionStorage.getItem(storageKey) ?? initialQuery; } catch { return initialQuery; }
   });
+  const [pickSource, setPickSource] = useState(false);
+  const [reference, setReference] = useState<ResearchSource | undefined>(() => {
+    if (guest) return undefined;
+    if (initialReference && query === initialQuery) return initialReference;
+    if (!storageKey || !query) return undefined;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(storageKey + ':source') || 'null');
+      if ((saved?.kind === 'bookmark' || saved?.kind === 'review') && typeof saved.id === 'string'
+        && typeof saved.title === 'string') return saved;
+    } catch { /* Unavailable or malformed drafts must not select a different record. */ }
+    return undefined;
+  });
+  const [offered, setOffered] = useState(() =>
+    !guest && initialReference && query !== initialQuery ? initialReference : undefined);
   const internalRef = useRef<HTMLTextAreaElement | null>(null);
   const textareaRef = inputRef ?? internalRef;
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -105,8 +122,10 @@ function HomeComposer({
     try {
       if (query) sessionStorage.setItem(storageKey, query);
       else sessionStorage.removeItem(storageKey);
+      if (query && reference) sessionStorage.setItem(storageKey + ':source', JSON.stringify(reference));
+      else sessionStorage.removeItem(storageKey + ':source');
     } catch { /* Session storage can be unavailable; the in-memory draft still works. */ }
-  }, [query, storageKey]);
+  }, [query, storageKey, reference]);
 
   useEffect(() => () => { if (pdf) URL.revokeObjectURL(pdf.url); }, [pdf]);
 
@@ -126,10 +145,18 @@ function HomeComposer({
   const submit = () => {
     const trimmed = query.trim();
     if (!trimmed || busy) return;
-    onSearch(trimmed);
-    if (reply) setQuery('');
+    if (reference) onSearch(trimmed, reference);
+    else onSearch(trimmed);
+    if (reply) {
+      setQuery('');
+      setReference(undefined);
+      setOffered(undefined);
+    }
     if (!guest && storageKey) {
-      try { sessionStorage.removeItem(storageKey); } catch { /* The in-memory text still works. */ }
+      try {
+        sessionStorage.removeItem(storageKey);
+        sessionStorage.removeItem(storageKey + ':source');
+      } catch { /* The in-memory text still works. */ }
     }
   };
 
@@ -167,7 +194,32 @@ function HomeComposer({
       className="home-composer"
       onSubmit={(event) => { event.preventDefault(); submit(); }}
     >
-      {replyPapers && mentions.length > 0 && (
+      {reference && (
+        <div className="research-source" role="group" aria-label="이번 질문의 근거">
+          <b>{reference.kind === 'review' ? '딥리뷰' : '저장 자료'}</b>
+          <span title={reference.title}>{reference.title}</span>
+          <button type="button" aria-label="참조 자료 변경" onClick={() => setPickSource(true)}>변경</button>
+          <button type="button" aria-label="참조 자료 해제" onClick={() => setReference(undefined)}>×</button>
+        </div>
+      )}
+      {pickSource && <ResearchSourcePicker close={() => setPickSource(false)} choose={next => {
+        if (reference && query === initialQuery) {
+          setQuery(next.kind === 'review'
+            ? `「${next.title}」 리뷰의 핵심 내용과 한계를 근거와 함께 설명해 줘.`
+            : `북마크 "${next.title}"의 핵심 내용과 한계를 근거와 함께 설명해 줘.`);
+        }
+        setReference(next);
+        setOffered(undefined);
+        setPickSource(false);
+      }} />}
+      {offered && (
+        <div className="research-source is-offer">
+          <span>작성 중인 질문을 유지했어요. {offered.title}</span>
+          <button type="button" onClick={() => { setReference(offered); setOffered(undefined); }}>이 자료 적용</button>
+          <button type="button" aria-label="자료 제안 닫기" onClick={() => setOffered(undefined)}>×</button>
+        </div>
+      )}
+      {!reference && replyPapers && mentions.length > 0 && (
         <div className="conv-mentions" aria-live="polite" id="conv-mentions">
           {mentions.slice(0, 2).map(rank => (
             <div key={rank} title={replyPapers[rank - 1]?.title}>
@@ -180,7 +232,7 @@ function HomeComposer({
       <label htmlFor="home-query" className="home-sr-only">{label}</label>
       <textarea
         id="home-query"
-        aria-describedby={mentions.length > 0 ? 'conv-mentions' : undefined}
+        aria-describedby={!reference && mentions.length > 0 ? 'conv-mentions' : undefined}
         ref={textareaRef}
         rows={1}
         value={query}
@@ -230,10 +282,10 @@ function HomeComposer({
           <button
             type="submit"
             className="home-send"
-            aria-label={reply ? '보내기' : guest ? undefined : '논문 검색'}
+            aria-label={reply ? '보내기' : guest ? undefined : reference ? '선택한 자료로 질문 보내기' : '논문 검색'}
             disabled={!query.trim() || busy}
           >
-            {!reply && (guest ? '무료로 물어보기' : '검색')}
+            {!reply && (guest ? '무료로 물어보기' : reference ? '질문 보내기' : '검색')}
             <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
               <path d="M3 8h9.5M9 4.5 12.5 8 9 11.5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
             </svg>

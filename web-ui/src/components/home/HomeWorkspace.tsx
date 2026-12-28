@@ -1,3 +1,4 @@
+import type { ResearchSource } from '../../types';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import './HomeWorkspace.css';
@@ -14,7 +15,7 @@ import { useHomeData } from './useHomeData';
 
 interface HomeWorkspaceProps {
   attemptedQuery: string;
-  onSearch: (query: string) => void;
+  onSearch: (query: string, reference?: ResearchSource) => void;
   guidanceMessage: string | null;
   guidanceSticky: boolean;
   onQueryChange: () => void;
@@ -76,6 +77,8 @@ function HomeWorkspace({
   }, [draftOwner]);
   const [resetKey, setResetKey] = useState(0);
   const locationDraft = (location.state as { researchDraft?: string } | null)?.researchDraft;
+  const [handoff, setHandoff] = useState<ResearchSource | undefined>(() =>
+    isAuthenticated && locationDraft ? location.state?.researchRef : undefined);
   const [draftSuggestion, setDraftSuggestion] = useState(() => {
     if (!locationDraft) return '';
     try {
@@ -91,6 +94,7 @@ function HomeWorkspace({
   const [seenOwner, setSeenOwner] = useState(draftOwner);
   if (seenOwner !== draftOwner) {
     setSeenOwner(draftOwner);
+    setHandoff(undefined);
     setDraft('');
     setDraftSuggestion('');
     setResetKey(value => value + 1);
@@ -118,9 +122,11 @@ function HomeWorkspace({
     : null;
 
   // Both remount the composer (and focus it): empty for 새 대화, with the question for a starter row.
-  const prefill = (text: string) => {
+  const prefill = (text: string, source?: ResearchSource) => {
+    setHandoff(source);
     try {
       const key = `jh.composerDraft:home:${draftOwner}`;
+      sessionStorage.removeItem(key + ':source');
       if (text) sessionStorage.setItem(key, text);
       else sessionStorage.removeItem(key);
     } catch { /* The next mounted composer still receives the in-memory value. */ }
@@ -130,7 +136,7 @@ function HomeWorkspace({
   const startNewSearch = () => { setDraftSuggestion(''); prefill(''); };
   const offerDraft = (text: string) => {
     const existing = composerRef.current?.value.trim();
-    if (existing && existing !== text) setDraftSuggestion(text);
+    if (existing && existing !== text) { setHandoff(undefined); setDraftSuggestion(text); }
     else prefill(text);
   };
 
@@ -139,6 +145,7 @@ function HomeWorkspace({
       key={`${draftOwner}:${attemptedQuery}#${resetKey}`}
       inputRef={composerRef}
       initialQuery={draft}
+      initialReference={draftSuggestion ? undefined : handoff}
       draftKey={draftOwner ? `home:${draftOwner}` : undefined}
       onSearch={onSearch}
       guidanceMessage={guidanceMessage}
@@ -153,7 +160,7 @@ function HomeWorkspace({
     <aside className="research-draft-suggestion" aria-label="가져온 질문">
       <span><strong>가져온 질문</strong>{draftSuggestion}</span>
       <button type="button" onClick={() => {
-        prefill([composerRef.current?.value || '', draftSuggestion].filter(Boolean).join(' '));
+        prefill([composerRef.current?.value || '', draftSuggestion].filter(Boolean).join(' '), handoff);
         setDraftSuggestion('');
       }}>현재 초안에 추가</button>
       <button type="button" aria-label="가져온 질문 닫기" onClick={() => setDraftSuggestion('')}>×</button>

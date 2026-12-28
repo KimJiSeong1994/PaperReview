@@ -3,6 +3,7 @@ Workspace Manager for Deep Agent System
 파일 시스템 기반 컨텍스트 및 메모리 관리
 """
 import json
+import os
 import re
 import uuid
 from datetime import datetime
@@ -21,12 +22,12 @@ class WorkspaceManager:
     4. 최종 리포트 저장
     """
 
-    def __init__(self, base_path: str = "data/workspace"):
+    def __init__(self, base_path: Optional[str] = None):
         """
         Args:
             base_path: 작업 공간 루트 경로
         """
-        self.base_path = Path(base_path)
+        self.base_path = Path(base_path) if base_path is not None else Path(os.getenv("DATA_DIR", "data")) / "workspace"
         self.session_id = self._generate_session_id()
         self.session_path = self.base_path / self.session_id
 

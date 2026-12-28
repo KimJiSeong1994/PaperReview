@@ -16,6 +16,7 @@ import re
 import json
 import uuid
 import asyncio
+from collections import Counter
 from enum import Enum
 from itertools import combinations
 from dataclasses import dataclass, field
@@ -180,6 +181,7 @@ class Evidence:
     match_type: MatchType = MatchType.NOT_FOUND
     similarity_score: float = 0.0
     verification_status: VerificationStatus = VerificationStatus.UNVERIFIED
+    verification_method: str = "unverified"
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -193,6 +195,7 @@ class Evidence:
             "match_type": self.match_type.value,
             "similarity_score": self.similarity_score,
             "verification_status": self.verification_status.value,
+            "verification_method": self.verification_method,
         }
 
     @classmethod
@@ -210,6 +213,7 @@ class Evidence:
             verification_status=VerificationStatus(
                 data.get("verification_status", "unverified")
             ),
+            verification_method=str(data.get("verification_method") or "legacy_unknown"),
         )
 
 
@@ -239,7 +243,10 @@ class ClaimEvidence:
         )
 
 
-VERIFICATION_FIELDS = ("verification_status", "evidence", "evidence_source", "confidence")
+VERIFICATION_FIELDS = (
+    "verification_status", "verification_method", "match_type",
+    "evidence", "evidence_source", "confidence",
+)
 
 
 def claims_with_verification(claims: List["Claim"], claim_evidences: List[ClaimEvidence]) -> List[Dict[str, Any]]:
@@ -263,8 +270,14 @@ def claims_with_verification(claims: List["Claim"], claim_evidences: List[ClaimE
             )
             if best:
                 item["evidence"] = best.text[:300]
-                item["evidence_source"] = {"paper_id": best.paper_id, "section": best.estimated_section or None}
+                item["evidence_source"] = {
+                    "paper_id": best.paper_id,
+                    "section": best.estimated_section or None,
+                    **({"chunk_index": best.chunk_index} if best.chunk_index >= 0 else {}),
+                }
                 item["confidence"] = round(best.similarity_score, 3)
+                item["verification_method"] = best.verification_method
+                item["match_type"] = best.match_type.value
         merged.append(item)
     return merged
 
@@ -291,6 +304,8 @@ class VerificationResult:
         status_counts = {s.value: 0 for s in VerificationStatus}
 
         for ce in self.claim_evidences:
+            if ce.claim.claim_type == ClaimType.INTERPRETIVE:
+                continue
             best = ce.best_evidence()
             if best:
                 status_counts[best.verification_status.value] += 1
@@ -313,6 +328,14 @@ class VerificationResult:
                 (verified + partially) / total_verifiable
                 if total_verifiable > 0 else 0.0
             ),
+            "verified_rate": (
+                verified / total_verifiable if total_verifiable > 0 else 0.0
+            ),
+            "verification_methods": dict(Counter(
+                (ce.best_evidence().verification_method if ce.best_evidence() else "unverified")
+                for ce in self.claim_evidences
+                if ce.claim.claim_type != ClaimType.INTERPRETIVE
+            )),
             "by_type": self._count_by_type(),
         }
 
@@ -871,6 +894,7 @@ Evaluate the relationship between the claim and the evidence. Respond in JSON on
             if ev.similarity_score >= 0.95:
                 ev.match_type = MatchType.DIRECT_QUOTE
                 ev.verification_status = VerificationStatus.VERIFIED
+                ev.verification_method = "similarity_exact"
                 high_confidence.append(ev)
             elif ev.similarity_score >= 0.5:
                 needs_llm.append(ev)
@@ -994,6 +1018,7 @@ Evaluate the relationship between the claim and the evidence. Respond in JSON on
                     match_type=MatchType.DIRECT_QUOTE,
                     similarity_score=1.0,
                     verification_status=VerificationStatus.VERIFIED,
+                    verification_method="exact_match",
                 ))
 
         return evidences
@@ -1181,6 +1206,8 @@ Evaluate the relationship between the claim and the evidence. Respond in JSON on
             except ValueError:
                 evidence.verification_status = VerificationStatus.UNVERIFIED
 
+            evidence.verification_method = "model"
+
             return evidence
 
         except Exception as e:
@@ -1190,6 +1217,7 @@ Evaluate the relationship between the claim and the evidence. Respond in JSON on
     def _heuristic_verify(self, claim: Claim, evidence: Evidence) -> Evidence:
         """LLM 불가 시 휴리스틱 판정"""
         score = evidence.similarity_score
+        evidence.verification_method = "similarity_fallback"
 
         if score >= 0.85:
             evidence.match_type = MatchType.DIRECT_QUOTE

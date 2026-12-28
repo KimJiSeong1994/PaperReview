@@ -1,3 +1,4 @@
+import type { ResearchSource } from '../types';
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Suspense, lazy, type ReactNode } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import PaperList from './PaperList';
@@ -722,19 +723,24 @@ function SearchPage({ header }: { header?: ReactNode }) {
   };
 
   // The home composer starts a conversation; /?q= and the results bar keep the direct search.
-  const startConversation = async (searchQuery: string) => {
+  const startConversation = async (searchQuery: string, reference?: ResearchSource) => {
     const trimmed = searchQuery.trim();
     // Guests go through handleSearch's sign-in gate, which replays here after login.
     if (!trimmed || !isAuthenticated) {
       handleSearch(searchQuery, 'home');
       return;
     }
-    rememberRecentSearch(trimmed);
+    if (!reference) rememberRecentSearch(trimmed);
     try {
-      const created = await createConversation(trimmed);
+      const created = reference ? await createConversation(trimmed, reference) : await createConversation(trimmed);
       trackConversationStart('home');
       navigate(`/c/${created.id}`, { state: { run: true } });
     } catch {
+      if (reference) {
+        setGuidanceSticky(true);
+        setGuidanceMessage('선택한 자료로 대화를 시작하지 못했어요. 자료를 다시 확인해 주세요.');
+        return;
+      }
       // ponytail: any create failure falls back to the classic results page, so the home never dead-ends.
       handleSearch(trimmed, 'home');
     }

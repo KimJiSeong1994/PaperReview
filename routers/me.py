@@ -27,8 +27,10 @@ from pydantic import BaseModel
 from starlette.requests import Request
 
 from .deps import limiter, _JWT_SECRET, _JWT_ALGORITHM
+from .research_projects import router as project_router
 from .deps import user_deletion
-from .deps.storage import _get_user_db, review_sessions
+from .deps.storage import _get_user_db, review_sessions, list_persisted_review_sessions, review_sessions_lock
+from starlette.concurrency import run_in_threadpool
 from .deps.user_deletion import DeleteResult, delete_user_cascade
 from .deps.auth import AuthenticatedPrincipal, get_authenticated_principal
 from src.storage.bookmark_db import bookmark_belongs_to_account
@@ -71,6 +73,7 @@ def _user_key_func(request: Request) -> str:
 
 # ── Router ────────────────────────────────────────────────────────────
 router = APIRouter(prefix="/api/me", tags=["me"])
+router.include_router(project_router)
 
 
 # ── Endpoint ──────────────────────────────────────────────────────────
@@ -116,6 +119,8 @@ class ReviewSessionSummary(BaseModel):
     num_papers: int = 0
     created_at: str = ""
     title: str | None = None
+    mode: str | None = None
+    report_available: bool = False
 
 
 class ReviewSessionListResponse(BaseModel):
@@ -155,12 +160,15 @@ def _summarize_session(session_id: str, session: dict) -> ReviewSessionSummary:
         num_papers=int(num_papers),
         created_at=_utc_iso(session.get("created_at")),
         title=str(title) if title else None,
+        mode=session.get("mode") if session.get("mode") in ("fast", "full") else None,
+        report_available=bool(session.get("report_available", session.get("status") == "completed")),
     )
 
 
 @router.get("/review-sessions", response_model=ReviewSessionListResponse)
 async def list_my_review_sessions(
     limit: int = Query(5, ge=1, le=20),
+    offset: int = Query(0, ge=0),
     principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
 ) -> ReviewSessionListResponse:
     """List the caller's deep-review sessions, newest first.
@@ -178,9 +186,13 @@ async def list_my_review_sessions(
     except AccountLifecycleError:
         raise HTTPException(status_code=401, detail="Account deleted or disabled")
 
+    # A cold restart or cache eviction must not remove the account's older reports.
+    records = await run_in_threadpool(list_persisted_review_sessions)
+    with review_sessions_lock:
+        records.update({sid: dict(session) for sid, session in review_sessions.items()})
     owned = [
         (session_id, session)
-        for session_id, session in list(review_sessions.items())
+        for session_id, session in records.items()
         if bookmark_belongs_to_account(
             session,
             username=principal.username,
@@ -188,9 +200,9 @@ async def list_my_review_sessions(
             legacy_event_cutoff=legacy_event_cutoff,
         )
     ]
-    owned.sort(key=lambda item: str(item[1].get("created_at") or ""), reverse=True)
+    owned.sort(key=lambda item: (_utc_iso(item[1].get("created_at")), item[0]), reverse=True)
     return ReviewSessionListResponse(
-        sessions=[_summarize_session(sid, session) for sid, session in owned[:limit]],
+        sessions=[_summarize_session(sid, session) for sid, session in owned[offset:offset + limit]],
         total=len(owned),
     )
 

@@ -8,9 +8,11 @@ import SavePaperButton, { SavePaperProvider } from '../components/conversation/S
 import { getBookmarks, getBookmarkDetail, saveBookmarkFromPaper, setBookmarkConversation } from '../api/bookmarks';
 import { fetchMyConversations } from '../api/conversations';
 import { fetchMyReviewSessions } from '../api/me';
+import { listProjects, saveProject } from '../api/researchProjects';
 import type { Paper } from '../types';
 
 const auth = vi.hoisted(() => ({ isAuthenticated: true, setShowLoginModal: vi.fn(), userRole: 'user', logout: vi.fn() }));
+vi.mock('../api/researchProjects', () => ({ listProjects: vi.fn(), saveProject: vi.fn(), deleteProject: vi.fn() }));
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => auth }));
 vi.mock('../api/bookmarks', () => ({
   getBookmarks: vi.fn(), getBookmarkDetail: vi.fn(), saveBookmarkFromPaper: vi.fn(), setBookmarkConversation: vi.fn(),
@@ -226,6 +228,78 @@ describe('research workspace', () => {
     expect(getBookmarkDetail).toHaveBeenCalledTimes(2);
     fireEvent.click(main.getByRole('button', { name: /논문 2편 접기/ }));
     expect(main.queryByText('First paper')).toBeNull();
+  });
+
+  it('shows the direct saved–review edge without a thread and excludes unrelated reviews', async () => {
+    vi.mocked(listProjects).mockResolvedValue([{
+      id: 'p', name: '독립 연구', goal: '', questions: '', conflicts: '', findings: '',
+      revision: 1, updated_at: '', entries: [{ kind: 'saved', id: 'bk1' }],
+    }]);
+    vi.mocked(getBookmarks).mockResolvedValue({ bookmarks: [
+      { id: 'bk1', title: '리뷰 자료', topic: '연구', session_id: 'rev-a', num_papers: 1, created_at: '' },
+    ] });
+    render(<MemoryRouter initialEntries={[{ pathname: '/mypage', search: '?library=reviews',
+      state: { projectId: 'p' } }]}><ResearchLibrary /></MemoryRouter>);
+    const page = within(screen.getByRole('main'));
+    const summary = await page.findByText(/자료와 리뷰 1쌍/);
+    fireEvent.click(summary);
+    const diagram = within(summary.closest('details')!);
+    expect(diagram.getByRole('link', { name: /첫 리뷰/ })).toHaveAttribute('href', '/mypage?review=rev-a');
+    expect(diagram.getByRole('link', { name: /리뷰 자료/ })).toHaveAttribute('href', '/mypage?bookmark=bk1');
+    expect(page.queryByText('둘째 리뷰')).toBeNull();
+    expect(page.getByRole('button', { name: /연결 자료 보기/ })).toBeTruthy();
+  });
+
+  it('keeps project membership explicit, including only links of collected conversations', async () => {
+    vi.mocked(listProjects).mockResolvedValue([]);
+    vi.mocked(saveProject).mockImplementation(async body => ({ ...body, id: 'project-1', revision: 1, updated_at: '' }));
+    vi.mocked(getBookmarks).mockResolvedValue({ bookmarks: [
+      { id: 'picked', title: '직접 연결', source_conversation_ids: ['thread-42'], tags: [], num_papers: 1 },
+      { id: 'other', title: '연결되지 않은 항목', tags: [], num_papers: 1 },
+    ] });
+    render(<MemoryRouter initialEntries={['/mypage?library=history']}><ResearchLibrary /></MemoryRouter>);
+    const main = within(screen.getByRole('main'));
+    fireEvent.click(main.getByRole('button', { name: '프로젝트' }));
+    fireEvent.click(await screen.findByRole('button', { name: '+ 새 프로젝트' }));
+    fireEvent.change(screen.getByLabelText('프로젝트 이름'), { target: { value: '검증할 목표' } });
+    fireEvent.click(await screen.findByRole('checkbox', { name: '내 연구 기록' }));
+    fireEvent.click(screen.getByRole('button', { name: '프로젝트 저장' }));
+    const project = await screen.findByRole('region', { name: '현재 프로젝트' });
+    expect(project).toHaveTextContent('검증할 목표');
+    expect(vi.mocked(saveProject).mock.calls[0][0].entries).toEqual([{ kind: 'history', id: 'thread-42' }]);
+    fireEvent.click(main.getByRole('link', { name: /저장한 논문 1/ }));
+    expect(await main.findByRole('link', { name: '직접 연결' })).toBeInTheDocument();
+    expect(main.queryByRole('link', { name: /연결되지 않은 항목/ })).toBeNull();
+    fireEvent.click(within(project).getByRole('button', { name: /전체 연구/ }));
+    fireEvent.click(main.getByRole('link', { name: /저장한 논문 2/ }));
+    expect(main.getByRole('link', { name: /연결되지 않은 항목/ })).toBeInTheDocument();
+  });
+
+  it('searches a collection by nested author without fetching every report', async () => {
+    vi.mocked(getBookmarks).mockResolvedValue({ bookmarks: [{
+      id: 'b4', title: '연구 묶음', num_papers: 4, topic: '주제', tags: [],
+      collection_index: [{ rank: 4, authors: ['CalderUnique'], doi: '10.7/item4' }],
+      curriculum_origin: { course: 'course-a', module: 'week-3', paper: 'p1' },
+    }] });
+    render(<MemoryRouter initialEntries={['/mypage?library=saved']}><ResearchLibrary /></MemoryRouter>);
+    const main = within(screen.getByRole('main'));
+    await main.findByText('연구 묶음');
+    fireEvent.change(main.getByRole('searchbox'), { target: { value: 'CalderUnique' } });
+    expect(main.getByText(/4번 · CalderUnique/)).toBeTruthy();
+    expect(main.getByRole('link', { name: /학습 위치로/ })).toHaveAttribute('href', '/curriculum?course=course-a&module=week-3&paper=p1');
+    expect(getBookmarkDetail).not.toHaveBeenCalled();
+  });
+
+  it('loads older reviews when requested and keeps their original session ids', async () => {
+    const recent = { session_id: 'rev-a', title: '첫 리뷰', status: 'completed', num_papers: 1, created_at: '', progress: null };
+    vi.mocked(fetchMyReviewSessions).mockResolvedValueOnce({ sessions: [recent], total: 2 })
+      .mockResolvedValueOnce({ sessions: [recent], total: 2 })
+      .mockResolvedValueOnce({ sessions: [{ ...recent, session_id: 'old', title: '이전 결과' }], total: 2 });
+    render(<MemoryRouter initialEntries={['/mypage?library=reviews']}><ResearchLibrary /></MemoryRouter>);
+    const main = within(screen.getByRole('main'));
+    fireEvent.click(await main.findByRole('button', { name: '이전 기록까지 불러오기' }));
+    expect(await main.findByRole('link', { name: /이전 결과/ })).toHaveAttribute('href', '/mypage?review=old');
+    expect(fetchMyReviewSessions).toHaveBeenLastCalledWith(20, expect.any(AbortSignal), 1);
   });
 
   it('reuses an existing matched paper and prevents double submission', async () => {

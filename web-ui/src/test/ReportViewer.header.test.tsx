@@ -60,11 +60,23 @@ describe('ReportViewer without a chat panel or PDF tab', () => {
     expect(href.searchParams.get('authors')).toBe('B. Gutiérrez;Y. Shu');
     expect(href.searchParams.get('year')).toBe('2024');
     expect(href.searchParams.get('source')).toBe('bookmark');
+    expect(href.searchParams.get('bookmarkId')).toBe('bm_1');
     expect(link.getAttribute('target')).toBe('_blank');
   });
 });
 
 describe('ReportViewer header', () => {
+  it('keeps a failed memo save visible and offers retry', () => {
+    render(<ReportViewer {...base} notesCollapsed={false} saveStatus="error" />);
+    fireEvent.click(screen.getByRole('button', { name: '저장 실패 · 다시 시도' }));
+    expect(base.onSaveNotes).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains that a conflicting server edit did not overwrite the local draft', () => {
+    render(<ReportViewer {...base} notesCollapsed={false} saveStatus="conflict" />);
+    expect(screen.getByText('다른 화면의 변경 감지 · 현재 초안 보관')).toBeInTheDocument();
+  });
+
   it('opens and focuses notes once when the library requests it', async () => {
     const consumed = vi.fn();
     function Harness() {

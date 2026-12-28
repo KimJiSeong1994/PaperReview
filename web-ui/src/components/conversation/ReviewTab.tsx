@@ -6,21 +6,23 @@ import {
   classifyPosterResponse,
   downloadPosterPdf,
   generatePoster,
-  generatePosterDirect,
-  getReviewReport,
+  generatePosterDirect, getReviewReport, getReviewStatus,
   getVerificationDetail,
+  retryDeepReview,
   type ClassifiedPosterResponse,
   type ReviewReportResponse,
   type VerificationDetailResponse,
 } from '../../api/review';
 import { claimEvidence, verificationStatusLabel } from './conversationBlocks';
+import { viewerHrefForPaper } from '../../utils/blogPaperReference';
 
 interface ReviewTabProps {
   sessionId: string;
   title: string;
+  onReplacement?: (sessionId: string) => void;
 }
 
-type LoadState = 'loading' | 'ready' | 'gone' | 'pending' | 'error';
+type LoadState = 'loading' | 'ready' | 'gone' | 'pending' | 'failed' | 'interrupted' | 'error';
 
 const httpStatusOf = (error: unknown): number | undefined => (error as { response?: { status?: number } })?.response?.status;
 
@@ -33,11 +35,35 @@ const saveBlob = (blob: Blob, filename: string) => {
   URL.revokeObjectURL(url);
 };
 
+const verificationMethodLabel = (method?: string) => ({
+  model: '모델 판정', exact_match: '원문 정확 일치', similarity_exact: '고유사도 일치',
+  similarity_fallback: '유사도 기반 보조 판정', legacy_unknown: '이전 형식 판정',
+}[method ?? ''] ?? '판정 방식 미상');
+
+const normalizePaperIdentity = (value: unknown): string => {
+  const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (!raw) return '';
+  const doi = raw.replace(/^(?:doi:\s*|https?:\/\/(?:dx\.)?doi\.org\/)/, '');
+  if (/^10\.\d{4,9}\//.test(doi)) return `doi:${doi}`;
+  const arxiv = raw.match(/(?:arxiv:\s*|arxiv\.org\/(?:abs|pdf)\/)?(\d{4}\.\d{4,5})(?:v\d+)?(?:\.pdf)?$/)?.[1];
+  if (arxiv) return `arxiv:${arxiv}`;
+  return raw.startsWith('provider:') ? raw : raw;
+};
+
+const paperIdentity = (paper: Record<string, unknown>): string[] => [
+  paper.result_key, paper.doc_id, paper.id, paper.doi,
+  paper.arxiv_id && `arxiv:${paper.arxiv_id}`,
+  paper.openalex_id && `provider:openalex:${paper.openalex_id}`,
+  paper.semantic_scholar_id && `provider:semantic_scholar:${paper.semantic_scholar_id}`,
+  paper.pmid && `provider:pubmed:${paper.pmid}`,
+].map(normalizePaperIdentity).filter(Boolean);
+
 /**
  * The conversation's one place for a deep review: report, claim-level
  * verification, poster and export. Mount with `key={sessionId}`.
  */
-function ReviewTab({ sessionId, title }: ReviewTabProps) {
+function ReviewTab({ sessionId, title, onReplacement }: ReviewTabProps) {
+  const [activeSessionId, setActiveSessionId] = useState(sessionId);
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [report, setReport] = useState<ReviewReportResponse | null>(null);
   const [verification, setVerification] = useState<VerificationDetailResponse | null>(null);
@@ -47,26 +73,80 @@ function ReviewTab({ sessionId, title }: ReviewTabProps) {
   const [posterError, setPosterError] = useState<string | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const [loadMessage, setLoadMessage] = useState('');
+  const [retrying, setRetrying] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    getReviewReport(sessionId)
-      .then(data => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let polls = 0;
+    const loadReport = async () => {
+      try {
+        const data = await getReviewReport(activeSessionId);
         if (cancelled) return;
         setReport(data);
         setLoadState('ready');
-        return getVerificationDetail(sessionId)
-          .then(detail => { if (!cancelled) setVerification(detail); })
-          .catch(() => { if (!cancelled) setVerificationFailed(true); });
-      })
-      .catch(error => {
+        try {
+          const detail = await getVerificationDetail(activeSessionId);
+          if (!cancelled) setVerification(detail);
+        } catch { if (!cancelled) setVerificationFailed(true); }
+      } catch (error) {
         if (cancelled) return;
-        const status = httpStatusOf(error);
-        // Sessions live in server memory (restart, 24h TTL): 404 is final, as in ReviewBlock.
-        setLoadState(status === 404 ? 'gone' : status === 400 ? 'pending' : 'error');
-      });
-    return () => { cancelled = true; };
-  }, [sessionId]);
+        const http = httpStatusOf(error);
+        if (http === 404) { setLoadState('gone'); return; }
+        if (http !== 400) { setLoadState('error'); return; }
+        try {
+          const status = await getReviewStatus(activeSessionId);
+          if (cancelled) return;
+          setLoadMessage(status.progress || '');
+          if (status.status === 'completed') {
+            setLoadState('error');
+            setLoadMessage('완료 상태지만 리포트를 아직 불러올 수 없습니다.');
+            return;
+          }
+          if (status.status === 'processing' || status.status === 'analyzing') {
+            setLoadState('pending');
+            polls += 1;
+            if (polls > 240) {
+              setLoadState('error');
+              setLoadMessage('상태 확인 시간이 길어지고 있습니다.');
+              return;
+            }
+            timer = setTimeout(loadReport, 2500);
+          } else if (status.status === 'interrupted' || status.status === 'cancelled') {
+            setLoadState('interrupted');
+          } else if (status.status === 'failed' || status.status === 'error') {
+            setLoadState('failed');
+          } else {
+            setLoadState('error');
+          }
+        } catch { if (!cancelled) setLoadState('error'); }
+      }
+    };
+    void loadReport();
+    return () => { cancelled = true; if (timer) clearTimeout(timer); };
+  }, [activeSessionId, attempt]);
+
+  const retryReview = async () => {
+    if (retrying) return;
+    if (!window.confirm('같은 논문으로 새 리뷰를 시작합니다. AI 사용량이 새로 발생할 수 있어요. 계속할까요?')) return;
+    setRetrying(true);
+    try {
+      const result = await retryDeepReview(activeSessionId);
+      setReport(null);
+      setVerification(null);
+      setVerificationFailed(false);
+      setLoadMessage('');
+      setRetrying(false);
+      setLoadState('loading');
+      setActiveSessionId(result.session_id);
+      onReplacement?.(result.session_id);
+    } catch {
+      setLoadMessage('새 리뷰를 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+      setRetrying(false);
+    }
+  };
 
   const makePoster = async () => {
     if (!report) return;
@@ -76,7 +156,7 @@ function ReviewTab({ sessionId, title }: ReviewTabProps) {
     try {
       let result: ClassifiedPosterResponse;
       try {
-        result = classifyPosterResponse(await generatePoster(sessionId));
+        result = classifyPosterResponse(await generatePoster(activeSessionId));
         // The session's poster path can be unavailable while its report is not; the report is enough.
         if (!result.canPreview && result.canUseDirectFallback) result = await direct();
       } catch (error) {
@@ -131,8 +211,23 @@ function ReviewTab({ sessionId, title }: ReviewTabProps) {
       </p>
     );
   }
-  if (loadState === 'pending') return <p className="conv-artifact-empty" role="status">리뷰가 아직 끝나지 않았어요. 끝나면 여기서 볼 수 있어요.</p>;
-  if (loadState === 'error' || !report) return <p className="conv-artifact-empty" role="alert">리뷰를 불러오지 못했어요.</p>;
+  if (loadState === 'pending') return (
+    <p className="conv-artifact-empty" role="status">리뷰가 진행 중입니다. {loadMessage || '완료되면 이 화면에 결과가 표시됩니다.'}</p>
+  );
+  if (loadState === 'failed' || loadState === 'interrupted') return (
+    <div className="conv-artifact-empty" role="alert">
+      <p>{loadState === 'failed' ? '리뷰가 실패했습니다.' : '리뷰 작업이 중단됐습니다.'} {loadMessage}</p>
+      <button type="button" className="conv-btn" onClick={retryReview} disabled={retrying}>
+        {retrying ? '새 리뷰 시작 중…' : '같은 논문으로 새 리뷰 시작'}
+      </button>
+    </div>
+  );
+  if (loadState === 'error' || !report) return (
+    <div className="conv-artifact-empty" role="alert">
+      <p>리뷰를 불러오지 못했습니다. {loadMessage}</p>
+      <button type="button" className="conv-btn" onClick={() => { setLoadState('loading'); setAttempt(value => value + 1); }}>다시 불러오기</button>
+    </div>
+  );
 
   const stats = report.verification_stats ?? verification?.verification_stats ?? null;
   const claims = verification?.claims ?? [];
@@ -143,23 +238,25 @@ function ReviewTab({ sessionId, title }: ReviewTabProps) {
         <button type="button" className="conv-btn" onClick={exportMarkdown}>.md 내보내기</button>
       </div>
       {stats && stats.total_claims > 0 && (
-        <p className="conv-report-stats">
-          근거 확인 {Math.round(stats.verification_rate * 100)}% · 주장 {stats.total_claims}개 중
-          확인 {stats.verified} · 부분 {stats.partially_verified} · 미확인 {stats.unverified}
-          {stats.contradicted > 0 && ` · 반박 ${stats.contradicted}`}
-        </p>
+        <div className="conv-report-stats">
+          <strong>완전 확인 {Math.round((stats.verified_rate ?? (stats.verifiable_claims ? stats.verified / stats.verifiable_claims : 0)) * 100)}%</strong>
+          <span>검증 가능 주장 {stats.verifiable_claims}개 중 확인 {stats.verified} · 부분 확인 {stats.partially_verified} · 미확인 {stats.unverified}{stats.contradicted > 0 && ` · 원문 불일치 ${stats.contradicted}`}</span>
+          {stats.verification_methods?.similarity_fallback ? (
+            <small>유사도 기반 보조 판정 {stats.verification_methods.similarity_fallback}건 포함</small>
+          ) : null}
+        </div>
       )}
       <div className="conv-markdown">
         <ReactMarkdown remarkPlugins={[remarkGfm]}>{report.report_markdown}</ReactMarkdown>
       </div>
 
-      <section className="conv-report-section" aria-labelledby={`verify-${sessionId}`}>
-        <h3 id={`verify-${sessionId}`} className="conv-report-heading">검증 상세</h3>
+      <section className="conv-report-section" aria-labelledby={`verify-${activeSessionId}`}>
+        <h3 id={`verify-${activeSessionId}`} className="conv-report-heading">검증 상세</h3>
         {verificationFailed ? (
           <p className="conv-note">검증 상세를 불러오지 못했어요.</p>
         ) : !verification ? (
           <p className="conv-note" role="status">검증 상세를 불러오는 중…</p>
-        ) : claims.length === 0 && !stats ? (
+        ) : claims.length === 0 && !stats && report.mode !== 'full' ? (
           // Fast reviews (the chat default) skip claim verification entirely.
           <p className="conv-note">빠른 리뷰에는 주장 검증 단계가 없어요. &lsquo;정밀 리뷰 해줘&rsquo;라고 요청하면 주장 검증까지 수행합니다.</p>
         ) : claims.length === 0 ? (
@@ -167,16 +264,30 @@ function ReviewTab({ sessionId, title }: ReviewTabProps) {
         ) : (
           <table className="conv-claims">
             <thead>
-              <tr><th scope="col">주장</th><th scope="col">상태</th><th scope="col">근거</th></tr>
+              <tr><th scope="col">주장</th><th scope="col">상태</th><th scope="col">원문 근거</th></tr>
             </thead>
             <tbody>
               {claims.map(claim => {
                 const status = verificationStatusLabel(claim.verification_status ?? claim.evidences?.[0]?.verification_status);
+                const paperId = claim.evidence_source?.paper_id;
+                const normalizedPaperId = normalizePaperIdentity(paperId);
+                const paper = report.papers?.find(item => normalizedPaperId && paperIdentity(item).includes(normalizedPaperId));
                 return (
                   <tr key={claim.id}>
                     <td>{claim.text}</td>
-                    <td>{status ? <span className={`conv-claim-status is-${claim.verification_status ?? claim.evidences?.[0]?.verification_status}`}>{status}</span> : '—'}</td>
-                    <td>{claimEvidence(claim) ?? '—'}</td>
+                    <td>
+                      {status ? <span className={`conv-claim-status is-${claim.verification_status ?? claim.evidences?.[0]?.verification_status}`}>{status}</span> : '—'}
+                      {status && <small className="conv-claim-method">{verificationMethodLabel(claim.verification_method)}</small>}
+                    </td>
+                    <td>
+                      <p>{claimEvidence(claim) ?? '—'}</p>
+                      {paperId && (
+                        <div className="conv-claim-source">
+                          <span>{paper?.title || paperId}{claim.evidence_source?.section && ` · ${claim.evidence_source.section}`}</span>
+                          {paper && <a href={viewerHrefForPaper(paper, 'bookmark')} target="_blank" rel="noopener noreferrer">원문 열기 ↗</a>}
+                        </div>
+                      )}
+                    </td>
                   </tr>
                 );
               })}
@@ -185,8 +296,8 @@ function ReviewTab({ sessionId, title }: ReviewTabProps) {
         )}
       </section>
 
-      <section className="conv-report-section" aria-labelledby={`poster-${sessionId}`}>
-        <h3 id={`poster-${sessionId}`} className="conv-report-heading">포스터</h3>
+      <section className="conv-report-section" aria-labelledby={`poster-${activeSessionId}`}>
+        <h3 id={`poster-${activeSessionId}`} className="conv-report-heading">포스터</h3>
         {!poster ? (
           <>
             <button type="button" className="conv-btn conv-btn-primary" onClick={makePoster} disabled={posterBusy}>

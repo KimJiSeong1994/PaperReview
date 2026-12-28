@@ -46,17 +46,17 @@ describe('ReviewBlock', () => {
     expect(getReviewStatus).toHaveBeenCalledTimes(2);
   });
 
-  it('shows the failure in Korean, keeping the raw error out of the text, with a way to 마이페이지', async () => {
+  it('shows the failure in Korean, keeping the raw error out of the text, with a direct link to the failed review', async () => {
     vi.mocked(getReviewStatus).mockResolvedValue({
       session_id: 'rev-1', status: 'failed', error: 'KeyError: abstract', report_available: false,
     });
     render(<MemoryRouter><ReviewBlock block={block} onCompleted={vi.fn()} onOpenReport={vi.fn()} /></MemoryRouter>);
     await tick(2000);
     const alert = screen.getByRole('alert');
-    expect(alert.textContent).toContain('심층 리뷰에 실패했어요.');
+    expect(alert.textContent).toContain('심층 리뷰가 완료되지 않았어요.');
     expect(alert.textContent).not.toContain('KeyError');
-    expect(screen.getByTitle('KeyError: abstract')).toBeTruthy();
-    expect(screen.getByRole('link', { name: '마이페이지에서 보기' }).getAttribute('href')).toBe('/mypage');
+    expect(screen.queryByTitle('KeyError: abstract')).toBeNull();
+    expect(screen.getByRole('link', { name: '리뷰 상태 보기' }).getAttribute('href')).toBe('/mypage?review=rev-1');
   });
 
   it('maps the service\'s English progress to Korean', async () => {

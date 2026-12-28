@@ -2,6 +2,13 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import HomeComposer from '../components/home/HomeComposer';
 
+vi.mock('../api/bookmarks', () => ({ getBookmarks: vi.fn().mockResolvedValue({ bookmarks: [
+  { id: 'same-2', title: '같은 제목', topic: '실험', created_at: '2026-01-01' },
+] }) }));
+vi.mock('../api/me', () => ({ fetchMyReviewSessions: vi.fn().mockResolvedValue({ sessions: [
+  { session_id: 'failed-3', title: '처리 실패', status: 'failed' },
+] }) }));
+
 const local = new Map<string, string>();
 Object.defineProperty(window, 'localStorage', {
   configurable: true,
@@ -89,5 +96,32 @@ describe('HomeComposer draft and local PDF safety', () => {
     localStorage.setItem('username', 'reader-b');
     render(<HomeComposer {...props} variant="reply" replyPapers={papers} />);
     expect(screen.getByRole('textbox', { name: '이어서 물어보세요' })).toHaveValue('');
+  });
+
+  it('keeps the edited question and replaces the exact source without sending early', async () => {
+    const onSearch = vi.fn();
+    render(<HomeComposer {...props} draftKey="home:reader" initialQuery="제안" onSearch={onSearch}
+      initialReference={{ id: 'same-1', kind: 'bookmark', title: '같은 제목' }} />);
+    const box = screen.getByRole('textbox');
+    fireEvent.change(box, { target: { value: '다른 데이터셋에서는?' } });
+    fireEvent.click(screen.getByRole('button', { name: '참조 자료 변경' }));
+    fireEvent.click(await screen.findByRole('button', { name: /same-2/ }));
+    expect(box).toHaveValue('다른 데이터셋에서는?');
+    expect(screen.getByRole('button', { name: '선택한 자료로 질문 보내기' })).toBeTruthy();
+    expect(onSearch).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onSearch).toHaveBeenCalledWith('다른 데이터셋에서는?', { kind: 'bookmark', id: 'same-2', title: '같은 제목' });
+  });
+
+  it('does not silently bind the source suggested for a different draft', () => {
+    sessionStorage.setItem('jh.composerDraft:home:reader', '내가 쓰던 질문');
+    const onSearch = vi.fn();
+    render(<HomeComposer {...props} draftKey="home:reader" initialQuery="제안" onSearch={onSearch}
+      initialReference={{ id: 'bk', kind: 'bookmark', title: '저장 논문' }} />);
+    const box = screen.getByRole('textbox');
+    expect(box).toHaveValue('내가 쓰던 질문');
+    expect(screen.getByRole('button', { name: '이 자료 적용' })).toBeTruthy();
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onSearch).toHaveBeenCalledWith('내가 쓰던 질문');
   });
 });

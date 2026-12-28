@@ -279,7 +279,7 @@ def _paper_list(
     return "\n\n".join(lines)
 
 
-_DATA_TAGS = re.compile(r"</?\s*(papers|paper_text|user_memory|highlights|bookmarks|request|fit)\s*>", re.I)
+_DATA_TAGS = re.compile(r"</?\s*(papers|paper_text|user_memory|highlights|bookmarks|request|fit|review|questions)\s*>", re.I)
 
 
 def as_data(text: str) -> str:
@@ -472,6 +472,7 @@ _FULL_REVIEW = re.compile(r"정밀\s*리뷰|전체\s*리뷰|검증까지|꼼꼼�
 TOOL_ACTIONS = {
     "search_papers": "search", "answer_from_results": "answer", "deep_review": "review",
     "open_pdf": "open_pdf", "highlight_pdf": "highlight_pdf", "answer_from_bookmarks": "answer_from_bookmarks",
+    "answer_from_review": "answer_from_review",
 }
 ACTION_TOOLS = {action: tool for tool, action in TOOL_ACTIONS.items()}
 _PAPER_QUESTIONS = {
@@ -653,7 +654,9 @@ def finalize_route(
     name = data.get("tool") or data.get("action")
     action = TOOL_ACTIONS.get(name, name)
     lead = _one_paragraph(data.get("lead"))
-    if action not in ("chat", "clarify", *ACTION_TOOLS) or (action == "answer" and not papers):
+    # Review answers require an owned reference supplied by the request handler;
+    # a model-generated tool name alone must never select a session.
+    if action == "answer_from_review" or action not in ("chat", "clarify", *ACTION_TOOLS) or (action == "answer" and not papers):
         action, lead = "search", ""
     paper_index = resolve_paper_index(data.get("paper_index"), papers) if action in _PAPER_QUESTIONS else None
     paper, bookmark_id = None, None
@@ -1022,15 +1025,17 @@ async def run_search(
 
 # Statuses the review pipeline ends in (it sets completed/failed; the rest are
 # reserved). Anything else — processing, analyzing, … — is still running.
-TERMINAL_REVIEW_STATUSES = {"completed", "failed", "error", "cancelled"}
+TERMINAL_REVIEW_STATUSES = {"completed", "failed", "error", "cancelled", "interrupted"}
 
 
 def _review_session(session_id: str) -> Dict[str, Any]:
-    """Snapshot of an in-memory review session ({} when unknown, e.g. after a restart)."""
-    from routers.deps.storage import review_sessions, review_sessions_lock
+    """Resolve the prior turn's own session even after an in-memory eviction."""
+    from routers.deps.storage import load_persisted_review_session, review_sessions, review_sessions_lock
 
     with review_sessions_lock:
-        return dict(review_sessions.get(session_id) or {})
+        if session_id in review_sessions:
+            return dict(review_sessions[session_id])
+    return load_persisted_review_session(session_id) or {}
 
 
 _STATUS_KO = {"processing": "분석 중", "analyzing": "분석 중", "completed": "완료", "failed": "실패"}
@@ -1085,12 +1090,11 @@ def _release_start(kind: str, username: str, cost: int = 1) -> None:
 def _review_status_reply(block: Dict[str, Any]) -> Optional[str]:
     """Deterministic status reply for *block*'s own session.
 
-    None when the review failed or its session is unknown (expired after 24 h
-    or lost in a restart): then it is not a repeat and may be started again.
+    A missing or unsuccessful review can be requested again.
     """
     session = _review_session(block["session_id"])
     status, n = session.get("status"), block["paper_index"]
-    if status is None or status in ("failed", "error", "cancelled"):
+    if status is None or status in ("failed", "error", "cancelled", "interrupted"):
         return None
     if status == "completed":
         return f"{n}번 논문 심층 리뷰는 이미 끝났어요{_status_note(session)}. 결과를 확인하거나 다른 논문을 골라 주세요."
@@ -1460,7 +1464,8 @@ def _chat_messages(history: List[Dict[str, Any]], user_content: str, memory: str
 
 
 async def run_turn(
-    db: Any, conversation_id: str, turn_id: str, principal: Any, turns: List[Dict[str, Any]], emit: Emit
+    db: Any, conversation_id: str, turn_id: str, principal: Any, turns: List[Dict[str, Any]], emit: Emit,
+    *, research_ref: Optional[Dict[str, Any]] = None,
 ) -> None:
     """Execute the assistant turn *turn_id* answering the last user turn in *turns*.
 
@@ -1491,10 +1496,25 @@ async def run_turn(
         latest = _latest_search_block(history)
         latest_papers = latest["papers"] if latest else []
         memory = build_memory_block(principal, message)
-        bookmarks = load_owned_bookmarks(principal)  # summaries only; the bookmark tool loads reports
+        bookmarks = [] if research_ref else load_owned_bookmarks(principal)
         state = Discussion.restore(history, paper_numbers)
         user_seq = turns[-1].get("seq", len(turns))
-        route = precheck_route(message, history, latest_papers, bookmarks)
+        if research_ref and research_ref["kind"] == "bookmark":
+            exact = research_ref["bookmark"]
+            bookmarks = [exact]
+            # A pinned source is an answer request. Words inside its title or
+            # quoted PDF passage must never launch a tool against prior results.
+            route = {
+                "action": "answer_from_bookmarks", "tool": "answer_from_bookmarks",
+                "research_ref_id": research_ref["id"], "lead": "", "title": None,
+            }
+        elif research_ref and research_ref["kind"] == "review":
+            route = {
+                "action": "answer_from_review", "tool": "answer_from_review",
+                "review": research_ref["review"], "lead": "", "title": None,
+            }
+        else:
+            route = precheck_route(message, history, latest_papers, bookmarks)
         # Explicit ranks and tool commands are cheap and unambiguous. Resolve
         # implicit content questions semantically, retaining the local fallback.
         implicit = route and route["action"] == "answer" and not (
@@ -1533,7 +1553,7 @@ async def run_turn(
                 logger.exception("failed to set conversation title")
                 title = None
 
-        repeat = repeat_reply(route, history, latest_papers, message)
+        repeat = None if research_ref else repeat_reply(route, history, latest_papers, message)
         if repeat:
             intent = "chat"
             content = repeat

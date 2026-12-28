@@ -5,8 +5,8 @@ from collections.abc import Callable, Iterable
 
 # Keep an unfinished citation (including a potential markdown link) for the
 # next chunk. All ordinary text continues to stream without line buffering.
-_PENDING = re.compile(r"[!\\]?\[B?\d{0,3}\]?$|[!\\]$|`+$")
-_TOKEN = re.compile(r"`+|(?<![!\\])\[(B?\d{1,3})\](?!\()")
+_PENDING = re.compile(r"[!\\]?\[[BR]?\d{0,3}\]?$|[!\\]$|`+$")
+_TOKEN = re.compile(r"`+|(?<![!\\])\[([BR]?\d{1,3})\](?!\()")
 
 
 class CitationStream:
