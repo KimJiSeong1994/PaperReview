@@ -1216,7 +1216,8 @@
   transform: rotate(90deg);
 }
 
-.mypage-notes-saving {
+.mypage-notes-saving,
+.mypage-notes-unsaved {
   font-size: 10px;
   color: var(--indigo);
   font-weight: 400;
@@ -1224,6 +1225,11 @@
   letter-spacing: 0;
   margin-left: auto;
   animation: notes-saving-pulse 1s ease-in-out infinite;
+}
+
+.mypage-notes-unsaved {
+  color: var(--text-muted);
+  animation: none;
 }
 
 .mypage-notes-saved {
@@ -1237,13 +1243,27 @@
 }
 
 .mypage-notes-error {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
   font-size: 10px;
   color: var(--danger);
   font-weight: 500;
   text-transform: none;
   letter-spacing: 0;
   margin-left: auto;
-  animation: notes-status-fade 2s ease-out forwards;
+  animation: none;
+}
+
+.mypage-notes-error:hover { text-decoration: underline; }
+
+.mypage-notes-conflict {
+  margin-left: auto;
+  color: var(--amber);
+  font-size: 10px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
 }
 
 @keyframes notes-status-fade {
@@ -3136,3 +3156,18 @@
   font-size: 12px;
   color: var(--text-muted);
 }
+
+.mypage-recovered-note { padding: 12px 0; font-size: 14px; line-height: 1.6; }
+.mypage-recovered-note p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mypage-recovered-note button, .mypage-recovered-note summary { cursor: pointer; min-height: 36px; padding-block: 7px; }
+.mypage-recovered-note button {
+  padding: 8px 10px;
+  min-height: 40px;
+  margin: 4px 8px 4px 0;
+  border-radius: 8px;
+  border: 1px solid var(--wov-08);
+  background: var(--bg-elev);
+  color: var(--text);
+  font-size: 13px;
+}
+.mypage-recovered-note button:first-of-type { font-weight: 650; color: #fff; background: #514aca; }

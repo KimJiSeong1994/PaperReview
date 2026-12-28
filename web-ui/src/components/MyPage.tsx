@@ -57,7 +57,7 @@ function MyPage({ onBack }: MyPageProps) {
   const selectBookmarkAndInitHighlights = useCallback(async (bookmark: Bookmark) => {
     const result = await bm.handleSelectBookmark(bookmark);
     if (result) {
-      hl.initFromDetail(result.notes, result.highlights);
+      hl.initFromDetail(result.notes, result.highlights, result.detail.id);
     }
     return result;
   }, [bm.handleSelectBookmark, hl.initFromDetail]);
@@ -155,7 +155,7 @@ function MyPage({ onBack }: MyPageProps) {
     if (!bookmarkId || !title || conversationAttempt?.error === null) return;
     setConversationAttempt({ bookmarkId, error: null });
     try {
-      const created = await createConversation(`북마크 "${title}"의 리포트를 바탕으로 이야기해 줘`);
+      const created = await createConversation(`북마크 "${title}"의 리포트를 바탕으로 이야기해 줘`, { kind: 'bookmark', id: bookmarkId });
       // The bookmark's review opens in the conversation's 리뷰 tab straight away.
       navigate(`/c/${created.id}`, {
         state: { run: true, openReview: bm.selectedBookmark?.session_id || null, openReviewTitle: title },
@@ -272,7 +272,9 @@ function MyPage({ onBack }: MyPageProps) {
       {/* Bookmarks: the sidebar and the selected bookmark's report. */}
         {unbookmarkedReview ? (
           <main className="mypage-direct-review" aria-label="딥리뷰">
-            <ReviewTab key={unbookmarkedReview} sessionId={unbookmarkedReview} title="딥리뷰" />
+            <ReviewTab key={unbookmarkedReview} sessionId={unbookmarkedReview} title="딥리뷰"
+              onReplacement={sessionId => navigate('/mypage?review=' + encodeURIComponent(sessionId),
+                { replace: true, state: location.state })} />
           </main>
         ) : (
           <div className={`mypage-content${libraryReader ? ' library-reader' : ''}`} role="region" aria-label="북마크">
@@ -300,6 +302,7 @@ function MyPage({ onBack }: MyPageProps) {
             notesText={hl.notesText}
             setNotesText={hl.setNotesText}
             notesSaving={hl.notesSaving}
+            recoveredBase={hl.recoveredBase}
             notesCollapsed={hl.notesCollapsed}
             setNotesCollapsed={hl.setNotesCollapsed}
             saveStatus={hl.saveStatus}

@@ -66,7 +66,7 @@ describe('MyPage 대화에서 열기', () => {
       await screen.findByTestId('report');
       const props = reportSpy.mock.calls.at(-1)![0] as { onOpenInConversation: () => Promise<void> };
       await act(async () => { await props.onOpenInConversation(); });
-      expect(createConversation).toHaveBeenCalledWith('북마크 "GraphRAG 서베이"의 리포트를 바탕으로 이야기해 줘');
+      expect(createConversation).toHaveBeenCalledWith('북마크 "GraphRAG 서베이"의 리포트를 바탕으로 이야기해 줘', { kind: 'bookmark', id: 'bm_1' });
       const handed = JSON.parse(screen.getByTestId('state-probe').textContent!);
       expect(handed).toEqual({ pathname: '/c/conv-9', state: { run: true, openReview: 'rev-bm', openReviewTitle: 'GraphRAG 서베이' } });
     } finally {

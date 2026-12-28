@@ -11,6 +11,8 @@ import { SavedPapers, SavedRow } from './SavedPapers';
 import { initialSavedOptions, noteSummary, savedKeywords, topicOf, type SavedOptions } from './savedPaper';
 import './HomeWorkspace.css';
 import './ResearchLibrary.css';
+import { ProjectDialog, ProjectOverview, ProjectMap } from './ResearchProjects';
+import { useProjects } from './useProjects';
 
 const titles = { history: '이전 대화', saved: '저장한 논문', reviews: '딥리뷰' };
 const empty = {
@@ -19,7 +21,7 @@ const empty = {
   reviews: '대화에서 논문 리뷰를 요청하면 진행 상태와 결과가 여기에 표시됩니다.',
 };
 const reviewStates: Record<string, string> = {
-  processing: '진행 중', analyzing: '진행 중', completed: '완료', failed: '실패', error: '실패', cancelled: '취소됨',
+  processing: '진행 중', analyzing: '진행 중', completed: '완료', failed: '실패', error: '실패', cancelled: '취소됨', interrupted: '중단됨',
 };
 
 interface Entry {
@@ -36,6 +38,8 @@ interface Entry {
 }
 
 interface LibraryContext {
+  projectId?: string;
+  full?: boolean;
   threadId?: string;
   returnView?: Category;
   via?: { type: 'saved' | 'reviews'; id: string };
@@ -53,7 +57,13 @@ export default function ResearchLibrary() {
   const [params] = useSearchParams();
   const current = params.get('library');
   const view = current === 'saved' || current === 'reviews' ? current : 'history';
-  const sources = useResearchLibrary();
+  const location = useLocation();
+  const context = location.state as LibraryContext | null;
+  const projectId = context?.projectId;
+  const projects = useProjects(projectId);
+  const [extended, setExtended] = useState(Boolean(context?.full));
+  const full = Boolean(projectId || extended);
+  const sources = useResearchLibrary(full);
   const { history, saved, reviews } = sources;
   const [globalQuery, setGlobalQuery] = useState('');
   const [localQuery, setLocalQuery] = useState('');
@@ -61,8 +71,6 @@ export default function ResearchLibrary() {
   const [picker, setPicker] = useState<LibraryPicker | null>(null);
   const main = useRef<HTMLElement>(null);
   const previousScroll = useRef(0);
-  const location = useLocation();
-  const context = location.state as LibraryContext | null;
   const savedOptions = context?.savedOptions ?? initialSavedOptions;
   const previousOptions = useRef<SavedOptions>(initialSavedOptions);
   const restoreSaved = useRef(context?.savedReturnId);
@@ -83,6 +91,20 @@ export default function ResearchLibrary() {
   const links = useMemo(() => indexLibrary(
     history.data ?? [], saved.data ?? [], reviews.data?.sessions ?? [],
   ), [history.data, saved.data, reviews.data]);
+
+  const projectEntries = useMemo(() => {
+    const scope = new Set<string>();
+    // Expand one hop from explicit members only. A linked item cannot bring
+    // every other item from its thread into this project.
+    for (const { kind, id } of projects.active?.entries ?? []) {
+      scope.add(kind + ':' + id);
+      const connected = links(kind, id);
+      for (const key of categories) {
+        for (const linked of connected[key]) scope.add(key + ':' + linked);
+      }
+    }
+    return scope;
+  }, [projects.active, links]);
 
   function setQuery(value: string) {
     if (scoped) setLocalQuery(value);
@@ -126,10 +148,17 @@ export default function ResearchLibrary() {
   };
   const lists: Record<Category, Entry[]> = { history: [], saved: [], reviews: [] };
   function inScope(key: Category, id: string) {
-    if (!scoped) return true;
+    if (!scoped) return !projectId || projectEntries.has(key + ':' + id);
     if (!thread) return false;
     return key === 'history' ? id === thread.id : links('history', thread.id)[key].has(id);
   }
+  const projectItems = projects.active && !scoped ? {
+    history: entries.history.filter(t => inScope('history', t.id)),
+    saved: entries.saved.filter(b => inScope('saved', b.id)),
+    reviews: entries.reviews.filter(r => inScope('reviews', r.id)),
+  } : undefined;
+  const nextReading = projectItems?.saved.find(item => !savedById.get(item.id)?.has_notes
+    && !links('saved', item.id).reviews.size);
   const via = context?.via;
   const highlighted = via && !term ? links(via.type, via.id)[view] : undefined;
   for (const key of categories) {
@@ -142,9 +171,9 @@ export default function ResearchLibrary() {
   const latest = !term && view === 'history' ? lists.history[0] : undefined;
   const incomplete = categories.filter(key => sources[key].status !== 'ready');
   const pending = lists.reviews.filter(item => item.status === '진행 중').length;
-  const tabContext = { threadId: context?.threadId, returnView: context?.returnView, savedOptions };
+  const tabContext = { projectId, full, threadId: context?.threadId, returnView: context?.returnView, savedOptions };
   const fromLibrary = (key: Category, savedReturnId?: string) => ({
-    fromLibrary: key, libraryContext: savedReturnId ? { ...context, savedReturnId } : context,
+    fromLibrary: key, libraryContext: { ...context, full, savedReturnId },
   });
   const hasHighlight = lists[view].some(item => highlighted?.has(item.id));
 
@@ -156,7 +185,7 @@ export default function ResearchLibrary() {
     setLocalQuery('');
     if (!threadId) setGlobalQuery('');
     setSearchAll(false);
-    navigate(libraryUrl(key), { state: { threadId, via, returnView: context?.returnView ?? view } });
+    navigate(libraryUrl(key), { state: { projectId, full, threadId, via, returnView: context?.returnView ?? view } });
     main.current?.scrollTo?.({ top: 0 });
     main.current?.focus({ preventScroll: true });
   }
@@ -164,7 +193,7 @@ export default function ResearchLibrary() {
   function leaveThread() {
     setLocalQuery('');
     setSearchAll(true);
-    navigate(libraryUrl(context?.returnView ?? 'history'), { state: { savedOptions: previousOptions.current } });
+    navigate(libraryUrl(context?.returnView ?? 'history'), { state: { projectId, full, savedOptions: previousOptions.current } });
     requestAnimationFrame(() => main.current?.scrollTo?.({ top: previousScroll.current }));
   }
 
@@ -201,7 +230,7 @@ export default function ResearchLibrary() {
       ? `「${item.title}」 리뷰를 바탕으로 처음 질문에서 놓친 조건과 근거를 정리해 줘.`
       : `북마크 "${item.title}"의 논문은 앞에서 이야기한 내용과 어떤 점이 달라?`;
     chooseThread(key, item, id => navigate('/c/' + encodeURIComponent(id), {
-      state: { libraryDraft, ...(review && { openReview: item.id, openReviewTitle: item.title }) },
+      state: { libraryDraft, researchRef: { kind: review ? 'review' : 'bookmark', id: item.id, title: item.title }, ...(review && { openReview: item.id, openReviewTitle: item.title }) },
     }));
   }
 
@@ -268,6 +297,14 @@ export default function ResearchLibrary() {
           <button type="button" onClick={follow}>
             <Icon name={other === 'saved' ? 'bookmark' : 'review'} />
             {other === 'saved' ? '연결 자료 보기' : '딥리뷰 보기'}{targets.length > 1 && ` ${targets.length}건`} →
+          </button>
+        )}
+        {!edges.history.size && (key === 'saved' || item.status === '완료') && (
+          <button type="button" onClick={() => navigate('/', { state: {
+            researchDraft: `「${item.title}」의 핵심 내용과 한계를 근거와 함께 설명해 줘.`,
+            researchRef: { kind: key === 'saved' ? 'bookmark' : 'review', id: item.id, title: item.title },
+          } })}>
+            <Icon name="chat" />새 질문 작성 →
           </button>
         )}
         {edges.history.size > 0 && (key === 'saved' || item.status === '완료') && (
@@ -350,14 +387,14 @@ export default function ResearchLibrary() {
             <button type="button" onClick={source.reload}>다시 시도</button>
           </div>
         )}
-        {!allResults && source.status === 'ready' && !list.length && (
+        {!allResults && (!projectId || projects.active) && source.status === 'ready' && !list.length && (
           <div className="library-empty">
-            <p>{term ? '이 탭에는 일치하는 기록이 없습니다.' : scoped ? '이 대화에 연결된 자료가 없습니다.' : empty[key]}</p>
-            {(term || scoped) && alternatives.map(other => (
+            <p>{term ? '이 탭에는 일치하는 기록이 없습니다.' : scoped ? '이 대화에 연결된 자료가 없습니다.' : projectId ? '이 프로젝트에는 해당 분류의 자료가 없습니다.' : empty[key]}</p>
+            {(term || scoped || projectId) && alternatives.map(other => (
               <Link key={other} to={libraryUrl(other)} state={tabContext}>{titles[other]} {lists[other].length}건 보기 →</Link>
             ))}
             {term && <button type="button" onClick={clearSearch}>검색 지우기</button>}
-            {!term && !scoped && <Link to="/">논문 찾기 →</Link>}
+            {!term && !scoped && !projectId && <Link to="/">논문 찾기 →</Link>}
           </div>
         )}
         {savedEntries && list.length > 0 ? (
@@ -383,7 +420,18 @@ export default function ResearchLibrary() {
     );
   }
 
+  function selectProject(id?: string, target?: Category) {
+    projects.setPicker(false);
+    setGlobalQuery('');
+    setLocalQuery('');
+    const selected = projects.projects?.find(project => project.id === id);
+    navigate(libraryUrl(target ?? selected?.entries[0]?.kind ?? 'history'), { state: { projectId: id, full: true } });
+    setExtended(true);
+    main.current?.scrollTo?.({ top: 0 });
+  }
+
   const reviewTotal = reviews.data?.total;
+  const hasOlder = !full && ((history.data?.length ?? 0) >= 100 || (reviewTotal ?? 0) > (reviews.data?.sessions.length ?? 0));
   const selectedSource = via ? entries[via.type].find(item => item.id === via.id) : undefined;
   const showReviewTools = !allResults && view === 'reviews' && reviews.data;
   return (
@@ -394,18 +442,36 @@ export default function ResearchLibrary() {
         <div className="ws-library-inner">
           <header className="ws-library-head">
             <h1>내 연구</h1>
+            <div className="project-controls">
+            <button type="button" onClick={() => { setExtended(true); projects.setPicker(true); }}><Icon name="library" />프로젝트</button>
             <button type="button" onClick={() => setPicker({
               title: '어떻게 연결되나요?',
               description: '대화에서 저장하거나 참고한 자료, 요청한 리뷰와 그 대상 논문을 연결합니다. 논문은 DOI 등 고유 식별자로 확인합니다. 따로 저장한 자료는 원하는 대화에 직접 연결할 수 있습니다. 직접 연결을 해제해도 저장 자료나 기존 대화 기록은 유지됩니다.',
             })}><Icon name="info" /> 연결 기준</button>
+            </div>
           </header>
+          {projects.active && (
+            <ProjectOverview project={projects.active} clear={() => selectProject()}
+              open={() => projects.setPicker(true)}
+              onQuestion={researchDraft => navigate('/', { state: { researchDraft } })} />
+          )}
+          {projectItems && projectId && !incomplete.length && (
+            <ProjectMap projectId={projectId} items={projectItems} connections={links} follow={jump}
+              candidate={nextReading && { kind: 'saved', id: nextReading.id, title: nextReading.title, projectId }} />
+          )}
+          {projectId && !projects.active && (
+            <div className="library-message" role="status">
+              {projects.failed || projects.projects ? '선택한 프로젝트를 열 수 없습니다.' : '프로젝트 불러오는 중…'}
+              <button type="button" onClick={() => selectProject()}>전체 연구</button>
+            </div>
+          )}
           {scoped && (
             <div className="library-scope">
               <div>
                 <span className="library-label"><Icon name="chat" />기준 대화</span>
                 <strong>{thread?.title || (history.status === 'loading' ? '불러오는 중…' : '대화를 찾을 수 없습니다.')}</strong>
               </div>
-              <button type="button" onClick={leaveThread}>전체 연구 <span aria-hidden="true">×</span></button>
+              <button type="button" onClick={leaveThread}>{projectId ? '프로젝트로 돌아가기' : '전체 연구'} <span aria-hidden="true">×</span></button>
             </div>
           )}
           <div className="library-search" role="search" aria-label="내 연구">
@@ -459,7 +525,9 @@ export default function ResearchLibrary() {
             <div className="library-empty"><p>일치하는 연구 기록이 없습니다.</p><button type="button" onClick={clearSearch}>다시 찾기</button></div>
           )}
           <div className="ws-library-foot">
-            <span>{scoped || term ? '최근 대화 100건, 딥리뷰 20건과 저장한 자료를 기준으로 표시합니다.'
+            {hasOlder && <button className="project-more" type="button" onClick={() => setExtended(true)}>이전 기록까지 불러오기</button>}
+            <span>{full ? (incomplete.length ? '전체 기록 중 일부를 확인하고 있습니다.' : '불러온 전체 기록 기준')
+              : scoped || term ? '최근 대화 100건, 딥리뷰 20건과 저장한 자료를 기준으로 표시합니다.'
               : view === 'reviews' ? (reviewTotal && reviewTotal > lists.reviews.length
                 ? `전체 ${reviewTotal}건 중 최근 ${lists.reviews.length}건을 표시합니다.` : '최근 딥리뷰를 최대 20건까지 표시합니다.')
               : view === 'history' ? '최근 대화 100건까지 표시합니다. 고정은 이 기기에만 적용됩니다.'
@@ -470,6 +538,9 @@ export default function ResearchLibrary() {
             <Link to="/mypage" state={fromLibrary(view)}>북마크와 메모 관리 →</Link>
           </div>
         </div>
+        {projects.picker && <ProjectDialog state={projects} items={entries} onSelect={selectProject}
+          loading={categories.some(k => sources[k].status === 'loading')}
+          incomplete={categories.some(k => sources[k].status === 'error')} />}
         {picker && <LibraryDialog picker={picker} onClose={() => setPicker(null)} />}
       </main>
     </div>

@@ -24,7 +24,7 @@ interface ReviewBlockProps {
  * conversation resumes polling, and a finished session settles on the first poll.
  */
 function ReviewBlock({ block, onCompleted, onOpenReport }: ReviewBlockProps) {
-  // Sessions live in server memory (lost on restart, 24h TTL): a 404 is final.
+  // The server checks durable sessions before returning a final 404.
   const [gone, setGone] = useState(false);
   const { reviewStatus, reviewProgress, startReview } = useDeepReview({
     onCompleted: (sessionId, markdown, stats) => onCompleted({ sessionId, title: block.paper_title, markdown, stats }),
@@ -59,9 +59,8 @@ function ReviewBlock({ block, onCompleted, onOpenReport }: ReviewBlockProps) {
       ) : reviewStatus === 'failed' ? (
         <div className="conv-review-row" role="alert">
           <span className="home-chip is-failed">실패</span>
-          {/* The raw error stays in the tooltip; it can be an exception string. */}
-          <span className="conv-review-progress" title={reviewProgress || undefined}>심층 리뷰에 실패했어요.</span>
-          <Link className="conv-results-more" to="/mypage">마이페이지에서 보기</Link>
+          <span className="conv-review-progress">심층 리뷰가 완료되지 않았어요.</span>
+          <Link className="conv-results-more" to={'/mypage?review=' + encodeURIComponent(block.session_id)}>리뷰 상태 보기</Link>
         </div>
       ) : (
         <div className="conv-review-row" role="status">

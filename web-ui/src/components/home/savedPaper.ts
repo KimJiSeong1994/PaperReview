@@ -22,6 +22,8 @@ export function savedKeywords(item: Bookmark): string[] {
   return [
     ...(item.tags ?? []).map(tag => '#' + tag), item.query, paper?.title, ...(paper?.authors ?? []),
     paper?.year && String(paper.year), paper?.venue, paper?.doi, paper?.arxiv_id,
+    ...(item.collection_index ?? []).flatMap(p => [p.title, ...(p.authors ?? []), p.venue,
+      p.year && String(p.year), p.doi, p.arxiv_id].filter(Boolean).map(value => `${p.rank}번 · ${value}`)),
   ].filter((x): x is string => Boolean(x));
 }
 
@@ -54,7 +56,7 @@ function httpsUrl(value: string | undefined) {
   } catch { /* An older bookmark may have no usable URL. */ }
 }
 
-export function readingLink(paper: SavedPaper) {
+export function readingLink(paper: SavedPaper, bookmarkId?: string) {
   const url = httpsUrl(paper.url);
   const pdf = httpsUrl(paper.pdf_url);
   const doi = paper.doi?.trim().replace(/^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)/i, '');
@@ -65,7 +67,7 @@ export function readingLink(paper: SavedPaper) {
     const href = viewerHrefForPaper({
       title: paper.title, authors: paper.authors, year: paper.year, doi: validDoi,
       url, pdf_url: pdf, arxiv_id: validArxiv,
-    }, 'bookmark');
+    }, 'bookmark', bookmarkId);
     return { href, label: 'PDF 보기' };
   }
   const source = validDoi ? 'https://doi.org/' + validDoi : url;

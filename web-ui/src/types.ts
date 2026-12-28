@@ -135,7 +135,19 @@ export interface ConversationSummary {
   last_intent: string | null;
 }
 
+export interface ResearchRef {
+  kind: 'review' | 'bookmark';
+  id: string;
+}
+
+export interface ResearchSource extends ResearchRef {
+  title: string;
+}
+
 export interface SearchResultsBlock {
+  summary_paper_indices?: number[];
+  fit_requirements?: string[];
+  fit_verdicts?: Record<string, 'yes' | 'partial' | 'no'>;
   type: 'search_results';
   query: string;
   executed_query?: string | null;
@@ -209,7 +221,15 @@ export interface BookmarkRefsBlock {
   bookmarks: BookmarkRef[];
 }
 
+export interface ReviewRefBlock {
+  type: 'review_ref';
+  session_id: string;
+  title: string;
+}
+
 export type TurnBlock =
+  | ReviewRefBlock
+  | (ResearchRef & { type: 'research_ref' })
   | SearchResultsBlock
   | GraphBlock
   | ReviewStartedBlock

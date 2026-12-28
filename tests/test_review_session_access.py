@@ -1,6 +1,7 @@
 """Real JWT/authority coverage of review production, persistence and access."""
 
 import json
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 
@@ -175,6 +176,120 @@ async def test_actual_producer_bookmark_and_metadata_restore(client, local_revie
             await client.get(f"/api/deep-review/{endpoint}/{sid}", headers=_auth("bob"))
         ).status_code == 404
     assert (await _bookmark(client, sid, _auth("bob"))).status_code == 404
+
+
+def test_persisted_review_index_marks_unfinished_work_interrupted_and_lists_lightweight(
+    local_review, monkeypatch
+):
+    reviews, storage, _ = local_review
+    _auth("alice")
+    sid = "review_interrupted"
+    directory = storage.WORKSPACE_DIR / sid
+    (directory / "reports").mkdir(parents=True)
+    (directory / "reports" / "partial.md").write_text("partial")
+    (directory / "metadata.json").write_text(json.dumps({
+        "session_id": sid, "status": "processing", "username": "alice",
+        "account_incarnation": storage._get_user_db().get("alice")["account_incarnation"],
+        "created_at": datetime.now().isoformat(), "paper_ids": ["p1"],
+    }))
+    rebuilt = []
+    monkeypatch.setattr(storage, "_verification_stats_from_workspace", lambda path: rebuilt.append(path))
+    listed = storage.list_persisted_review_sessions()
+    assert listed[sid]["status"] == "interrupted"
+    assert listed[sid]["report_available"] is False
+    assert rebuilt == []
+    assert storage._restore_sessions_from_workspace() == 1
+    assert reviews.review_sessions[sid]["status"] == "interrupted"
+
+
+def test_persisted_review_listing_reuses_unchanged_metadata_and_invalidates_safely(
+    local_review, monkeypatch, tmp_path
+):
+    _, storage, _ = local_review
+    for index in range(2):
+        directory = storage.WORKSPACE_DIR / f"review_cache_{index}"
+        directory.mkdir(parents=True)
+        (directory / "metadata.json").write_text(json.dumps({
+            "session_id": directory.name, "status": "failed", "username": "owner",
+            "created_at": f"2026-01-0{index + 1}T00:00:00",
+        }))
+    with storage._review_metadata_cache_lock:
+        storage._review_metadata_cache.clear()
+    original = Path.read_text
+    reads = []
+
+    def counted(path, *args, **kwargs):
+        if path.name == "metadata.json":
+            reads.append(str(path))
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", counted)
+    assert len(storage.list_persisted_review_sessions()) == 2
+    assert len(storage.list_persisted_review_sessions()) == 2
+    assert len(reads) == 2
+
+    changed = storage.WORKSPACE_DIR / "review_cache_0" / "metadata.json"
+    changed.write_text(json.dumps({
+        "session_id": "review_cache_0", "status": "interrupted", "username": "owner",
+        "created_at": "2026-01-01T00:00:00", "progress": "changed",
+    }))
+    assert storage.list_persisted_review_sessions()["review_cache_0"]["status"] == "interrupted"
+    assert len(reads) == 3
+
+    changed.unlink()
+    assert "review_cache_0" not in storage.list_persisted_review_sessions()
+    with storage._review_metadata_cache_lock:
+        assert str(changed.resolve()) not in storage._review_metadata_cache
+
+    monkeypatch.setattr(storage, "WORKSPACE_DIR", tmp_path / "missing")
+    assert storage.list_persisted_review_sessions() == {}
+    with storage._review_metadata_cache_lock:
+        assert not storage._review_metadata_cache
+
+
+@pytest.mark.asyncio
+async def test_persisted_completed_review_is_lazy_resolved_and_retry_is_explicit(
+    client, local_review
+):
+    reviews, storage, _ = local_review
+    headers = _auth("alice")
+    incarnation = storage._get_user_db().get("alice")["account_incarnation"]
+    sid = "review_persisted_complete"
+    directory = storage.WORKSPACE_DIR / sid
+    (directory / "reports").mkdir(parents=True)
+    (directory / "reports" / "report.md").write_text("# Durable")
+    (directory / "metadata.json").write_text(json.dumps({
+        "session_id": sid, "status": "completed", "username": "alice",
+        "account_incarnation": incarnation, "created_at": "2025-01-01T00:00:00",
+        "paper_ids": ["doi:1"], "papers_data": [{"title": "Durable Paper"}],
+        "mode": "full", "report_available": True,
+    }))
+    with reviews.review_sessions_lock:
+        reviews.review_sessions.pop(sid, None)
+    assert (await client.get(f"/api/deep-review/report/{sid}", headers=headers)).status_code == 200
+    session = reviews.review_sessions[sid]
+    assert session["created_at"] == "2025-01-01T00:00:00"
+    from routers.deps.auth import AuthenticatedPrincipal
+    identity = AuthenticatedPrincipal("alice", incarnation)
+    resolved = reviews.resolve_owned_completed_review(sid, identity)
+    assert resolved == {
+        "id": sid, "title": "Durable Paper", "report_markdown": "# Durable",
+        "papers": [{"title": "Durable Paper"}],
+    }
+
+    failed = "review_failed_retry"
+    failed_dir = storage.WORKSPACE_DIR / failed
+    failed_dir.mkdir(parents=True)
+    storage.persist_review_session(failed, {
+        "status": "failed", "username": "alice", "account_incarnation": incarnation,
+        "created_at": datetime.now().isoformat(), "paper_ids": ["p1"],
+        "papers_data": [{"title": "Retry Paper"}], "mode": "fast", "num_researchers": 2,
+    })
+    with reviews.review_sessions_lock:
+        reviews.review_sessions.pop(failed, None)
+    response = await client.post(f"/api/deep-review/retry/{failed}", headers=headers)
+    assert response.status_code == 200
+    assert response.json()["session_id"] != failed
 
 
 @pytest.mark.asyncio

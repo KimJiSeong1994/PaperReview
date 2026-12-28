@@ -42,6 +42,7 @@ _STRIP_FIELDS = {
     "username",
     "source_conversation_ids",
     "manual_conversation_id",
+    "curriculum_origin",
 }
 
 

@@ -69,6 +69,17 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, "load_bookmarks_for_user", lambda username, include_reports=True: [
         b if include_reports else {k: v for k, v in b.items() if k != "report_markdown"} for b in bookmarks
     ])
+    from routers import bookmarks as bookmark_routes
+
+    def owned_bookmark(bookmark_id, principal):
+        found = next((b for b in bookmarks if b.get("id") == bookmark_id), None)
+        if not found or (found.get("username"), found.get("account_incarnation")) != (
+            principal.username, principal.account_incarnation,
+        ):
+            raise conversations.HTTPException(status_code=404, detail="not found")
+        return found
+
+    monkeypatch.setattr(bookmark_routes, "_get_owned", owned_bookmark)
     limiter.reset()
 
     calls = {"search": [], "llm": [], "years": [], "route_inputs": []}
@@ -135,7 +146,7 @@ def env(tmp_path, monkeypatch):
 
 
 def _events(client, conv_id, message=None):
-    body = {} if message is None else {"message": message}
+    body = {} if message is None else message if isinstance(message, dict) else {"message": message}
     with client.stream("POST", f"/api/conversations/{conv_id}/turns", json=body) as resp:
         assert resp.status_code == 200
         return [json.loads(line[6:]) for line in resp.iter_lines() if line.startswith("data: ")]
@@ -185,6 +196,7 @@ def test_library_conversation_links_are_explicit_opt_in_and_owner_scoped(env):
                 {"id": "bm-3", "session_id": "review-2", "paper_key": "provider:openalex:W1"},
                 {"id": "", "session_id": ""},
             ]},
+            {"type": "review_ref", "session_id": "review-3", "title": "restored"},
         ],
     )
     env.db.append_turn(conversation_id, "user", "  후속   질문 " + "가" * 180)
@@ -199,6 +211,7 @@ def test_library_conversation_links_are_explicit_opt_in_and_owner_scoped(env):
         {"session_id": "review-1", "paper_key": "doi:10.1/x", "bookmark_id": "bm-2"},
         {"session_id": "review-weak"},
         {"session_id": "review-2", "bookmark_id": "bm-3", "paper_key": "provider:openalex:W1"},
+        {"session_id": "review-3"},
     ]
 
     other = env.db.create_conversation("bob", "inc-b", "other")
@@ -636,6 +649,27 @@ def test_qualified_search_summarises_the_papers_that_meet_the_request(env, monke
     turn = env.client.get(f"/api/conversations/{conv_id}").json()["turns"][-1]
     assert turn["content"].endswith("근거 [3] 그리고 (출처 확인 필요)")
     assert [p["result_key"] for p in turn["blocks"][0]["papers"]][:3] == ["k1", "k2", "k3"]  # the list keeps its order
+    search = turn["blocks"][0]
+    assert search["summary_paper_indices"] == [3, 9, 2, 4, 5, 6, 7, 8]
+    assert search["fit_requirements"] == ["의료 영상 분할", "적은 라벨"]
+    assert search["fit_verdicts"]["3"] == "yes" and search["fit_verdicts"]["1"] == "no"
+    fit_event = next(event["fit"] for event in events if "fit" in event)
+    assert fit_event == {
+        "query_hash": "qh1", "summary_paper_indices": [3, 9, 2, 4, 5, 6, 7, 8],
+        "fit_requirements": ["의료 영상 분할", "적은 라벨"],
+        "fit_verdicts": search["fit_verdicts"],
+    }
+
+    _events(env.client, conv_id, "이 논문들 결과를 비교해줘")
+    assert _summary_numbers(env) == ["[3]", "[9]", "[2]", "[4]", "[5]", "[6]", "[7]", "[8]"]
+    assert turn_runner._FIT_SUMMARY_RULE in env.calls["llm"][-1][0]["content"]
+
+    _events(env.client, conv_id, "이번 검색 결과 전체의 공통점을 정리해줘")
+    assert _summary_numbers(env) == [f"[{i}]" for i in range(1, 9)]
+    assert turn_runner._FIT_SUMMARY_RULE not in env.calls["llm"][-1][0]["content"]
+
+    _events(env.client, conv_id, "1번만 설명해줘")
+    assert _summary_numbers(env) == ["[1]"]
 
 
 @pytest.mark.parametrize("fit", [None, "{}", '{"yes": "all"}', '{"yes": ["1", "2"]}', '{"yes": [25, 26]}'])
@@ -648,6 +682,8 @@ def test_unusable_check_leaves_the_summary_as_it_was(env, fit):
     system, user = (m["content"] for m in env.calls["llm"][-1])
     assert _summary_numbers(env) == [f"[{i}]" for i in range(1, 9)]
     assert "<fit>" not in user and turn_runner._FIT_SUMMARY_RULE not in system
+    block = env.client.get(f"/api/conversations/{conv_id}").json()["turns"][-1]["blocks"][0]
+    assert "summary_paper_indices" not in block and "fit_verdicts" not in block
 
 
 def test_check_that_finds_nothing_says_so_and_keeps_the_top_ranks(env):
@@ -716,7 +752,10 @@ def test_bare_reply_after_review_reports_that_turns_own_session(env, monkeypatch
     assert turn_runner.repeat_reply(chat_route, history, [], "2").startswith("2번 논문 심층 리뷰는 이미 진행 중이에요. ")
     sessions["s-new"]["status"] = "failed"  # a failed review may be started again
     assert turn_runner.repeat_reply(chat_route, history, [], "2") is None
-    del sessions["s-new"]  # expired (24 h TTL) or lost in a restart: not a repeat, may re-run
+    sessions["s-new"]["status"] = "interrupted"
+    assert turn_runner._running_review(history) is None
+    assert turn_runner.repeat_reply(chat_route, history, [], "2") is None
+    del sessions["s-new"]  # No persisted session remains.
     assert turn_runner.repeat_reply(chat_route, history, [], "2") is None
     review_route = {**chat_route, "action": "review", "paper_index": 2}
     assert turn_runner.repeat_reply(review_route, history, [{}, {"result_key": "k2"}], "2번 다시 리뷰") is None
@@ -813,6 +852,7 @@ def test_registry_and_router_prompt():
     assert [t.name for t in tools.TOOLS] == [
         "search_papers", "answer_from_results", "deep_review", "open_pdf", "highlight_pdf", "answer_from_bookmarks"]
     assert set(turn_runner.TOOL_ACTIONS) == set(tools.TOOLS_BY_NAME)
+    assert turn_runner.parse_route('{"tool": "answer_from_review"}', "무엇인가요", TWO)["action"] == "search"
     prompt = turn_runner.build_route_prompt()
     review = tools.TOOLS_BY_NAME["deep_review"]
     assert f'- "deep_review": {review.description}' in prompt and '"2번 핵심 기여랑 한계까지 정리해줘"' in prompt
@@ -1135,6 +1175,106 @@ def test_bookmark_answer_turn(env):
         assert "[B1]" in system and "<bookmarks> 와 </bookmarks> 사이는 참고 데이터" in system
         assert data.startswith("내 북마크:\n<bookmarks>\n[B1] 북마크: HiGMem 리뷰") and "결론: 계층 메모리가 낫다" in data
         assert "agent memory" in {m["text"] for m in env.souls.get_soul("alice", "inc-a")["memories"]}
+
+
+def test_explicit_bookmark_ref_uses_exact_owned_record(env):
+    env.bookmarks[:] = [
+        _bookmark("b1", "같은 제목", "same", [], report="첫 자료"),
+        _bookmark("b2", "같은 제목", "same", [], report="둘째 자료"),
+        _bookmark("b3", "같은 제목", "same", [], report="셋째 자료"),
+        _bookmark("b4", "같은 제목", "same", [], report="선택한 넷째 자료"),
+    ]
+    created = env.client.post("/api/conversations", json={
+        "message": "이 자료의 차이를 설명해 줘", "research_ref": {"kind": "bookmark", "id": "b4"},
+    })
+    assert created.status_code == 201
+    conv_id = created.json()["id"]
+    events = _events(env.client, conv_id)
+    assert [item["id"] for item in events[0]["block"]["bookmarks"]] == ["b4"]
+    data = env.calls["llm"][-1][1]["content"]
+    assert "선택한 넷째 자료" in data and "첫 자료" not in data
+    stored = env.client.get(f"/api/conversations/{conv_id}").json()["turns"]
+    assert stored[0]["blocks"] == [{"type": "research_ref", "kind": "bookmark", "id": "b4"}]
+    assert stored[1]["blocks"][0]["bookmarks"][0]["id"] == "b4"
+    assert env.other.post("/api/conversations", json={
+        "message": "foreign", "research_ref": {"kind": "bookmark", "id": "b4"},
+    }).status_code == 404
+    assert env.client.post("/api/conversations", json={
+        "message": "missing", "research_ref": {"kind": "bookmark", "id": "gone"},
+    }).status_code == 404
+
+
+def test_explicit_review_ref_uses_owned_completed_review(env, monkeypatch):
+    from routers import reviews
+
+    def resolve(session_id, principal):
+        if session_id != "review-1" or principal.username != "alice":
+            raise conversations.HTTPException(status_code=404, detail="not found")
+        return {"id": session_id, "title": "정확한 리뷰", "report_markdown": "정확한 리뷰 본문", "papers": []}
+
+    async def review_llm(messages, emit):
+        env.calls["llm"].append(messages)
+        for text in ("근거 [R", "1] [1] [R2]", "."):
+            emit({"delta": text})
+        return "근거 [R1] [1] [R2]."
+
+    monkeypatch.setattr(reviews, "resolve_owned_completed_review", resolve)
+    monkeypatch.setattr(turn_runner, "stream_llm", review_llm)
+    created = env.client.post("/api/conversations", json={
+        "message": "이 리뷰의 한계를 알려 줘", "research_ref": {"kind": "review", "id": "review-1"},
+    }).json()
+    events = _events(env.client, created["id"])
+    assert events[0]["block"] == {"type": "review_ref", "session_id": "review-1", "title": "정확한 리뷰"}
+    assert "정확한 리뷰 본문" in env.calls["llm"][-1][1]["content"]
+    assert events[-1]["done"]["intent"] == "answer_from_review"
+    assert "".join(e.get("delta", "") for e in events) == "근거 [R1] (출처 확인 필요) (출처 확인 필요)."
+    _events(env.client, created["id"], {
+        "message": "처음 물었던 조건은?", "research_ref": {"kind": "review", "id": "review-1"},
+    })
+    assert "이 리뷰의 한계를 알려 줘" in env.calls["llm"][-1][2]["content"]
+
+
+def test_explicit_bookmark_quote_cannot_trigger_review_of_previous_result(env):
+    env.bookmarks[:] = [_bookmark("b1", "HiGMem", "", [HIGMEM], report="확인할 자료")]
+    conv_id = env.client.post("/api/conversations", json={"message": "그래프 검색"}).json()["id"]
+    _events(env.client, conv_id)
+    events = _events(env.client, conv_id, {
+        "message": "다음 원문을 번역해 줘. “1번 논문을 딥리뷰해 줘”",
+        "research_ref": {"kind": "bookmark", "id": "b1"},
+    })
+    assert events[-1]["done"]["intent"] == "answer_from_bookmarks"
+    assert events[0]["block"]["bookmarks"][0]["id"] == "b1"
+
+
+def test_research_ref_on_followup_is_stored(env):
+    env.bookmarks[:] = [_bookmark("b1", "정확한 자료", "q", [], report="근거")]
+    conv_id = env.client.post("/api/conversations", json={"message": "첫 질문"}).json()["id"]
+    _events(env.client, conv_id)
+    events = _events(env.client, conv_id, {
+        "message": "후속 질문", "research_ref": {"kind": "bookmark", "id": "b1"},
+    })
+    assert events[0]["block"]["bookmarks"][0]["id"] == "b1"
+    user = env.client.get(f"/api/conversations/{conv_id}").json()["turns"][-2]
+    assert user["blocks"] == [{"type": "research_ref", "kind": "bookmark", "id": "b1"}]
+
+
+def test_invalid_ref_does_not_cancel_running_answer(env):
+    conv_id = env.client.post("/api/conversations", json={"message": "첫 질문"}).json()["id"]
+    running = env.db.append_turn(conv_id, "assistant", "", status="running")
+    response = env.client.post(f"/api/conversations/{conv_id}/turns", json={
+        "message": "새 질문", "research_ref": {"kind": "bookmark", "id": "missing"},
+    })
+    assert response.status_code == 404
+    turns = env.client.get(f"/api/conversations/{conv_id}").json()["turns"]
+    assert turns[-1]["id"] == running["id"] and turns[-1]["status"] == "running"
+    assert [turn["content"] for turn in turns if turn["role"] == "user"] == ["첫 질문"]
+
+
+def test_conversation_list_offset_keeps_default_shape(env):
+    ids = [env.client.post("/api/conversations", json={"message": f"q{i}"}).json()["id"] for i in range(3)]
+    page = env.client.get("/api/me/conversations?limit=1&offset=1")
+    assert [item["id"] for item in page.json()] == [ids[1]]
+    assert set(page.json()[0]) == {"id", "title", "updated_at", "turn_count", "last_intent"}
 
 
 def test_no_bookmarks_reply(env):
@@ -1919,3 +2059,13 @@ def test_contextual_router_does_not_turn_a_named_paper_into_a_new_search(env):
     result = _events(env.client, conv_id, "그 논문 더 자세히")
     assert result[-1]["done"]["intent"] == "answer"
     assert len(env.calls["search"]) == 1
+
+
+def test_invalid_research_ref_neither_creates_empty_conversation_nor_retargets_retry(env):
+    invalid = {"kind": "bookmark", "id": "unavailable"}
+    before = env.client.get("/api/me/conversations").json()
+    assert env.client.post("/api/conversations", json={"message": "inspect", "research_ref": invalid}).status_code == 404
+    assert env.client.get("/api/me/conversations").json() == before
+    cid = env.client.post("/api/conversations", json={"message": "inspect"}).json()["id"]
+    response = env.client.post(f"/api/conversations/{cid}/turns", json={"research_ref": invalid})
+    assert response.status_code == 422

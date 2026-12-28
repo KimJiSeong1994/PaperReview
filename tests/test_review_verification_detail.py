@@ -12,6 +12,7 @@ from app.DeepAgent.tools.fact_verification import (
     ClaimEvidence,
     ClaimType,
     Evidence,
+    EvidenceLinker,
     MatchType,
     VerificationStatus,
     claims_with_verification,
@@ -43,6 +44,43 @@ def test_claims_with_verification_merges_best_evidence():
     assert (c2["verification_status"], c2["evidence"], c2["evidence_source"], c2["confidence"]) == (
         "unverified", None, None, None)
     assert c3["verification_status"] is None and c3["evidence"] is None  # never linked (interpretive)
+
+
+@pytest.mark.asyncio
+async def test_verification_method_distinguishes_exact_and_similarity_fallback(monkeypatch):
+    claim = _claim("method")
+    linker = EvidenceLinker(api_key="")
+    exact = linker._exact_match(
+        Claim(id="n", text="정확도 93%", claim_type=ClaimType.STATISTICAL, source_paper_id="p1", report_section="결과"),
+        [{"text": "정확도 93%를 달성했다", "paper_id": "p1", "chunk_index": 4},
+         {"text": "정확도 39%를 달성했다", "paper_id": "p1", "chunk_index": 5}],
+        {"id": "p1"},
+    )
+    assert len(exact) == 1 and exact[0].verification_method == "exact_match"
+    assert exact[0].chunk_index == 4
+
+    candidate = _evidence("method", 0.8, VerificationStatus.UNVERIFIED)
+    judged = await linker._llm_verify(claim, candidate)
+    assert judged.verification_method == "similarity_fallback"
+
+    near = _evidence("method", 0.97, VerificationStatus.UNVERIFIED)
+    async def semantic(*args, **kwargs):
+        return [near]
+    monkeypatch.setattr(linker, "_semantic_search", semantic)
+    monkeypatch.setattr(linker, "_exact_match", lambda *args: [])
+    found = await linker.find_evidence(claim, {"id": "p1", "abstract": "text"}, None)
+    assert found[0].verification_method == "similarity_exact"
+
+
+def test_statistics_separate_complete_from_partial_confirmation():
+    from app.DeepAgent.tools.fact_verification import VerificationResult
+
+    claims = [_claim(f"p{i}") for i in range(4)]
+    evidences = [ClaimEvidence(claim, [_evidence(claim.id, 0.7, VerificationStatus.PARTIALLY_VERIFIED)]) for claim in claims]
+    stats = VerificationResult(claims=claims, claim_evidences=evidences).statistics
+    assert stats["verification_rate"] == 1.0
+    assert stats["verified_rate"] == 0.0
+    assert stats["verified"] == 0 and stats["partially_verified"] == 4
 
 
 def _auth(username):

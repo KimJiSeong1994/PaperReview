@@ -83,8 +83,8 @@ function Bibliography({ paper }: { paper: SavedPaper }) {
   return line ? <span className="saved-bibliography">{line}</span> : null;
 }
 
-function ReadLink({ paper }: { paper: SavedPaper }) {
-  const link = readingLink(paper);
+function ReadLink({ paper, bookmarkId }: { paper: SavedPaper; bookmarkId: string }) {
+  const link = readingLink(paper, bookmarkId);
   return link && <a className="saved-read" href={link.href} target="_blank" rel="noopener noreferrer">
     {link.label} <span aria-hidden="true">↗</span>
   </a>;
@@ -115,7 +115,7 @@ function CollectionPapers({ id }: { id: string }) {
       {papers.map((paper, index) => (
         <li key={index}>
           <div><strong>{paper.title}</strong><Bibliography paper={paper} /></div>
-          <ReadLink paper={paper} />
+          <ReadLink paper={paper} bookmarkId={id} />
         </li>
       ))}
     </ol>
@@ -144,6 +144,12 @@ export function SavedRow({ bookmark, title, origin, match, state, selected, acti
   const topic = topicOf(bookmark);
   const kind = bookmark.session_id ? '리포트' : collection ? '논문 묶음' : count === 1 ? '논문' : '저장 자료';
   const when = relativeLabel(bookmark.created_at);
+  const originCourse = bookmark.curriculum_origin;
+  const courseSearch = originCourse && new URLSearchParams({
+    course: originCourse.course,
+    ...(originCourse.module && { module: originCourse.module }),
+    ...(originCourse.paper && { paper: originCourse.paper }),
+  });
   const tags = (bookmark.tags ?? []).filter(tag => tag && tag !== topic);
   return (
     <li className={`library-record saved-record${selected ? ' is-linked' : ''}`}>
@@ -179,7 +185,8 @@ export function SavedRow({ bookmark, title, origin, match, state, selected, acti
             논문 {count}편 {expanded ? '접기' : '펼치기'} <span aria-hidden="true">{expanded ? '↑' : '↓'}</span>
           </button>
         )}
-        {!collection && paper && <ReadLink paper={paper} />}
+        {!collection && paper && <ReadLink paper={paper} bookmarkId={bookmark.id} />}
+        {courseSearch && <Link to={'/curriculum?' + courseSearch.toString()}>학습 위치로 →</Link>}
         {actions}
       </div>
       {collection && <div className="saved-collection" id={regionId} hidden={!expanded}>

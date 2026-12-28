@@ -3,6 +3,7 @@ import type { HighlightItem } from './base';
 
 export const saveBookmark = async (request: {
   session_id: string;
+  curriculum_origin?: { course: string; module?: string; paper?: string };
   title: string;
   query: string;
   papers: any[];
@@ -75,11 +76,15 @@ export const updateBookmarkNotes = async (
   bookmarkId: string,
   notes?: string,
   highlights?: HighlightItem[],
+  expectedNotes?: string,
+  expectedHighlightIds?: string[],
 ) => {
   const body: Record<string, unknown> = {};
   if (notes !== undefined) body.notes = notes;
   if (highlights !== undefined) body.highlights = highlights;
-  const response = await api.patch(`/api/bookmarks/${bookmarkId}/notes`, body);
+  if (expectedNotes !== undefined) body.expected_notes = expectedNotes;
+  if (expectedHighlightIds !== undefined) body.expected_highlight_ids = expectedHighlightIds;
+  const response = await api.patch(`/api/bookmarks/${encodeURIComponent(bookmarkId)}/notes`, body);
   return response.data;
 };
 

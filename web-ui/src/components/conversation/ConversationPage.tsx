@@ -27,7 +27,7 @@ import SourceReport from './SourceReport';
 import { paperOverview } from './paperOverview';
 import { copyToClipboard } from '../../utils/clipboard';
 import { useConversation, type ViewTurn } from '../../hooks/useConversation';
-import type { Conversation, Paper } from '../../types';
+import type { Conversation, Paper, ResearchSource } from '../../types';
 import ArtifactPanel, { type ArtifactTab } from './ArtifactPanel';
 import BookmarkRefsStrip from './BookmarkRefsStrip';
 import { paperKey as keyOf, readingContext } from './readingGraphData';
@@ -117,6 +117,7 @@ interface NavState {
   openReviewTitle?: string;
   /** Editable follow-up suggested by My Research. It is never sent automatically. */
   libraryDraft?: string;
+  researchRef?: ResearchSource;
 }
 
 /** One saved conversation: the live thread with a follow-up composer. */
@@ -157,6 +158,7 @@ function ConversationPage({ id }: ConversationPageProps) {
           replyRef={replyRef}
           replyPapers={resultsOf(turns).at(-1)?.search.papers}
           initialQuery={navState.libraryDraft ?? ''}
+          initialReference={navState.researchRef}
           onSearch={send}
           guidanceMessage={null}
           guidanceSticky={false}
@@ -380,6 +382,12 @@ export function ConversationView({
   });
 
   const renderCitation = (turn: ViewTurn, href: string | undefined, children: ReactNode) => {
+    if (href === '#review-ref-1') {
+      const source = turn.blocks.find(block => block.type === 'review_ref');
+      if (!source) return <span>[R1]</span>;
+      return <button type="button" className="conv-cite" aria-label={`근거 리뷰 R1: ${source.title}`}
+        onClick={() => openReport(source.session_id, source.title)}>R1</button>;
+    }
     if (href?.startsWith(BOOKMARK_CITE_PREFIX)) {
       const bookmarks = bookmarkRefsOf(turn)?.bookmarks ?? [];
       const markers = citedNumbers(href, BOOKMARK_CITE_PREFIX).map(n => {
@@ -459,6 +467,7 @@ export function ConversationView({
     const live = turn.id === 'live';
     const search = searchBlockOf(turn);
     const review = reviewBlockOf(turn);
+    const reviewSource = turn.blocks.find(block => block.type === 'review_ref');
     const pdf = pdfBlockOf(turn);
     const bookmarkRefs = bookmarkRefsOf(turn);
     const summary = turnSummary(turn);
@@ -476,7 +485,7 @@ export function ConversationView({
       <CitationRenderer.Provider value={(href, children) => renderCitation(turn, href, children)}>
         <div className="conv-markdown">
           <ReactMarkdown remarkPlugins={MARKDOWN_PLUGINS} components={MARKDOWN_COMPONENTS}>
-            {linkCitations(normalizeEmphasis(text))}
+            {linkCitations(normalizeEmphasis(text)).replace(/\[R1\](?!\()/g, '[R1](#review-ref-1)')}
           </ReactMarkdown>
         </div>
       </CitationRenderer.Provider>
@@ -520,6 +529,21 @@ export function ConversationView({
           <p className="conv-status">{summary}</p>
         ) : null}
 
+        {reviewSource && (
+          <button type="button" className="conv-link-btn" onClick={() => openReport(reviewSource.session_id, reviewSource.title)}>
+            근거 리뷰 · {reviewSource.title} →
+          </button>
+        )}
+        {search?.fit_verdicts && (
+          <details className="conv-status conv-fit">
+            <summary>요건 충족 {Object.values(search.fit_verdicts).filter(v => v === 'yes').length}편 · 확인 필요 {Object.values(search.fit_verdicts).filter(v => v === 'partial').length}편</summary>
+            <ul className="conv-status-detail">
+              {search.fit_requirements?.map((item, i) => <li key={i}>{item}</li>)}
+              <li>요약에 사용한 번호 · {search.summary_paper_indices?.join(', ')}</li>
+              <li>조건을 바꾸거나 전체 결과를 비교하려면 다음 질문에 적어 주세요.</li>
+            </ul>
+          </details>
+        )}
         {review && <ReviewBlock block={review} onCompleted={addReview} onOpenReport={sessionId => openReport(sessionId, review.paper_title)} />}
         {pdf?.type === 'paper_pdf' && <PdfBlock block={pdf} onOpen={() => openPdf(turn.seq)} />}
         {pdf?.type === 'pdf_highlights' && <HighlightsBlock block={pdf} onOpen={() => openPdf(turn.seq)} />}

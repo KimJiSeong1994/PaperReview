@@ -105,3 +105,57 @@ async def test_saved_library_summary_tolerates_imperfect_and_multi_paper_records
     assert by_id[weak_id]["has_memo"] is False
     assert by_id[weak_id]["highlight_count"] == 0
     assert by_id[multi_id]["paper_summary"] is None
+
+
+@pytest.mark.asyncio
+async def test_notes_conflict_is_atomic_and_retry_is_idempotent(client, auth_headers):
+    bid = await _bookmark(client, auth_headers, papers=[{"title": "source"}])
+    path = f"/api/bookmarks/{bid}/notes"
+    patch = {"notes": "서버에 저장한 변경", "expected_notes": ""}
+    for _ in range(2):
+        assert (await client.patch(path, headers=auth_headers, json=patch)).status_code == 200
+    stale = await client.patch(path, headers=auth_headers, json={
+        "notes": "이전 창에서 보낸 메모", "expected_notes": "", "highlights": [{"id": "stale"}],
+    })
+    assert stale.status_code == 409
+    item = (await client.get(f"/api/bookmarks/{bid}", headers=auth_headers)).json()
+    assert item["notes"] == patch["notes"] and not item.get("highlights")
+
+
+@pytest.mark.asyncio
+async def test_multi_paper_index_uses_metadata_only_and_preserves_curriculum(client, auth_headers):
+    papers = [{"title": "A", "abstract": "private"}, {"title": "B", "authors": ["Calder"], "doi": "10.1/b"}]
+    origin = {"course": "a", "module": "b", "paper": None}
+    response = await client.post("/api/bookmarks", headers=auth_headers, json={
+        "session_id": "course", "title": "bundle", "papers": papers,
+        "report_markdown": "private", "curriculum_origin": origin,
+    })
+    assert response.status_code == 200
+    item = (await client.get("/api/bookmarks?include_links=true", headers=auth_headers)).json()["bookmarks"][0]
+    assert item["collection_index"] == [{"rank": 1, "title": "A"}, {"rank": 2, **papers[1]}]
+    assert item["curriculum_origin"] == origin
+    assert "private" not in str(item)
+
+
+@pytest.mark.asyncio
+async def test_curriculum_save_retry_keeps_one_record_and_atomic_highlight_check(client, auth_headers):
+    payload = {
+        "session_id": "course-review-test", "title": "One report", "report_markdown": "Report",
+        "curriculum_origin": {"course": "math", "module": "measure"},
+        "papers": [{"title": "First paper"}],
+    }
+    first = await client.post("/api/bookmarks", headers=auth_headers, json=payload)
+    retry = await client.post("/api/bookmarks", headers=auth_headers, json=payload)
+    assert retry.status_code == first.status_code == 200
+    bookmark_id = first.json()["id"]
+    assert retry.json()["id"] == bookmark_id
+    data = (await client.get("/api/bookmarks?include_links=true", headers=auth_headers)).json()
+    assert len(data["bookmarks"]) == 1
+    assert data["bookmarks"][0]["curriculum_origin"]["module"] == "measure"
+    path = f"/api/bookmarks/{bookmark_id}"
+    for mark, status in (("a", 200), ("b", 409)):
+        response = await client.patch(path + "/notes", headers=auth_headers, json={
+            "highlights": [{"id": mark}], "expected_highlight_ids": [],
+        })
+        assert response.status_code == status
+    assert (await client.get(path, headers=auth_headers)).json()["highlights"] == [{"id": "a"}]

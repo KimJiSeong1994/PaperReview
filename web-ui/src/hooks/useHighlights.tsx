@@ -4,6 +4,26 @@ import { updateBookmarkNotes, autoHighlightBookmark } from '../api/client';
 import type { HighlightItem } from '../api/client';
 import type { Bookmark } from '../components/mypage/types';
 
+const NOTES_SAVE_DELAY_MS = 900;
+interface NoteSaveRequest { id: string; text: string; base: string }
+
+function draftKey(bookmarkId: string): string {
+  let owner = 'unknown';
+  try { owner = localStorage.getItem('username') || owner; } catch { /* scoped fallback */ }
+  return `jh.notesDraft:${encodeURIComponent(owner)}:${encodeURIComponent(bookmarkId)}`;
+}
+
+function readDraft(bookmarkId: string): string | null {
+  try { return sessionStorage.getItem(draftKey(bookmarkId)); } catch { return null; }
+}
+
+function writeDraft(bookmarkId: string, text: string | null): void {
+  try {
+    const key = draftKey(bookmarkId);
+    if (text === null) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key, text);
+  } catch { /* in-memory editing remains available */ }
+}
 
 export function useHighlights(
   selectedBookmark: Bookmark | null,
@@ -11,7 +31,8 @@ export function useHighlights(
   setBookmarks: React.Dispatch<React.SetStateAction<Bookmark[]>>,
   reportScrollRef: React.RefObject<HTMLDivElement | null>,
 ) {
-  const [notesText, setNotesText] = useState('');
+  const [notesText, setNotesTextState] = useState('');
+  const [recoveredBase, setRecoveredBase] = useState<string | null>(null);
   const [notesSaving, setNotesSaving] = useState(false);
   const [notesCollapsed, setNotesCollapsed] = useState(true);
   const [papersCollapsed, setPapersCollapsed] = useState(true);
@@ -20,14 +41,23 @@ export function useHighlights(
   const [memoMode, setMemoMode] = useState(false);
   const [memoInput, setMemoInput] = useState('');
   const memoModeRef = useRef(false);
-  const [saveStatus, setSaveStatus] = useState<'idle' | 'saved' | 'error'>('idle');
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'unsaved' | 'saving' | 'saved' | 'error' | 'conflict'>('idle');
   const [autoHighlighting, setAutoHighlighting] = useState(false);
   const [expandedHighlightId, setExpandedHighlightId] = useState<string | null>(null);
   const [highlightPopover, setHighlightPopover] = useState<{ hl: HighlightItem } | null>(null);
   const [popoverPos, setPopoverPos] = useState<{ x: number; y: number } | null>(null);
 
   const saveStatusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const notesDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSavedNotesRef = useRef('');
+  const latestNotesRef = useRef('');
+  const selectedIdRef = useRef<string | null>(null);
+  const initializedIdRef = useRef<string | null>(null);
+  const recoveredDraftRef = useRef<string | null>(null);
+  const queuedSaveRef = useRef<NoteSaveRequest | null>(null);
+  const savingRef = useRef(false);
+  const queueNotesSaveRef = useRef<(id: string, text: string, base?: string) => Promise<void>>(async () => {});
+  const userHighlightsRef = useRef<HighlightItem[]>([]);
 
   const sortedHighlights = useMemo(() =>
     [...userHighlights].sort((a, b) => (b.significance ?? 3) - (a.significance ?? 3)),
@@ -71,9 +101,40 @@ export function useHighlights(
   // Keep memoModeRef in sync
   useEffect(() => { memoModeRef.current = memoMode; }, [memoMode]);
 
-  // Cleanup timer on unmount
+  useEffect(() => {
+    latestNotesRef.current = notesText;
+    selectedIdRef.current = selectedBookmark?.id ?? null;
+    userHighlightsRef.current = userHighlights;
+  }, [notesText, selectedBookmark?.id, userHighlights]);
+
+  // Flush A under A's identity before B is initialized. During the detail
+  // request B never sees or autosaves A's note text.
+  useEffect(() => {
+    const nextId = selectedBookmark?.id ?? null;
+    const initialized = initializedIdRef.current;
+    if (initialized && initialized !== nextId) {
+      const text = latestNotesRef.current;
+      const base = lastSavedNotesRef.current;
+      if (text !== base && recoveredDraftRef.current !== initialized) {
+        writeDraft(initialized, text);
+        void queueNotesSaveRef.current(initialized, text, base);
+      }
+      initializedIdRef.current = null;
+      recoveredDraftRef.current = null;
+    }
+  }, [selectedBookmark?.id]);
+
+  // Cleanup timers and keep a recoverable draft. The network write started by
+  // blur/debounce may outlive this page, but the draft is only cleared after a
+  // confirmed save.
   useEffect(() => () => {
     if (saveStatusTimerRef.current) clearTimeout(saveStatusTimerRef.current);
+    if (notesDebounceRef.current) clearTimeout(notesDebounceRef.current);
+    const id = initializedIdRef.current;
+    if (id && recoveredDraftRef.current !== id && latestNotesRef.current !== lastSavedNotesRef.current) {
+      writeDraft(id, latestNotesRef.current);
+      void queueNotesSaveRef.current(id, latestNotesRef.current, lastSavedNotesRef.current);
+    }
   }, []);
 
   // Selection toolbar: show on text select in report area
@@ -116,40 +177,111 @@ export function useHighlights(
   const showSaveStatus = (status: 'saved' | 'error') => {
     if (saveStatusTimerRef.current) clearTimeout(saveStatusTimerRef.current);
     setSaveStatus(status);
-    saveStatusTimerRef.current = setTimeout(() => setSaveStatus('idle'), 2000);
+    // A failed write needs a visible retry action and a durable draft. Success
+    // may fade after acknowledgement; failure must not disappear by itself.
+    if (status === 'saved') saveStatusTimerRef.current = setTimeout(() => setSaveStatus('idle'), 2000);
   };
 
   /** Initialize state when a bookmark is loaded. Called by the parent orchestrator. */
-  const initFromDetail = (notes: string, highlights: HighlightItem[]) => {
-    setNotesText(notes);
+  const initFromDetail = (notes: string, highlights: HighlightItem[], bookmarkId?: string) => {
+    const id = bookmarkId ?? selectedIdRef.current;
+    const recovered = id ? readDraft(id) : null;
+    const visibleNotes = recovered ?? notes;
+    if (saveStatusTimerRef.current) clearTimeout(saveStatusTimerRef.current);
+    if (id && recovered === notes) writeDraft(id, null);
+    setRecoveredBase(recovered !== null && recovered !== notes ? notes : null);
+    initializedIdRef.current = id;
+    recoveredDraftRef.current = recovered !== null && recovered !== notes ? id : null;
+    setNotesTextState(visibleNotes);
+    latestNotesRef.current = visibleNotes;
     lastSavedNotesRef.current = notes;
     setUserHighlights(highlights);
-    setNotesCollapsed(!notes.trim() && !highlights.length);
+    setNotesCollapsed(!visibleNotes.trim() && !highlights.length && !recoveredDraftRef.current);
     setSelectionToolbar(null);
+    setSaveStatus(recovered !== null && recovered !== notes ? 'unsaved' : 'idle');
   };
 
   // ── Handlers ──
 
-  const handleSaveNotes = async () => {
-    if (!selectedBookmark) return;
-    if (notesText === lastSavedNotesRef.current) return;
+  async function queueNotesSave(id: string, text: string, base = lastSavedNotesRef.current): Promise<void> {
+    queuedSaveRef.current = { id, text, base };
+    if (savingRef.current) return;
+    savingRef.current = true;
     setNotesSaving(true);
     try {
-      await updateBookmarkNotes(selectedBookmark.id, notesText);
-      lastSavedNotesRef.current = notesText;
-      setBookmarks(prev => prev.map(bm =>
-        bm.id === selectedBookmark.id
-          ? { ...bm, has_notes: !!notesText.trim() || userHighlights.length > 0 }
-          : bm
-      ));
-      showSaveStatus('saved');
-    } catch (error) {
-      console.error('Failed to save notes:', error);
-      showSaveStatus('error');
+      while (queuedSaveRef.current) {
+        const request: NoteSaveRequest = queuedSaveRef.current;
+        queuedSaveRef.current = null;
+        if (selectedIdRef.current === request.id) setSaveStatus('saving');
+        try {
+          await updateBookmarkNotes(request.id, request.text, undefined, request.base);
+          if (readDraft(request.id) === request.text) writeDraft(request.id, null);
+          const queued = queuedSaveRef.current as NoteSaveRequest | null;
+          if (queued?.id === request.id && queued.base === request.base) {
+            queuedSaveRef.current = { ...queued, base: request.text };
+          }
+          if (selectedIdRef.current === request.id) {
+            lastSavedNotesRef.current = request.text;
+            setBookmarks(prev => prev.map(bm => bm.id === request.id
+              ? { ...bm, has_notes: !!request.text.trim() || userHighlightsRef.current.length > 0 }
+              : bm));
+            // A newer edit may have arrived while this request was in flight.
+            if (latestNotesRef.current === request.text) showSaveStatus('saved');
+          }
+        } catch (error) {
+          if (readDraft(request.id) === null) writeDraft(request.id, request.text);
+          if (selectedIdRef.current === request.id) {
+            const status = (error as { response?: { status?: number } })?.response?.status;
+            if (status === 409) setSaveStatus('conflict');
+            else showSaveStatus('error');
+          }
+        }
+      }
     } finally {
+      savingRef.current = false;
       setNotesSaving(false);
     }
+  }
+  useEffect(() => { queueNotesSaveRef.current = queueNotesSave; });
+
+  const handleSaveNotes = async () => {
+    const id = selectedBookmark?.id;
+    if (!id || initializedIdRef.current !== id || notesText === lastSavedNotesRef.current) return;
+    recoveredDraftRef.current = null;
+    setRecoveredBase(null);
+    if (notesDebounceRef.current) clearTimeout(notesDebounceRef.current);
+    writeDraft(id, notesText);
+    await queueNotesSaveRef.current(id, notesText, lastSavedNotesRef.current);
   };
+
+  const setNotesText = (value: string) => {
+    const id = initializedIdRef.current;
+    if (id) {
+      const unchanged = value === lastSavedNotesRef.current;
+      writeDraft(id, unchanged ? null : value);
+      if (unchanged) {
+        recoveredDraftRef.current = null;
+        setRecoveredBase(null);
+        setSaveStatus('idle');
+      }
+    }
+    setNotesTextState(value);
+  };
+
+  useEffect(() => {
+    const id = selectedBookmark?.id;
+    if (!id || initializedIdRef.current !== id || recoveredDraftRef.current === id || notesText === lastSavedNotesRef.current) return;
+    writeDraft(id, notesText);
+    if (saveStatusTimerRef.current) clearTimeout(saveStatusTimerRef.current);
+    setSaveStatus('unsaved');
+    if (notesDebounceRef.current) clearTimeout(notesDebounceRef.current);
+    notesDebounceRef.current = setTimeout(() => {
+      if (id === initializedIdRef.current && latestNotesRef.current !== lastSavedNotesRef.current) {
+        void queueNotesSaveRef.current(id, latestNotesRef.current, lastSavedNotesRef.current);
+      }
+    }, NOTES_SAVE_DELAY_MS);
+    return () => { if (notesDebounceRef.current) clearTimeout(notesDebounceRef.current); };
+  }, [notesText, selectedBookmark?.id]);
 
   const handleAddHighlight = async () => {
     if (!selectionToolbar || !selectedBookmark) return;
@@ -345,7 +477,7 @@ export function useHighlights(
   return {
     // State
     notesText, setNotesText,
-    notesSaving, notesCollapsed, setNotesCollapsed,
+    notesSaving, recoveredBase, notesCollapsed, setNotesCollapsed,
     papersCollapsed, setPapersCollapsed,
     userHighlights,
     selectionToolbar,

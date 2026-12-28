@@ -67,6 +67,21 @@ describe('streamTurn', () => {
     expect(h.onError).not.toHaveBeenCalled();
   });
 
+  it('sends an exact owner-bound reference without forwarding display metadata', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(sseResponse([
+      'data: {"fit":{"query_hash":"x","summary_paper_indices":[10],"fit_verdicts":{"10":"yes"}}}\n\n',
+      'data: {"done":{"turn_id":"a"}}\n\n',
+    ]));
+    vi.stubGlobal('fetch', fetchMock);
+    const onFit = vi.fn();
+    const ref = { kind: 'bookmark' as const, id: 'bk4', title: 'same title' };
+    await streamTurn('c1', '직접 고른 자료', { ...handlers(), onFit }, undefined, ref);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      message: '직접 고른 자료', research_ref: { kind: 'bookmark', id: 'bk4' },
+    });
+    expect(onFit).toHaveBeenCalledWith(expect.objectContaining({ summary_paper_indices: [10] }));
+  });
+
   it('ends on an error event and fires no second terminal callback', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(sseResponse([
       'data: {"delta": "부분"}\n\ndata: {"error": "검색에 실패했어요"}\n\n',
