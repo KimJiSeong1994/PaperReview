@@ -8,7 +8,7 @@ import { OVERVIEW } from './fixtures/adminOverview';
 vi.mock('../api/client', async () => ({ ...await vi.importActual('../api/client'), fetchAdminOverview: vi.fn() }));
 vi.mock('../PlotlyChart', () => ({ default: () => <div data-testid="traffic-chart" /> }));
 beforeEach(() => vi.mocked(fetchAdminOverview).mockReset().mockResolvedValue({ data: OVERVIEW } as Awaited<ReturnType<typeof fetchAdminOverview>>));
-const renderOverview = () => render(<MemoryRouter><AdminOverviewTab days={7} onDays={vi.fn()} /></MemoryRouter>);
+const renderOverview = () => render(<MemoryRouter><AdminOverviewTab operations={false} days={7} onDays={vi.fn()} /></MemoryRouter>);
 
 it('shows only three traffic KPIs, one trend, and readable page/channel ranks', async () => {
   renderOverview();

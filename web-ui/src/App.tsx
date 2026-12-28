@@ -433,7 +433,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
         />
       </Routes>
       {/* The home/search workspace and conversations are app surfaces; the site footer lives on the introduce, blog and other reading pages. */}
-      {location.pathname !== '/' && !isLibrary && !location.pathname.startsWith('/c/') && !location.pathname.startsWith('/samples/') && (
+      {location.pathname !== '/' && location.pathname !== '/admin' && !isLibrary && !location.pathname.startsWith('/c/') && !location.pathname.startsWith('/samples/') && (
         <SiteFooter locale={englishChrome ? 'en' : 'ko'} />
       )}
     </div>

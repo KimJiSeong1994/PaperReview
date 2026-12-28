@@ -118,6 +118,9 @@ def test_job_start_cohorts_pending_expiry_orphans_and_kst_daily_sums(ledger: Pat
         conn.close()
 
     report = build_mcp_usage_report(ledger, days=7, now=now)
+    rows = report["attention_jobs"]
+    assert sorted(row["status"] for row in rows) == ["started", "unknown", "unknown"]
+    assert all(set(row) == {"record", "name", "status", "started_at", "updated_at"} for row in rows)
     assert report["totals"]["jobs_started"] == 3
     assert report["totals"]["jobs_completed"] == 1
     assert report["totals"]["jobs_failed"] == 0

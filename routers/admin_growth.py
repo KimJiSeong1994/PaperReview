@@ -90,7 +90,7 @@ def _growth_stats(days: int) -> dict:
     activation["rate"] = _ratio(activation["activated"], activation["eligible"])
 
     retention = []
-    for lag in (1, 7):
+    for lag in (1, 7, 30):
         eligible = returned = pending = 0
         for owner, first_day in first_days.items():
             if not dates[0] <= first_day.isoformat() <= dates[-1]:
@@ -120,7 +120,7 @@ def _growth_stats(days: int) -> dict:
             "returning_users": "active in window and first retained user message predates window",
             "repeat_users": "user messages on at least two distinct KST days in window",
             "activation": "signups in window aged at least 24h; first user message within [0,24h]",
-            "retention": "first retained message in window; message on exact KST D1/D7; target day must have ended",
+            "retention": "first retained message in window; message on exact KST D1/D7/D30; target day must have ended",
             "coverage": "deleted accounts/messages excluded; retained history cannot establish lifetime first use",
         },
     }

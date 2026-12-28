@@ -327,6 +327,7 @@ async def poster_aware_rate_limit_handler(
 
 # Rate limiting
 app.state.limiter = limiter
+app.state.deployment_revision = _DEPLOYMENT_REVISION
 app.add_exception_handler(RateLimitExceeded, poster_aware_rate_limit_handler)
 
 # CORS middleware - configurable via environment.

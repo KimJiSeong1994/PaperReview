@@ -68,10 +68,10 @@ describe('AdminMembersReport — current accounts', () => {
 
   it('searches case insensitively and restores the roster after an empty result', () => {
     renderReport();
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'BO' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: '계정 검색' }), { target: { value: 'BO' } });
     expect(rows()).toEqual(['bob']);
     expect(screen.getByRole('status')).toHaveTextContent('2명 중 1명');
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'missing' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: '계정 검색' }), { target: { value: 'missing' } });
     expect(screen.getByText('조건에 맞는 회원이 없습니다.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '검색·필터 초기화' }));
     expect(rows()).toEqual(['alice', 'bob']);
@@ -86,6 +86,22 @@ describe('AdminMembersReport — current accounts', () => {
     expect(rows()).toEqual(['bob', 'alice']);
     choose('정렬 기준', 'conversation');
     expect(rows()).toEqual(['alice', 'bob']);
+  });
+
+  it('filters long-inactive accounts and disables both actions while a member is changing', () => {
+    const today = new Date().toISOString();
+    renderReport({ busyUsername: 'bob', users: [
+      { ...SELF, last_conversation_at: today },
+      { ...OTHER, created_at: new Date(Date.now() - 120 * 86400000).toISOString() },
+      { ...OTHER, username: 'new', created_at: today },
+    ] });
+    choose('목록 범위', 'inactive');
+    expect(rows()).toEqual(['bob']);
+    expect(screen.getByRole('button', { name: 'bob 권한 승격' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'bob 계정 삭제' })).toBeDisabled();
+    expect(screen.getByText('처리 중…')).toBeInTheDocument();
+    choose('목록 범위', 'never');
+    expect(rows()).toEqual(['bob', 'new']);
   });
 
   it('shows loading and empty states', () => {

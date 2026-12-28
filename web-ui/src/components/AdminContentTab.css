@@ -1,0 +1,22 @@
+.ops-catalog-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ops-catalog-tools input, .ops-catalog-tools select, .ops-load-more {
+  background: #fff; border: 1px solid #d8deea; border-radius: 9px; color: #303b52;
+  font: inherit; font-size: 14px; min-height: 44px; padding: 8px 12px;
+}
+.ops-catalog-tools input { min-width: 0; flex: 1 1 180px; }
+.ops-load-more { cursor: pointer; }
+.ops-catalog { margin: 0; list-style: none; padding: 0; border-top: 1px solid #e1e6ee; }
+.ops-catalog li { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 16px 4px; border-bottom: 1px solid #e1e6ee; }
+.ops-catalog li > div { min-width: 0; overflow-wrap: anywhere; }
+.ops-catalog small { display: block; color: #59647b; font-size: 13px; }
+.ops-catalog a, .ops-catalog strong { display: block; font-size: 16px; text-decoration: none; color: #1c263d; font-weight: 650; margin-top: 4px; }
+.ops-catalog a:hover, .ops-related { color: #4a44bd; }
+.ops-related { text-decoration: none; font-weight: 600; }
+.ops-views { flex: none; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ops-views b { color: #18233c; font-size: 16px; }
+@media(max-width:600px){
+  .ops-catalog li { flex-direction: column; align-items: stretch; gap: 5px; }
+  .ops-views { display: flex; align-items: baseline; gap: 7px; text-align: left; }
+  .ops-catalog-tools input { flex-basis: 100%; font-size: 16px; }
+  .ops-catalog-tools select { width: 100%; }
+}

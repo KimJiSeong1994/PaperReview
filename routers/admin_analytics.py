@@ -47,6 +47,17 @@ def _dashboard_report(db_path: Path, days: int) -> dict:
     return report
 
 
+def _visits_report(db_path: Path, days: int) -> dict:
+    """Build SQLite and nginx aggregates away from the API event loop."""
+    report = build_visits_report(db_path, days=days)
+    try:
+        report["ai"] = build_crawler_report(days=days)
+    except Exception:  # pragma: no cover - crawler stats must never break the page
+        logger.exception("crawler report failed")
+        report["ai"] = {"available": False, "reason": "internal error"}
+    return report
+
+
 @router.get('/overview')
 async def admin_overview(
     days: int = Query(7), admin: str = Depends(get_admin_user),
@@ -72,13 +83,7 @@ async def admin_visits_report(
     if not db_path.exists():
         raise HTTPException(status_code=503, detail="analytics.db not available")
 
-    report = build_visits_report(db_path, days=days)
-    try:
-        report["ai"] = build_crawler_report(days=days)
-    except Exception:  # pragma: no cover — crawler stats must never break the page
-        logger.exception("crawler report failed")
-        report["ai"] = {"available": False, "reason": "internal error"}
-    return report
+    return await asyncio.to_thread(_visits_report, db_path, days)
 
 
 @router.get("/mcp")

@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { fetchAdminOverview, type AdminOverview, type AdminWindowDays } from '../api/client';
 import { fmt, kstDay, useBlock } from './adminShared';
 import { AdminChart, AdminTabHeader, BlockBody } from './AdminUi';
+import AdminOperations from './AdminOperations';
 import './AdminOverviewTab.css';
 
 const METRICS = [
@@ -41,7 +42,7 @@ function TrafficOverview({ report }: { report: AdminOverview }) {
       </article>)}
     </div>
     <section className="overview-panel overview-trend" aria-labelledby="overview-trend-title">
-      <div className="overview-panel-head"><h2 id="overview-trend-title">방문 추이</h2><span>일별 방문자 · 명</span></div>
+      <div className="overview-panel-head"><h2 id="overview-trend-title">방문 추이</h2><span>일별 방문자 · 오늘 집계 중</span></div>
       {measurement.first_at ? <AdminChart label="일별 방문자 추이" height={190} showlegend={false} data={[{
         type: 'scatter', mode: 'lines+markers', name: '방문자',
         x: report.daily.map((row) => row.date), y: report.daily.map((row) => row.visitors),
@@ -83,15 +84,16 @@ function TrafficOverview({ report }: { report: AdminOverview }) {
         <p>증감은 이전 {report.window.days}일의 같은 경과 시간까지 비교합니다. 비교 구간 시작 이전의 수집 기록이 없으면 증감률을 숨깁니다. 기록이 있다고 모든 시간대의 수집이 보장되지는 않습니다.</p>
         <p>유입 경로는 별도 GA4 동기화 데이터이며 위 방문자 수와 합산하지 않습니다. 날짜는 KST입니다.</p>
       </details>
-      <Link to="/admin?tab=growth">방문 상세 보기 →</Link>
     </footer>
   </>;
 }
 
-export default function AdminOverviewTab({ days, onDays }: { days: AdminWindowDays; onDays: (days: AdminWindowDays) => void }) {
+export default function AdminOverviewTab({ days, onDays, operations = true }: { operations?: boolean; days: AdminWindowDays; onDays: (days: AdminWindowDays) => void }) {
   const overview = useBlock(fetchAdminOverview, days);
   return <article className="visits-report admin-tabview admin-overview" aria-labelledby="admin-overview-title">
     <AdminTabHeader id="admin-overview-title" title="대시보드" days={days} onDays={onDays} />
+    {operations && <AdminOperations days={days} />}
+    <div className="ops-visit-heading"><h2>방문과 유입</h2><Link to="/admin?tab=growth#visits">방문 상세 보기 →</Link></div>
     <BlockBody block={overview} label="대시보드">{(report) => <TrafficOverview report={report} />}</BlockBody>
   </article>;
 }

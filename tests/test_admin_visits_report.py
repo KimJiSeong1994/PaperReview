@@ -181,26 +181,65 @@ def test_build_funnel_report_orders_and_counts(tmp_path: Path) -> None:
 
     fr = funnels["search_to_review"]
     counts = [s["count"] for s in fr["steps"]]
-    assert counts == [4, 3, 1]  # search A/B/C/D; start A/B/D; complete only A
-    assert [s["rate"] for s in fr["steps"]] == [1.0, 0.75, 0.25]
-    assert [s["drop_off"] for s in fr["steps"]] == [0, 1, 2]
-    assert fr["overall_conversion"] == 0.25
+    # Session D is one hour in the future and is excluded from every aggregate.
+    assert counts == [3, 2, 1]
+    assert [s["rate"] for s in fr["steps"]] == [1.0, 0.667, 0.333]
+    assert [s["drop_off"] for s in fr["steps"]] == [0, 1, 1]
+    assert fr["overall_conversion"] == 0.333
 
     # A funnel with no data degrades to zeros without dividing by zero.
     poster = funnels["poster_flow"]
-    assert [s["count"] for s in poster["steps"]] == [4, 0, 0]
+    assert [s["count"] for s in poster["steps"]] == [3, 0, 0]
     assert poster["overall_conversion"] == 0.0
 
     # No paper_select events seeded -> engagement funnel drops to zero.
-    assert [s["count"] for s in funnels["search_to_engagement"]["steps"]] == [4, 0]
+    assert [s["count"] for s in funnels["search_to_engagement"]["steps"]] == [3, 0]
 
-    # Started A/B/D; only A completed; none failed -> B and D are abandoned.
+    # Started A/B; only A completed; D is future data and excluded.
     assert report["deep_review_outcome"] == {
-        "started": 3,
+        "started": 2,
         "completed": 1,
         "failed": 0,
-        "abandoned": 2,
+        "abandoned": 1,
     }
+
+
+def test_all_visit_aggregates_share_closed_kst_window(tmp_path: Path) -> None:
+    db = tmp_path / "analytics.db"
+    ensure_analytics_db(db)
+    _seed(db, [
+        (None, "inside", "inside", "page_view", "/inside", "2026-07-14T02:00:00Z"),
+        (None, "future", "future", "search", "/future", "2026-07-14T04:00:00Z"),
+        (None, "future", "future", "bookmark_save", "/future", "2026-07-14T04:01:00Z"),
+    ])
+    report = build_visits_report(db, days=7, now=NOW)
+    assert report["traffic"]["totals"]["visitors"] == 1
+    assert report["top_pages"] == [{"path": "/inside", "page_views": 1, "visitors": 1}]
+    assert report["product_events"] == {}
+    research = {funnel["id"]: funnel for funnel in report["funnels"]}
+    for name in ("search_to_review", "search_to_engagement", "review_to_bookmark"):
+        assert all(step["count"] == 0 for step in research[name]["steps"])
+    assert report["measurement"]["last_event_at"] == "2026-07-14T02:00:00Z"
+
+
+def test_ga4_channels_use_exact_kst_date_window(analytics_db: Path) -> None:
+    with sqlite3.connect(analytics_db) as conn:
+        conn.executemany(
+            """INSERT INTO ga_daily_metrics
+               (event_date, property_id, source, medium, sessions, synced_at)
+               VALUES (?, 'p', 'google', 'organic', ?, '2026-07-14T00:00:00Z')""",
+            [("2026-07-07", 100), ("2026-07-08", 3), ("2026-07-14", 5), ("2026-07-15", 200)],
+        )
+        conn.execute(
+            """INSERT INTO ga_sync_runs
+               (sync_started_at, sync_finished_at, status, start_date, end_date,
+                project_id, dataset, property_id)
+               VALUES ('t0', 't1', 'success', '2026-07-08', '2026-07-14', 'p', 'd', 'p')"""
+        )
+    report = build_visits_report(analytics_db, days=7, now=NOW)
+    assert report["ga4"]["channels"] == [
+        {"source": "google", "medium": "organic", "users": 0, "sessions": 8}
+    ]
 
 
 def _seed_payload(db: Path, rows: list[tuple]) -> None:

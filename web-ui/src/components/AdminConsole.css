@@ -1,0 +1,186 @@
+/* The six views share the application's type and indigo actions. Reports retain
+   their light reading surface in both themes, including the Plotly palettes. */
+.admin-console {
+  --ops-bg: #f6f7fb;
+  --ops-paper: #fff;
+  --ops-ink: #1c253a;
+  --ops-muted: #59657b;
+  --ops-line: #e1e5ee;
+  --ops-brand: #4841c7;
+  --ops-active: #edeeff;
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr);
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  min-width: 0;
+  color: var(--ops-ink);
+  background: var(--ops-bg);
+  font-family: inherit;
+  font-size: 14px;
+  isolation: isolate;
+}
+[data-theme=dark] .admin-console {
+  --ops-bg: #141925;
+  --ops-paper: #1c2231;
+  --ops-ink: #f3f4ff;
+  --ops-muted: #bbc3d8;
+  --ops-line: #343e56;
+  --ops-brand: #c1bdff;
+  --ops-active: #343657;
+}
+.admin-console *, .admin-console *::before, .admin-console *::after { box-sizing: border-box; }
+.admin-console :is(button,a,summary,input,select):focus-visible {
+  outline: 2px solid #7069ed;
+  outline-offset: 2px;
+}
+.ops-work { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.ops-rail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: auto;
+  background: var(--ops-paper);
+  border-right: 1px solid var(--ops-line);
+  padding: 0 14px 18px;
+}
+.ops-brand, .ops-bar, .ops-bar button, .ops-return a, .admin-console .admin-tab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ops-brand { min-height: 72px; padding-left: 8px; white-space: nowrap; }
+.ops-brand img { border-radius: 50%; background: white; }
+.ops-brand strong { font-weight: 750; font-size: 18px; letter-spacing: -.04em; }
+.ops-brand small { margin-left: 3px; font-size: 12px; color: var(--ops-muted); font-weight: 520; }
+.admin-console .admin-tabs, .ops-return { display: grid; gap: 5px; }
+.admin-console .admin-tabs { padding-block: 16px; }
+.ops-return { margin-top: auto; border-top: 1px solid var(--ops-line); padding-top: 12px; }
+.admin-console .admin-tab, .ops-return a, .ops-bar button {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  color: var(--ops-muted);
+  font: inherit;
+  text-decoration: none;
+  font-weight: 540;
+  border-radius: 9px;
+  padding: 0 14px;
+  min-height: 44px;
+  white-space: nowrap;
+}
+.admin-console .admin-tab, .ops-return a { font-size: 15px; }
+.admin-console .admin-tab[aria-current=page] { font-weight: 700; color: var(--ops-brand); background: var(--ops-active); }
+.admin-console .admin-tab:hover, .ops-bar button:hover, .ops-return a:hover { color: var(--ops-brand); background: var(--ops-active); }
+.ops-bar {
+  flex: none;
+  height: 64px;
+  background: var(--ops-paper);
+  border-bottom: 1px solid var(--ops-line);
+  padding: 0 28px 0 20px;
+  font-size: 13px;
+}
+.ops-bar span { color: var(--ops-muted); }
+.ops-bar button { padding: 0 10px; gap: 6px; }
+.ops-bar .ops-refresh { margin-left: auto; }
+.ops-bar button:first-child { min-width: 44px; justify-content: center; }
+.admin-console .admin-content { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 26px clamp(16px, 2.2vw, 40px) 48px; outline: none; }
+.admin-console .admin-content > * { width: 100%; min-width: 0; max-width: 1216px; margin-inline: auto; }
+.admin-console .visits-report {
+  --bg: #fff;
+  --bg-elev: #f6f8fc;
+  --text: #24314a;
+  --text-hi: #172339;
+  --text-soft: #34425b;
+  --text-muted: #56637a;
+  --text-faint: #65728a;
+  --wov-08: #e1e6ee;
+  color-scheme: light;
+  min-width: 0;
+  border-radius: 16px;
+  border-color: #e1e6ee;
+  line-height: 1.55;
+}
+.admin-console .admin-tabview.visits-report { gap: 18px; padding: 24px; }
+.admin-console .admin-tab-head { flex-wrap: wrap; gap: 8px 16px; }
+.admin-console .admin-tab-head h1 { font-size: 24px; letter-spacing: -.045em; }
+.admin-console .admin-sec-head h2 { font-size: 16px; }
+.admin-console .admin-window button { min-height: 36px; min-width: 44px; font-size: 13px; }
+.admin-console .admin-tab-range, .admin-console .admin-note, .admin-console .admin-sec-aside { font-size: 13px; }
+.admin-console .admin-kpi { height: auto; min-height: 92px; }
+.admin-console .admin-kpi p { white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
+.admin-console .admin-kpi .admin-kpi-hint { font-size: 12px; }
+.admin-console .admin-kpi-label, .admin-console .admin-table { font-size: 13px; }
+.admin-console .admin-kpis, .admin-console .admin-split, .admin-console .admin-sec, .admin-console .admin-tabstack { min-width: 0; }
+.admin-console .admin-table-scroll { max-width: 100%; }
+.admin-console .admin-inline-error { flex-wrap: wrap; overflow-wrap: anywhere; }
+.admin-console .admin-inline-error button { min-height: 40px; font-size: 13px; }
+.admin-console .admin-sec { border-radius: 12px; }
+.ops-choice { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.ops-choice :is(a,button) {
+  display: inline-flex; align-items: center; padding: 8px 13px; min-height: 40px;
+  color: #4a5970; font: inherit; cursor: pointer; border: none; border-radius: 8px;
+  background: #f4f6fa; text-decoration: none; font-size: 14px; font-weight: 550;
+}
+.ops-choice :is([aria-current=page],[aria-pressed=true]) { color: #403ab8; background: #edeeff; font-weight: 700; }
+.ops-choice :is(a,button):hover { color: #403ab8; box-shadow: inset 0 0 0 1px #c4c5ef; }
+@media (min-width: 901px) {
+  .admin-console.is-compact { grid-template-columns: 76px minmax(0, 1fr); }
+  .admin-console.is-compact :is(.admin-tab span,.ops-return span,.ops-brand strong) { display: none; }
+  .admin-console.is-compact :is(.admin-tab,.ops-return a,.ops-brand) { padding: 0; justify-content: center; }
+}
+@media (max-width: 1170px) {
+  .admin-console .admin-kpis--6 { --kpi-cols: 3; }
+  .admin-console .admin-split { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 900px) {
+  .admin-console { display: flex; flex-direction: column; }
+  .admin-console .ops-rail { display: grid; grid-template-columns: 1fr auto; align-items: center; flex: none; padding: 4px 16px 9px; border: none; }
+  .admin-console .ops-brand { min-height: 48px; padding: 0; gap: 6px; }
+  .ops-brand img { width: 30px; height: 30px; }
+  .ops-brand strong { font-size: 16px; }
+  .ops-return { display: flex; padding: 0; margin: 0; border: none; }
+  .ops-return a { padding: 0 6px; font-size: 13px; }
+  .ops-return svg, .ops-bar .ops-collapse { display: none; }
+  .admin-console .admin-tabs { grid-column: 1/-1; grid-row: 2; grid-template-columns: repeat(6,minmax(0,1fr)); padding: 0; gap: 2px; }
+  .admin-console .admin-tab { min-height: 44px; justify-content: center; padding: 0; font-size: 14px; gap: 5px; }
+  .ops-work { position: relative; flex: 1; }
+  .ops-bar { height: 46px; padding-inline: 18px; border-top: 1px solid var(--ops-line); }
+  .admin-console .admin-content { padding: 14px 12px 44px; }
+  .admin-console .admin-tabview.visits-report { padding: 16px; gap: 14px; }
+  .admin-console .admin-tab-head h1 { font-size: 21px; }
+}
+@media (max-width: 680px) {
+  .admin-console .admin-tab svg { display: none; }
+  .admin-console .admin-tab { font-size: 13px; }
+  .admin-console .admin-tabs { grid-template-columns: 1.4fr repeat(3, 1fr) 1.13fr 1.13fr; }
+  .admin-console .admin-window button { min-height: 44px; padding-inline: 8px; }
+  .admin-console .admin-kpis--6,.admin-console .admin-kpis--4 { --kpi-cols: 2; }
+  .admin-console .admin-sec { padding: 13px; }
+  .admin-console .admin-tab-range { flex-basis: 100%; order: 3; }
+  .admin-console .ops-choice :is(a,button) { min-height: 44px; font-size: 13px; padding-inline: 10px; }
+}
+@media (max-width: 370px) {
+  .admin-console .ops-rail { padding-inline: 8px; }
+  .admin-console .admin-content { padding-inline: 8px; }
+  .admin-console .admin-tabview.visits-report { padding-inline: 12px; }
+}
+
+.ops-system .admin-sec { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.ops-system .admin-sec :is(.admin-sec-head, .admin-kpis, p, h3) { margin-block: 0; }
+.ops-system .admin-sec .admin-table-scroll { min-width: 0; }
+.ops-system .admin-sec p { overflow-wrap: anywhere; }
+.ops-system .admin-sec .admin-note { line-height: 1.7; }
+.ops-system .admin-sec h3 { font-size: 14px; font-weight: 650; }
+.ops-system .admin-sec .admin-split { align-items: start; }
+
+.admin-console .conversation-details { scroll-margin-top: 74px; }
+.admin-console .admin-conversations .admin-tab-head {
+  background: #fff;
+  box-shadow: 0 -26px 0 0 white;
+}
+.admin-console .admin-table-scroll { scrollbar-width: thin; scrollbar-color: #abb5cb transparent; }
+.admin-console .ops-catalog a { text-wrap: pretty; }
+@media (max-width: 680px) {
+  .admin-console .conversation-details { scroll-margin-top: 114px; }
+}

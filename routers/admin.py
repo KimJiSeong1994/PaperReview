@@ -11,6 +11,7 @@ Admin-only endpoints:
   GET    /api/admin/curricula
 """
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -21,11 +22,13 @@ from pathlib import Path
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.requests import Request
 
 from src.events.contracts import assert_valid_username
 from src.storage.user_db import AccountLifecycleError
+from src.storage.bookmark_db import bookmark_belongs_to_account
+from .admin_operations import router as operations_router
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +47,7 @@ from .deps.auth import AuthenticatedPrincipal, get_authenticated_principal
 from .deps.user_deletion import delete_user_cascade
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
+router.include_router(operations_router)
 
 USERS_FILE = Path(__file__).resolve().parent.parent / "data" / "users.json"
 GRAPH_META_FILE = (
@@ -121,6 +125,7 @@ def _modify_papers():
 
 
 class RoleUpdateRequest(BaseModel):
+    expected_version: Optional[str] = Field(None, max_length=100)
     role: str  # "admin" or "user"
 
 
@@ -172,69 +177,6 @@ def _paper_fingerprint(p: dict) -> str:
         ]
     )
     return hashlib.blake2s(raw.encode("utf-8"), digest_size=8).hexdigest()
-
-
-# ── Data Diagnostics ─────────────────────────────────────────────────
-
-
-@router.get("/diagnostics")
-async def admin_diagnostics(admin: str = Depends(get_admin_user)):
-    """Return data file states for debugging production issues."""
-    data_dir = Path(__file__).resolve().parent.parent / "data"
-
-    def _file_info(p: Path) -> dict:
-        if p.exists():
-            return {"exists": True, "size": p.stat().st_size}
-        return {"exists": False, "size": 0}
-
-    def _db_count(p: Path, table: str) -> int:
-        if not p.exists():
-            return -1
-        try:
-            conn = sqlite3.connect(str(p))
-            count = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]  # noqa: S608
-            conn.close()
-            return count
-        except Exception:
-            return -2
-
-    def _distinct_values(p: Path, table: str, column: str) -> list:
-        if not p.exists():
-            return []
-        try:
-            conn = sqlite3.connect(str(p))
-            rows = conn.execute(
-                f"SELECT DISTINCT {column}, COUNT(*) FROM {table} GROUP BY {column}"  # noqa: S608
-            ).fetchall()
-            conn.close()
-            return [{"value": r[0], "count": r[1]} for r in rows]
-        except Exception as e:
-            return [{"error": str(e)}]
-
-    return {
-        "files": {
-            "bookmarks.db": _file_info(data_dir / "bookmarks.db"),
-            "bookmarks.json": _file_info(data_dir / "bookmarks.json"),
-            "bookmarks.json.migrated": _file_info(data_dir / "bookmarks.json.migrated"),
-            "users.db": _file_info(data_dir / "users.db"),
-            "users.json": _file_info(data_dir / "users.json"),
-            "users.json.migrated": _file_info(data_dir / "users.json.migrated"),
-            "papers.db": _file_info(data_dir / "papers.db"),
-            "raw/papers.json": _file_info(data_dir / "raw" / "papers.json"),
-        },
-        "counts": {
-            "bookmarks": _db_count(data_dir / "bookmarks.db", "bookmarks"),
-            "users": _db_count(data_dir / "users.db", "users"),
-            "papers": _db_count(data_dir / "papers.db", "papers"),
-        },
-        "bookmark_usernames": _distinct_values(
-            data_dir / "bookmarks.db", "bookmarks", "username"
-        ),
-        "registered_users": _distinct_values(
-            data_dir / "users.db", "users", "username"
-        ),
-        "current_admin": admin,
-    }
 
 
 # ── Dashboard ────────────────────────────────────────────────────────
@@ -348,11 +290,22 @@ async def admin_dashboard(admin: str = Depends(get_admin_user)):
 # ── Users ────────────────────────────────────────────────────────────
 
 
+def _account_version(incarnation: str) -> str:
+    """An opaque comparison marker for an admin action tied to a loaded row."""
+    return hashlib.blake2s(incarnation.encode(), digest_size=16).hexdigest()
+
+
+def _check_version(expected: Optional[str], incarnation: str) -> None:
+    if expected is not None and expected != _account_version(incarnation):
+        raise HTTPException(409, "목록을 조회한 뒤 계정이 변경되었습니다. 새로고침 후 다시 확인하세요.")
+
+
 @router.get("/users")
-async def list_users(admin: str = Depends(get_admin_user)):
+def list_users(admin: str = Depends(get_admin_user)):
     """List all registered users with bookmark, conversation and memory counts (no text)."""
     users = _load_users()
     conversations = _get_conversation_db().counts_by_owner()
+    project_counts = _get_conversation_db().project_counts_by_owner()
     souls = _get_soul_db().counts_by_owner()
     bookmarks_data = load_bookmarks(include_reports=False)
 
@@ -360,7 +313,12 @@ async def list_users(admin: str = Depends(get_admin_user)):
     bm_counts: dict[str, int] = {}
     for bm in bookmarks_data.get("bookmarks", []):
         owner = bm.get("username", "")
-        bm_counts[owner] = bm_counts.get(owner, 0) + 1
+        account = users.get(owner)
+        if account and bookmark_belongs_to_account(
+            bm, username=owner, account_incarnation=account.get("account_incarnation"),
+            legacy_event_cutoff=account.get("legacy_event_cutoff"),
+        ):
+            bm_counts[owner] = bm_counts.get(owner, 0) + 1
 
     user_list = []
     for username, data in users.items():
@@ -374,6 +332,8 @@ async def list_users(admin: str = Depends(get_admin_user)):
                 "role": data.get("role", "user"),
                 "created_at": data.get("created_at", ""),
                 "bookmark_count": bm_counts.get(username, 0),
+                "project_count": project_counts.get(owner, 0),
+                "account_version": _account_version(data["account_incarnation"]),
                 "conversation_count": conv_count,
                 "last_conversation_at": last_conv,
                 "memory_count": soul.get("memory_count", 0),
@@ -381,7 +341,11 @@ async def list_users(admin: str = Depends(get_admin_user)):
             }
         )
 
-    return {"users": user_list}
+    pending = [
+        {"username": name, "account_version": _account_version(incarnation)}
+        for name, incarnation in _get_user_db().pending_cleanups()
+    ]
+    return {"users": user_list, "pending_cleanup": pending}
 
 
 @router.patch("/users/{username}/role")
@@ -405,6 +369,7 @@ async def update_user_role(
             user = tx.get(username)
             if user is None:
                 raise HTTPException(status_code=404, detail="User not found")
+            _check_version(request.expected_version, user["account_incarnation"])
             tx.upsert(
                 username,
                 {"role": request.role},
@@ -461,13 +426,16 @@ async def delete_user(
             if target is None:
                 raise HTTPException(status_code=404, detail="User not found")
             incarnation = target["account_incarnation"]
+            _check_version(request.headers.get("X-Account-Version"), incarnation)
     except AccountLifecycleError as exc:
         raise HTTPException(status_code=409, detail=exc.reason)
     except (sqlite3.Error, OSError):
         raise HTTPException(status_code=503, detail="Account authority unavailable")
 
     # 5. Run the cascade; admin is recorded as the actor in the audit log.
-    result = delete_user_cascade(username, account_incarnation=incarnation, actor=admin)
+    result = await asyncio.to_thread(
+        delete_user_cascade, username, account_incarnation=incarnation, actor=admin
+    )
     if not result.deleted:
         response.status_code = 503 if result.retryable else 409
 
