@@ -38,7 +38,7 @@ function StateProbe() {
   return <output data-testid="state-probe">{JSON.stringify({ pathname: location.pathname, state: location.state })}</output>;
 }
 
-const renderAt = (entry: string | { pathname: string; state: unknown }) => render(
+const renderAt = (entry: string | { pathname: string; search?: string; state: unknown }) => render(
   <MemoryRouter initialEntries={[entry]}>
     <MyPage onBack={() => {}} />
     <Probe />
@@ -158,7 +158,8 @@ describe('MyPage view wiring', () => {
 
   it('returns a library bookmark to saved materials without storing the search query', async () => {
     renderAt({
-      pathname: '/mypage?bookmark=bm-1',
+      pathname: '/mypage',
+      search: '?bookmark=bm-1',
       state: { fromLibrary: 'saved' },
     });
     expect(await screen.findByRole('link', { name: '저장 자료로' })).toHaveAttribute(
@@ -166,6 +167,29 @@ describe('MyPage view wiring', () => {
       '/mypage?library=saved',
     );
     expect(screen.getByTestId('probe')).toHaveTextContent('/mypage?bookmark=bm-1|state');
+  });
+
+  it('opens one bookmark memo once and keeps the library return context', async () => {
+    Object.assign(bm, {
+      selectedBookmark: { id: 'bm-1', title: 'Saved', session_id: '' },
+      bookmarkDetail: { id: 'bm-1', title: 'Saved', papers: [] },
+    });
+    try {
+      renderAt({
+        pathname: '/mypage',
+        search: '?bookmark=bm-1',
+        state: { fromLibrary: 'saved', libraryContext: { threadId: 'c1' }, openNotes: true },
+      });
+      await screen.findByTestId('report');
+      const props = reportSpy.mock.calls.at(-1)![0] as { openNotes: boolean; onOpenNotesConsumed: () => void };
+      expect(props.openNotes).toBe(true);
+      act(() => props.onOpenNotesConsumed());
+      await waitFor(() => expect(screen.getByTestId('probe')).toHaveTextContent('/mypage?bookmark=bm-1|state'));
+      expect(screen.getByRole('link', { name: '저장 자료로' })).toHaveAttribute('href', '/mypage?library=saved');
+      expect(reportSpy.mock.calls.at(-1)![0]).toMatchObject({ openNotes: false });
+    } finally {
+      Object.assign(bm, { selectedBookmark: null, bookmarkDetail: null });
+    }
   });
 
   it('hands the report the real popover setter instead of a no-op', async () => {

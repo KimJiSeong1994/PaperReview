@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
-import { createRef, type ComponentProps, type ReactNode } from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createRef, useState, type ComponentProps, type ReactNode } from 'react';
 import ReportViewer from '../components/mypage/ReportViewer';
 
 const detail = {
@@ -41,6 +41,14 @@ describe('ReportViewer without a chat panel or PDF tab', () => {
     expect(screen.getByText(/북마크에 대해 묻고 싶으면 ‘이 리포트로 새 대화’를 누르거나 홈에서 ‘내 북마크에서 …’라고 물어보세요/)).toBeTruthy();
   });
 
+  it('allows retrying an unavailable selection without opening the previous memo', () => {
+    const retry = vi.fn();
+    render(<ReportViewer {...base} bookmarkDetail={null} openNotes onRetryDetail={retry} />);
+    fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
   it('opens each listed paper in the standalone viewer, in a new tab', () => {
     const papers = [{ title: 'HippoRAG', authors: ['B. Gutiérrez', 'Y. Shu'], year: 2024, pdf_url: 'https://arxiv.org/pdf/2405.14831' }];
     render(<ReportViewer {...base} bookmarkDetail={{ ...detail, papers }} papersCollapsed={false} />);
@@ -57,6 +65,19 @@ describe('ReportViewer without a chat panel or PDF tab', () => {
 });
 
 describe('ReportViewer header', () => {
+  it('opens and focuses notes once when the library requests it', async () => {
+    const consumed = vi.fn();
+    function Harness() {
+      const [collapsed, setCollapsed] = useState(true);
+      return <ReportViewer {...base} notesCollapsed={collapsed} setNotesCollapsed={setCollapsed}
+        openNotes onOpenNotesConsumed={consumed} />;
+    }
+    render(<Harness />);
+    expect(screen.getByRole('region', { name: '메모와 하이라이트' })).toHaveAttribute('aria-label', '메모와 하이라이트');
+    await waitFor(() => expect(screen.getByPlaceholderText('메모를 남겨 보세요...')).toHaveFocus());
+    expect(consumed).toHaveBeenCalledTimes(1);
+  });
+
   it('offers 이 리포트로 새 대화 beside the export actions and shows its error inline', () => {
     const onOpenInConversation = vi.fn();
     const { rerender } = render(<ReportViewer {...base} onOpenInConversation={onOpenInConversation} />);

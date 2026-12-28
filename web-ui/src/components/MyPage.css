@@ -834,6 +834,10 @@
 }
 
 .mypage-report-heading {
+  max-height: 22dvh;
+  overflow: auto;
+  scrollbar-width: thin;
+  overflow-wrap: anywhere;
   flex: 1;
   min-width: 0;
 }
@@ -2152,10 +2156,39 @@
   }
 }
 
+.mypage-list-toggle, .mypage-narrow-action { display: none; }
+
 /* Small tablet and below: one column, the rail no longer earns its width. */
 @media (max-width: 900px) {
+  .mypage-content.library-reader {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .library-reader:has(.mypage-list-toggle[aria-expanded=true]) {
+    grid-template-rows: auto minmax(155px, 24vh) minmax(320px, 1fr);
+  }
+
+  .mypage-list-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 14px;
+    min-height: 44px;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--indigo);
+    border: 1px solid var(--wov-08);
+    border-radius: 9px;
+    background: var(--bg-elev);
+    cursor: pointer;
+  }
+
+  .mypage-list-toggle[aria-expanded=false] ~ .mypage-bookmarks-panel { display: none; }
+
   .mypage-content {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 24vh 1fr;
     padding: 0 8px 8px;
   }
@@ -2181,11 +2214,8 @@
 /* Mobile: single column, compact */
 @media (max-width: 600px) {
   .mypage-content {
-    padding: 0 4px 4px;
-    gap: 4px;
-  }
-
-  .mypage-content {
+    padding: 0 8px 8px;
+    gap: 6px;
     grid-template-rows: 20vh 1fr;
   }
 
@@ -2216,6 +2246,77 @@
     flex-wrap: wrap;
     gap: 4px;
   }
+
+  .mypage-report-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 14px 14px 10px;
+  }
+
+  .mypage-report-heading { flex: auto; max-height: 6.2rem; }
+
+  .mypage-report-title,
+  .mypage-report-title-input {
+    font-size: 16px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+
+  .mypage-notes-textarea {
+    font-size: 16px;
+    line-height: 1.65;
+  }
+
+  .mypage-wide-action { display: none; }
+  .mypage-narrow-action { display: inline; }
+
+  .mypage-detail-export-btns {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .mypage-export-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 6px;
+    font-size: 12px;
+    justify-content: center;
+    border-radius: 8px;
+  }
+
+  .mypage-report-panel { min-height: 370px; overflow-y: auto; }
+  .mypage-report-header, .mypage-report-tabs { flex-shrink: 0; }
+  .mypage-report-scroll { min-height: 152px; }
+
+  .mypage-report-tabs {
+    padding-inline: 10px;
+  }
+
+  .mypage-report-tab {
+    flex: 1;
+    justify-content: center;
+    padding-inline: 8px;
+  }
+
+  .mypage-papers-header,
+  .mypage-notes-header {
+    min-height: 44px;
+    padding-inline: 14px;
+  }
+
+  .mypage-notes-header {
+    flex-wrap: wrap;
+  }
+
+  .mypage-notes-body {
+    padding-inline: 14px;
+  }
+}
+
+@media (max-width: 379px) {
+  .mypage-detail-export-btns .mypage-export-btn:not([aria-label="제목 수정"]) svg { display: none; }
 }
 
 /* ===== Share Button & Panel ===== */

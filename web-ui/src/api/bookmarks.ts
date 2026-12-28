@@ -51,8 +51,8 @@ export const getBookmarks = async (signal?: AbortSignal, includeLinks = false) =
   return response.data;
 };
 
-export const getBookmarkDetail = async (bookmarkId: string) => {
-  const response = await api.get(`/api/bookmarks/${bookmarkId}`);
+export const getBookmarkDetail = async (bookmarkId: string, signal?: AbortSignal) => {
+  const response = await api.get(`/api/bookmarks/${encodeURIComponent(bookmarkId)}`, { signal });
   return response.data;
 };
 

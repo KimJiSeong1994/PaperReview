@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo, useCallback } from 'react';
+import { useState, useRef, useMemo, useCallback, useEffect } from 'react';
 import {
   useSensor, useSensors, PointerSensor, KeyboardSensor,
   type DragStartEvent, type DragEndEvent, type DragOverEvent,
@@ -129,22 +129,33 @@ export function useBookmarks() {
     }
   };
 
+  const pendingDetail = useRef<AbortController | null>(null);
+  useEffect(() => () => pendingDetail.current?.abort(), []);
+
   const handleSelectBookmark = useCallback(async (bookmark: Bookmark): Promise<BookmarkSelectResult | null> => {
+    pendingDetail.current?.abort();
+    const controller = new AbortController();
+    pendingDetail.current = controller;
     setSelectedBookmark(bookmark);
+    setBookmarkDetail(null);
     setLoadingDetail(true);
     try {
-      const detail = await getBookmarkDetail(bookmark.id);
+      const detail = await getBookmarkDetail(bookmark.id, controller.signal);
+      // The caller also initializes the notes editor from this return value.
+      if (controller.signal.aborted || detail?.id !== bookmark.id) return null;
       setBookmarkDetail(detail);
       return {
         detail,
         notes: detail.notes || '',
         highlights: detail.highlights || [],
       };
-    } catch (error: any) {
-      console.error('Failed to load bookmark detail:', error);
+    } catch {
       return null;
     } finally {
-      setLoadingDetail(false);
+      if (!controller.signal.aborted) {
+        pendingDetail.current = null;
+        setLoadingDetail(false);
+      }
     }
   }, []);
 

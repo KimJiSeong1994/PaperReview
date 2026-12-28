@@ -7,6 +7,8 @@ import { pinnedThreads, togglePin } from './pins';
 import { useResearchLibrary } from './useResearchLibrary';
 import { categories, indexLibrary, type Category } from './libraryConnections';
 import LibraryDialog, { type LibraryPicker } from './LibraryDialog';
+import { SavedPapers, SavedRow } from './SavedPapers';
+import { initialSavedOptions, noteSummary, savedKeywords, topicOf, type SavedOptions } from './savedPaper';
 import './HomeWorkspace.css';
 import './ResearchLibrary.css';
 
@@ -37,6 +39,8 @@ interface LibraryContext {
   threadId?: string;
   returnView?: Category;
   via?: { type: 'saved' | 'reviews'; id: string };
+  savedOptions?: SavedOptions;
+  savedReturnId?: string;
 }
 
 const libraryUrl = (key: Category) => '/mypage?library=' + key;
@@ -59,6 +63,19 @@ export default function ResearchLibrary() {
   const previousScroll = useRef(0);
   const location = useLocation();
   const context = location.state as LibraryContext | null;
+  const savedOptions = context?.savedOptions ?? initialSavedOptions;
+  const previousOptions = useRef<SavedOptions>(initialSavedOptions);
+  const restoreSaved = useRef(context?.savedReturnId);
+  const returnLink = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    const link = returnLink.current;
+    if (!link || !restoreSaved.current) return;
+    restoreSaved.current = undefined;
+    if (document.activeElement === document.body) {
+      link.focus({ preventScroll: true });
+      link.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [view, saved.data, history.data, reviews.data]);
   const thread = history.data?.find(t => t.id === context?.threadId);
   const scoped = Boolean(context?.threadId);
   const query = scoped ? localQuery : globalQuery;
@@ -70,7 +87,7 @@ export default function ResearchLibrary() {
   function setQuery(value: string) {
     if (scoped) setLocalQuery(value);
     else setGlobalQuery(value);
-    if (!query.trim() || !value.trim()) setSearchAll(true);
+    if (!query.trim() || !value.trim()) setSearchAll(view !== 'saved');
   }
 
   const [pins, setPins] = useState(pinnedThreads);
@@ -95,9 +112,9 @@ export default function ResearchLibrary() {
     saved: (saved.data ?? []).map(item => ({
       id: item.id, title: item.title || item.query || '저장 자료', at: item.created_at,
       href: '/mypage?bookmark=' + encodeURIComponent(item.id), icon: 'bookmark',
-      meta: [item.topic && item.topic !== 'General' && item.topic, `논문 ${item.num_papers}편`,
-        item.has_notes && '메모 또는 표시', item.has_citation_tree && '인용망 있음'].filter(Boolean).join(' · '),
-      keywords: [...(item.tags ?? []).map(tag => '#' + tag), item.query].filter(Boolean),
+      meta: [topicOf(item), `논문 ${item.num_papers}편`, noteSummary(item), item.has_citation_tree && '인용망 있음']
+        .filter(Boolean).join(' · '),
+      keywords: savedKeywords(item),
     })),
     reviews: (reviews.data?.sessions ?? []).map(item => ({
       id: item.session_id, title: item.title || `딥리뷰 ${item.num_papers}편`, at: item.created_at,
@@ -125,12 +142,17 @@ export default function ResearchLibrary() {
   const latest = !term && view === 'history' ? lists.history[0] : undefined;
   const incomplete = categories.filter(key => sources[key].status !== 'ready');
   const pending = lists.reviews.filter(item => item.status === '진행 중').length;
-  const tabContext = { threadId: context?.threadId, returnView: context?.returnView };
-  const fromLibrary = (key: Category) => ({ fromLibrary: key, libraryContext: context });
+  const tabContext = { threadId: context?.threadId, returnView: context?.returnView, savedOptions };
+  const fromLibrary = (key: Category, savedReturnId?: string) => ({
+    fromLibrary: key, libraryContext: savedReturnId ? { ...context, savedReturnId } : context,
+  });
   const hasHighlight = lists[view].some(item => highlighted?.has(item.id));
 
   function jump(key: Category, threadId?: string, via?: LibraryContext['via']) {
-    if (!scoped) previousScroll.current = main.current?.scrollTop ?? 0;
+    if (!scoped) {
+      previousScroll.current = main.current?.scrollTop ?? 0;
+      previousOptions.current = savedOptions;
+    }
     setLocalQuery('');
     if (!threadId) setGlobalQuery('');
     setSearchAll(false);
@@ -142,7 +164,7 @@ export default function ResearchLibrary() {
   function leaveThread() {
     setLocalQuery('');
     setSearchAll(true);
-    navigate(libraryUrl(context?.returnView ?? 'history'));
+    navigate(libraryUrl(context?.returnView ?? 'history'), { state: { savedOptions: previousOptions.current } });
     requestAnimationFrame(() => main.current?.scrollTo?.({ top: previousScroll.current }));
   }
 
@@ -269,12 +291,23 @@ export default function ResearchLibrary() {
 
   function record(key: Category, item: Entry, primary = false) {
     const selected = key === view && highlighted?.has(item.id);
-    const origin = key === 'saved' && thread && savedById.get(item.id);
-    const kind = origin && thread
-      ? origin.manual_conversation_id === thread.id ? '직접 연결'
-        : origin.source_conversation_ids?.includes(thread.id) ? '대화에서 저장'
-        : thread.bookmark_ids?.includes(item.id) ? '대화에서 참고' : '리뷰 연결 자료'
-      : key === 'history' ? (primary ? thread ? '선택한 대화' : '최근 대화' : '대화') : titles[key];
+    if (key === 'saved') {
+      const bookmark = savedById.get(item.id)!;
+      const source = thread
+        ? bookmark.manual_conversation_id === thread.id ? '직접 연결'
+          : bookmark.source_conversation_ids?.includes(thread.id) ? '대화에서 저장'
+          : thread.bookmark_ids?.includes(item.id) ? '대화에서 참고' : '리뷰 연결 자료'
+        : undefined;
+      const match = term && !normalize(item.title).includes(term) && !normalize(item.meta).includes(term)
+        ? item.keywords?.find(value => normalize(value).includes(term)) : undefined;
+      return (
+        <SavedRow key={item.id} bookmark={bookmark} title={item.title} origin={source}
+          match={match} state={fromLibrary(key, item.id)} selected={Boolean(selected)}
+          returnLink={context?.savedReturnId === item.id ? returnLink : undefined}
+          actions={renderActions(key, item, false)} />
+      );
+    }
+    const kind = key === 'history' ? (primary ? thread ? '선택한 대화' : '최근 대화' : '대화') : titles[key];
     return (
       <li key={item.id} className={`library-record${primary ? ' is-recent' : ''}${selected ? ' is-linked' : ''}`}>
         <Link className="library-open" to={item.href} state={fromLibrary(key)}>
@@ -307,6 +340,7 @@ export default function ResearchLibrary() {
     const list = lists[key];
     const rest = list.filter(item => item !== latest);
     const alternatives = categories.filter(other => other !== key && lists[other].length);
+    const savedEntries = key === 'saved' && !allResults ? new Map(list.map(item => [item.id, item])) : null;
     return (
       <div key={key}>
         {source.status === 'loading' && <p className="library-message" role="status">{titles[key]} 불러오는 중…</p>}
@@ -326,7 +360,18 @@ export default function ResearchLibrary() {
             {!term && !scoped && <Link to="/">논문 찾기 →</Link>}
           </div>
         )}
-        {term || key !== 'history' ? group(key, list, allResults ? titles[key] : undefined) : (
+        {savedEntries && list.length > 0 ? (
+          <SavedPapers
+            items={list.map(item => savedById.get(item.id)!)}
+            options={savedOptions}
+            onChange={value => navigate(libraryUrl('saved'), {
+              replace: true, state: { ...context, savedOptions: value },
+            })}
+            reviewStatus={reviews.status} retryReviews={reviews.reload}
+            reviewed={id => [...links('saved', id).reviews].some(reviewId => inScope('reviews', reviewId))}
+            renderItem={item => record('saved', savedEntries.get(item.id)!)}
+          />
+        ) : term || key !== 'history' ? group(key, list, allResults ? titles[key] : undefined) : (
           <>
             {latest && <ul className="library-lead">{record(key, latest, true)}</ul>}
             {group(key, rest.filter(item => item.pinned), '고정한 대화')}
@@ -366,7 +411,7 @@ export default function ResearchLibrary() {
           <div className="library-search" role="search" aria-label="내 연구">
             <Icon name="search" />
             <input type="search" ref={search} value={query} aria-label="내 연구 검색"
-              placeholder={scoped ? '연결된 자료에서 검색' : '대화, 저장한 논문, 딥리뷰 검색'} autoComplete="off"
+              placeholder={view === 'saved' ? '제목, 저자, 연도, DOI, 태그 검색' : scoped ? '연결된 자료에서 검색' : '대화, 저장한 논문, 딥리뷰 검색'} autoComplete="off"
               onChange={event => setQuery(event.target.value)}
               onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing) clearSearch(); }} />
             {query && <button type="button" aria-label="검색 지우기" onClick={clearSearch}>×</button>}

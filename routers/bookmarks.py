@@ -409,6 +409,8 @@ async def list_bookmarks(
         }
         if include_links:
             source_ids = bm.get("source_conversation_ids")
+            notes = bm.get("notes")
+            highlights = bm.get("highlights")
             summary.update(
                 source_conversation_ids=(
                     list(
@@ -428,6 +430,9 @@ async def list_bookmarks(
                     else None
                 ),
                 paper_key=_strong_single_paper_key(bm),
+                paper_summary=_paper_summary(bm),
+                has_memo=isinstance(notes, str) and bool(notes.strip()),
+                highlight_count=(len(highlights) if isinstance(highlights, list) else 0),
             )
         bookmarks.append(summary)
     return {"bookmarks": bookmarks}
@@ -442,8 +447,73 @@ def _strong_single_paper_key(bookmark: dict) -> Optional[str]:
         or not isinstance(papers[0], dict)
     ):
         return None
-    key = generate_result_key(papers[0])
+    try:
+        key = generate_result_key(papers[0])
+    except (TypeError, ValueError):
+        return None
     return key if key.startswith(("doi:", "arxiv:", "provider:")) else None
+
+
+def _paper_summary(bookmark: dict) -> Optional[dict]:
+    """Small, non-sensitive bibliography for a single-paper library row."""
+    papers = bookmark.get("papers")
+    if (
+        not isinstance(papers, list)
+        or len(papers) != 1
+        or not isinstance(papers[0], dict)
+    ):
+        return None
+    paper = papers[0]
+
+    def text(*keys: str) -> str:
+        for key in keys:
+            value = paper.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        return ""
+
+    raw_authors = paper.get("authors") or paper.get("author") or []
+    if isinstance(raw_authors, (str, dict)):
+        raw_authors = [raw_authors]
+    authors: list[str] = []
+    if isinstance(raw_authors, list):
+        for author in raw_authors[:10]:
+            if isinstance(author, str):
+                name = author.strip()
+            elif isinstance(author, dict):
+                name = str(
+                    author.get("name")
+                    or author.get("display_name")
+                    or author.get("author_name")
+                    or ""
+                ).strip()
+            else:
+                name = ""
+            if name:
+                authors.append(name)
+
+    year = paper.get("year")
+    if isinstance(year, bool) or not isinstance(year, (str, int, float)):
+        year = ""
+    elif isinstance(year, str):
+        year = year.strip()
+
+    doi = text("doi", "DOI")
+    for prefix in ("https://doi.org/", "http://doi.org/", "doi:"):
+        if doi.casefold().startswith(prefix):
+            doi = doi[len(prefix):].strip()
+            break
+
+    return {
+        "title": text("title", "paper_title"),
+        "authors": authors,
+        "year": year,
+        "venue": text("venue", "journal", "publication", "source_name"),
+        "doi": doi,
+        "url": text("url", "landing_page_url", "source_url"),
+        "pdf_url": text("pdf_url", "pdfUrl", "open_access_pdf"),
+        "arxiv_id": text("arxiv_id", "arxivId"),
+    }
 
 
 @router.patch("/bookmarks/{bookmark_id}/conversation")
