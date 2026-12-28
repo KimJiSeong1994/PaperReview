@@ -68,6 +68,10 @@ export interface ReportViewerProps {
   onOpenInConversation?: () => void;
   openingConversation?: boolean;
   conversationError?: string | null;
+  /** Expand and focus this bookmark's memo once after navigation from the library. */
+  openNotes?: boolean;
+  onOpenNotesConsumed?: () => void;
+  onRetryDetail?: () => void;
 }
 
 export default function ReportViewer({
@@ -88,6 +92,7 @@ export default function ReportViewer({
   onRenameBookmark,
   shareInfo, shareLoading, onCreateShare, onRevokeShare,
   onOpenInConversation, openingConversation = false, conversationError = null,
+  openNotes = false, onOpenNotesConsumed, onRetryDetail,
 }: ReportViewerProps) {
   const shareExpired = isShareExpired(shareInfo);
   const [activeTab, setActiveTab] = useState<'report' | 'further-reading'>('report');
@@ -97,6 +102,31 @@ export default function ReportViewer({
   const [expandedCitationId, setExpandedCitationId] = useState<string | null>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const titleSavingRef = useRef(false);
+  const notesSectionRef = useRef<HTMLDivElement>(null);
+  const notesTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const openedNotesFor = useRef<string | null>(null);
+
+  useEffect(() => {
+    const bookmarkId = bookmarkDetail?.id;
+    if (!openNotes) {
+      openedNotesFor.current = null;
+      return;
+    }
+    if (loadingDetail || !bookmarkId || openedNotesFor.current === bookmarkId) return;
+    setActiveTab('report');
+    setNotesCollapsed(false);
+    const frame = requestAnimationFrame(() => {
+      const panel = reportScrollRef.current;
+      const section = notesSectionRef.current;
+      if (!panel || !section || !notesTextareaRef.current) return;
+      openedNotesFor.current = bookmarkId;
+      // Scroll the report only. Moving the document hides the paper title and return link.
+      panel.scrollTop += section.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+      notesTextareaRef.current?.focus({ preventScroll: true });
+      onOpenNotesConsumed?.();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [bookmarkDetail?.id, loadingDetail, onOpenNotesConsumed, openNotes, reportScrollRef, setNotesCollapsed]);
 
   // Group and sort citation nodes: root → backward → forward, then by citations desc
   const groupedNodes = useMemo(() => {
@@ -193,7 +223,14 @@ export default function ReportViewer({
     );
   }
 
-  if (!bookmarkDetail) return null;
+  if (!bookmarkDetail) return (
+    <div className="mypage-report-panel" role="region" aria-label="리서치 리포트">
+      <div className="mypage-report-empty" role="alert">
+        <p>선택한 저장 자료를 불러오지 못했습니다.</p>
+        {onRetryDetail && <button type="button" className="mypage-nav-btn" onClick={onRetryDetail}>다시 시도</button>}
+      </div>
+    </div>
+  );
 
   return (
     <div className="mypage-report-panel" role="region" aria-label="리서치 리포트">
@@ -254,6 +291,7 @@ export default function ReportViewer({
           <button
             className="mypage-export-btn"
             onClick={onAutoHighlight}
+            aria-label={autoHighlighting ? '분석 중' : '자동 하이라이트'}
             disabled={autoHighlighting || !bookmarkDetail?.report_markdown}
             title="핵심 문장을 자동으로 표시합니다"
           >
@@ -269,7 +307,8 @@ export default function ReportViewer({
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="12" height="12">
                   <path d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
                 </svg>
-                자동 하이라이트
+                <span className="mypage-wide-action">자동 하이라이트</span>
+                <span className="mypage-narrow-action" aria-hidden="true">자동 표시</span>
               </>
             )}
           </button>
@@ -277,13 +316,14 @@ export default function ReportViewer({
             <button
               className="mypage-export-btn"
               onClick={onOpenInConversation}
+              aria-label={openingConversation ? '여는 중…' : '이 리포트로 새 대화'}
               disabled={openingConversation}
               title="이 북마크의 리포트를 바탕으로 대화를 시작합니다"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="12" height="12" aria-hidden="true">
                 <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
               </svg>
-              {openingConversation ? '여는 중…' : '이 리포트로 새 대화'}
+              {openingConversation ? '여는 중…' : <><span className="mypage-wide-action">이 리포트로 </span>새 대화</>}
             </button>
           )}
           {bookmarkDetail.report_markdown && (
@@ -497,7 +537,7 @@ export default function ReportViewer({
           )}
 
           {/* Notes & Highlights */}
-          <div className={`mypage-notes-section ${notesCollapsed ? 'collapsed' : ''}`} role="region" aria-label="메모와 하이라이트">
+          <div ref={notesSectionRef} className={`mypage-notes-section ${notesCollapsed ? 'collapsed' : ''}`} role="region" aria-label="메모와 하이라이트">
             <div className="mypage-notes-header" onClick={() => setNotesCollapsed(!notesCollapsed)} role="button" aria-expanded={!notesCollapsed} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setNotesCollapsed(!notesCollapsed); } }}>
               <svg className="mypage-notes-chevron" viewBox="0 0 16 16" fill="currentColor" width="10" height="10">
                 <path d="M6 4l4 4-4 4z" />
@@ -521,6 +561,7 @@ export default function ReportViewer({
               <div className="mypage-notes-body">
                 <ConsensusMeter highlights={userHighlights} />
                 <textarea
+                  ref={notesTextareaRef}
                   className="mypage-notes-textarea"
                   value={notesText}
                   onChange={(e) => setNotesText(e.target.value)}

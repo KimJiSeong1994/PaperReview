@@ -149,6 +149,85 @@ describe('research workspace', () => {
     expect(main.getByRole('link', { name: /Alpha/ })).toBeInTheDocument();
   });
 
+  it('finds saved papers by bibliography, preserves source identity and opens notes without exposing the search', async () => {
+    vi.mocked(getBookmarks).mockResolvedValue({ bookmarks: [
+      { id: 'b/1', title: '내가 정한 이름', num_papers: 1, created_at: '2026-11-03', has_notes: true, has_memo: true,
+        highlight_count: 3, topic: '검색', tags: ['그래프'], paper_summary: {
+          title: 'Original title', authors: ['Darren Edge', 'Ha Trinh'], year: 2024, venue: 'arXiv',
+          pdf_url: 'https://arxiv.org/pdf/2404.16130', doi: '10.1000/original',
+        } },
+    ] });
+    function Probe() {
+      const location = useLocation();
+      return <output data-testid="saved-location">{JSON.stringify([location.search, location.state])}</output>;
+    }
+    render(<MemoryRouter initialEntries={['/mypage?library=saved']}><ResearchLibrary /><Probe /></MemoryRouter>);
+    const main = within(screen.getByRole('main'));
+    await main.findByRole('link', { name: /내가 정한 이름/ });
+    for (const term of ['edge', '2024', 'arXiv', '10.1000/original', 'Original title', '그래프']) {
+      fireEvent.change(main.getByRole('searchbox'), { target: { value: term } });
+      expect(main.getByRole('link', { name: /내가 정한 이름/ })).toHaveTextContent('하이라이트 3개');
+    }
+    const pdf = main.getByRole('link', { name: /PDF 보기/ });
+    const url = new URL(pdf.getAttribute('href')!, 'https://example.org');
+    expect(url.pathname).toBe('/paper-viewer');
+    expect(url.searchParams.get('source')).toBe('bookmark');
+    expect(url.searchParams.get('title')).toBe('Original title');
+    expect(pdf).toHaveAttribute('target', '_blank');
+    expect(getBookmarkDetail).not.toHaveBeenCalled();
+    fireEvent.click(main.getByRole('link', { name: /메모 열기/ }));
+    const destination = screen.getByTestId('saved-location').textContent!;
+    expect(JSON.parse(destination)).toMatchObject(['?bookmark=b%2F1', { fromLibrary: 'saved', openNotes: true }]);
+    expect(destination).not.toContain('그래프');
+  });
+
+  it('combines topic, notes and linked review filters with sorting and reset', async () => {
+    vi.mocked(getBookmarks).mockResolvedValue({ bookmarks: [
+      { id: 'a', title: 'Alpha', num_papers: 1, topic: '그래프', created_at: '2026-03-01',
+        paper_summary: { title: 'Alpha', url: 'javascript:void(0)', pdf_url: 'file:///untitled', authors: [] } },
+      { id: 'b', title: 'Bravo', num_papers: 4, topic: '그래프', created_at: '2026-03-09', session_id: 'rev-a' },
+      { id: 'c', title: 'Charlie', num_papers: 1, topic: '검색', created_at: '2026-03-12', has_notes: true },
+    ] });
+    render(<MemoryRouter initialEntries={['/mypage?library=saved']}><ResearchLibrary /></MemoryRouter>);
+    const main = within(screen.getByRole('main'));
+    await main.findByRole('link', { name: /Charlie/ });
+    const order = () => main.getAllByRole('link', { name: /Alpha|Bravo|Charlie/ }).map(a => a.getAttribute('href'));
+    expect(order()[0]).toBe('/mypage?bookmark=c');
+    expect(main.queryByRole('link', { name: /PDF 보기|출처 열기/ })).toBeNull();
+    fireEvent.change(main.getByLabelText('저장 자료 정렬'), { target: { value: 'title' } });
+    expect(order()[0]).toBe('/mypage?bookmark=a');
+    fireEvent.click(main.getByRole('button', { name: /메모·표시/ }));
+    expect(order()).toEqual(['/mypage?bookmark=c']);
+    fireEvent.change(main.getByLabelText('주제 선택'), { target: { value: '그래프' } });
+    expect(main.getByText('선택한 조건에 맞는 자료가 없습니다.')).toBeInTheDocument();
+    fireEvent.click(main.getByRole('button', { name: '조건 초기화' }));
+    expect(order()).toHaveLength(3);
+    fireEvent.click(main.getByRole('button', { name: /딥리뷰 연결/ }));
+    expect(order()).toEqual(['/mypage?bookmark=b']);
+    expect(getBookmarkDetail).not.toHaveBeenCalled();
+  });
+
+  it('opens a collection only on request and recovers from a failed request', async () => {
+    vi.mocked(getBookmarks).mockResolvedValue({ bookmarks: [
+      { id: 'bundle', title: '비교 리포트', num_papers: 2, topic: '비교', created_at: '' },
+    ] });
+    vi.mocked(getBookmarkDetail).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
+      papers: [{ title: 'First paper', doi: '10.1234/first' }, { title: 'Second paper', url: 'javascript:bad' }],
+    });
+    render(<MemoryRouter initialEntries={['/mypage?library=saved']}><ResearchLibrary /></MemoryRouter>);
+    const main = within(screen.getByRole('main'));
+    const expand = await main.findByRole('button', { name: /논문 2편 펼치기/ });
+    expect(getBookmarkDetail).not.toHaveBeenCalled();
+    fireEvent.click(expand);
+    fireEvent.click(await main.findByRole('button', { name: '다시 시도' }));
+    expect(await main.findByText('First paper')).toBeInTheDocument();
+    expect(main.getByText('Second paper')).toBeInTheDocument();
+    expect(main.getByRole('link', { name: /출처 열기/ })).toHaveAttribute('href', 'https://doi.org/10.1234/first');
+    expect(getBookmarkDetail).toHaveBeenCalledTimes(2);
+    fireEvent.click(main.getByRole('button', { name: /논문 2편 접기/ }));
+    expect(main.queryByText('First paper')).toBeNull();
+  });
+
   it('reuses an existing matched paper and prevents double submission', async () => {
     vi.mocked(getBookmarkDetail).mockResolvedValue({ papers: [papers[0]] });
     vi.mocked(saveBookmarkFromPaper).mockResolvedValue({ id: 'bk2' });
