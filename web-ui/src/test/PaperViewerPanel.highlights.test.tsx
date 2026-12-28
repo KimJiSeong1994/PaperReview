@@ -177,7 +177,7 @@ describe('PaperViewerPanel with tool-made highlights', () => {
     } as unknown as Selection;
     vi.spyOn(window, 'getSelection').mockReturnValue(selection);
     await act(async () => {});
-    fireEvent.mouseUp(document);
+    fireEvent(window.document, new Event('selectionchange'));
     fireEvent.click(await screen.findByRole('button', { name: '설명 질문' }));
     expect(ask).toHaveBeenCalledOnce();
     expect(ask.mock.calls[0][0].length).toBeLessThanOrEqual(1200);

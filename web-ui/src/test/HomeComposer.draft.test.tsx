@@ -107,6 +107,7 @@ describe('HomeComposer draft and local PDF safety', () => {
     fireEvent.click(screen.getByRole('button', { name: '참조 자료 변경' }));
     fireEvent.click(await screen.findByRole('button', { name: /same-2/ }));
     expect(box).toHaveValue('다른 데이터셋에서는?');
+    expect(screen.getByRole('button', { name: '선택한 자료로 질문 보내기' })).toBeTruthy();
     expect(onSearch).not.toHaveBeenCalled();
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(onSearch).toHaveBeenCalledWith('다른 데이터셋에서는?', { kind: 'bookmark', id: 'same-2', title: '같은 제목' });

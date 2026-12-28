@@ -84,7 +84,7 @@ function readingKey(bookmarkId: string, paper: Record<string, unknown>): string 
   let owner = 'unknown';
   try { owner = localStorage.getItem('username') || owner; } catch { /* scoped fallback */ }
   return `jh.pdfPage:${encodeURIComponent(owner)}:${encodeURIComponent(bookmarkId)}:${encodeURIComponent(
-    paper.doi ? normalized(paper.doi) : normalized(paper.arxiv_id || paper.openalex_id || paper.title, Boolean(paper.arxiv_id)),
+    paper.doi ? normalized(paper.doi) : paperFingerprint(paper),
   )}`;
 }
 

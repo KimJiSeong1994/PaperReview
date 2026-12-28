@@ -232,7 +232,7 @@ function PaperViewerPanelContent({
   const [currentPage, setCurrentPage] = useState(restoredPage);
   const [pageInputValue, setPageInputValue] = useState(String(restoredPage));
   const [zoom, setZoom] = useState(ZOOM_DEFAULT);
-  const [fitWidth, setFitWidth] = useState(false);
+  const [fitWidth, setFitWidth] = useState(() => window.innerWidth <= 760);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [pdfLoading, setPdfLoading] = useState(false);
   const [documentKey, setDocumentKey] = useState(0);
@@ -273,7 +273,7 @@ function PaperViewerPanelContent({
   const docScrollRef = useRef<HTMLDivElement>(null);
   const pdfDocRef = useRef<any>(null);
   const pageRefs = useRef<Map<number, HTMLDivElement>>(new Map());
-  const isScrollingToPage = useRef(false);
+  const jumpToPage = useRef<(page: number) => void>(() => {});
   const [visiblePages, setVisiblePages] = useState<Set<number>>(new Set([1, 2, 3]));
   const zoomRafRef = useRef<number | null>(null);
   const pendingZoomRef = useRef<number | null>(null);
@@ -318,7 +318,8 @@ function PaperViewerPanelContent({
     return () => { cancelled = true; };
   }, [needResolve]);
 
-  // Track container width for fit-width mode
+  // The scroll container appears only after the PDF has resolved. Observe
+  // its content box so the PDF canvas and selectable text use one width.
   useEffect(() => {
     const el = docScrollRef.current;
     if (!el) return;
@@ -326,19 +327,36 @@ function PaperViewerPanelContent({
       const entry = entries[0];
       // A hidden (display:none) container reports 0; keep the last real width.
       if (entry && entry.contentRect.width > 0) {
-        // Subtract padding (2 * 16px)
-        setContainerWidth(Math.max(300, entry.contentRect.width - 32));
+        setContainerWidth(Math.max(1, Math.floor(entry.contentRect.width)));
       }
     });
     obs.observe(el);
     return () => obs.disconnect();
-  }, []);
+  }, [selectedIndex, numPages, documentKey]);
 
   // Track visible page + virtualization via IntersectionObserver
   useEffect(() => {
     const scrollEl = docScrollRef.current;
     if (!scrollEl || !numPages) return;
 
+    // A jump across virtualized pages must survive changes to the height
+    // above the target. A fixed animation timeout can end before PDF.js paints.
+    let anchor: number | null = Math.min(restoredPage, numPages);
+    const align = () => {
+      if (anchor === null) return;
+      const target = pageRefs.current.get(anchor);
+      if (!target) return;
+      const delta = target.getBoundingClientRect().top - scrollEl.getBoundingClientRect().top;
+      if (anchor === 1) scrollEl.scrollTop = 0;
+      else if (Math.abs(delta) >= 1) scrollEl.scrollTop += delta;
+    };
+    const resize = new ResizeObserver(align);
+    if (scrollEl.firstElementChild) resize.observe(scrollEl.firstElementChild);
+    jumpToPage.current = page => { anchor = page; align(); };
+    align();
+    const release = () => { anchor = null; };
+    const interactions = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+    interactions.forEach(type => scrollEl.addEventListener(type, release, { capture: true, passive: true }));
     const intersecting = new Set<number>();
     const observer = new IntersectionObserver(
       (entries) => {
@@ -351,28 +369,43 @@ function PaperViewerPanelContent({
 
         if (intersecting.size === 0) return;
 
-        // Update current page (most visible)
-        if (!isScrollingToPage.current) {
-          const best = Math.min(...intersecting);
-          setCurrentPage(best);
-          setPageInputValue(String(best));
+        if (anchor === null) {
+          const viewport = scrollEl.getBoundingClientRect();
+          let best = 0;
+          let height = 0;
+          // Entries from previous callbacks have stale intersection heights.
+          for (const page of intersecting) {
+            const rect = pageRefs.current.get(page)?.getBoundingClientRect();
+            if (!rect) continue;
+            const visible = Math.min(rect.bottom, viewport.bottom) - Math.max(rect.top, viewport.top);
+            if (visible > height) { height = visible; best = page; }
+          }
+          if (best) {
+            setCurrentPage(best);
+            setPageInputValue(String(best));
+          }
         }
 
-        // Build render window: visible pages ± buffer
-        const minPage = Math.min(...intersecting);
-        const maxPage = Math.max(...intersecting);
+        // Include the target even while earlier placeholder heights settle.
+        const minPage = Math.min(...intersecting, anchor ?? numPages);
+        const maxPage = Math.max(...intersecting, anchor ?? 1);
         const renderFrom = Math.max(1, minPage - PAGE_BUFFER);
         const renderTo = Math.min(numPages, maxPage + PAGE_BUFFER);
         const newVisible = new Set<number>();
         for (let p = renderFrom; p <= renderTo; p++) newVisible.add(p);
         setVisiblePages(newVisible);
       },
-      { root: scrollEl, rootMargin: '200px 0px', threshold: 0 },
+      { root: scrollEl, threshold: [0, .1, .25, .5, .75, 1] },
     );
 
     pageRefs.current.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
-  }, [numPages, documentKey]);
+    return () => {
+      jumpToPage.current = () => {};
+      observer.disconnect();
+      resize.disconnect();
+      interactions.forEach(type => scrollEl.removeEventListener(type, release, true));
+    };
+  }, [numPages, documentKey, restoredPage]);
 
   const selectedPaper = selectedIndex !== null ? papers[selectedIndex] ?? null : null;
 
@@ -417,6 +450,7 @@ function PaperViewerPanelContent({
     const requestIndex = index;
 
     setSelectedIndex(index);
+    setTextSelection(null);
     setNumPages(null);
     setCurrentPage(restoredPage);
     setPageInputValue(String(restoredPage));
@@ -478,18 +512,24 @@ function PaperViewerPanelContent({
       const text = selection.toString().replace(/\s+/g, ' ').trim().slice(0, 1200);
       if (text.length < 3 || selection.rangeCount === 0) { clear(); return; }
       const rect = selection.getRangeAt(0).getBoundingClientRect();
-      setTextSelection({ text, x: Math.max(12, Math.min(rect.left, window.innerWidth - 252)), y: Math.max(12, rect.top - 52) });
+      if (rect.bottom < 0 || rect.top > window.innerHeight) { clear(); return; }
+      setTextSelection({ text, x: Math.max(12, Math.min(rect.left, window.innerWidth - 230)),
+        y: Math.max(12, Math.min(rect.top - 52, window.innerHeight - 66)) });
     };
     const key = (event: KeyboardEvent) => { if (event.key === 'Escape') clear(); };
     root.addEventListener('mouseup', select);
-    root.addEventListener('scroll', clear, { passive: true });
+    document.addEventListener('selectionchange', select);
+    root.addEventListener('touchend', select, { passive: true });
+    root.addEventListener('scroll', select, { passive: true });
     document.addEventListener('keydown', key);
     return () => {
       root.removeEventListener('mouseup', select);
-      root.removeEventListener('scroll', clear);
+      document.removeEventListener('selectionchange', select);
+      root.removeEventListener('touchend', select);
+      root.removeEventListener('scroll', select);
       document.removeEventListener('keydown', key);
     };
-  }, [onAskSelection, selectedIndex]);
+  }, [onAskSelection, selectedIndex, pdfSrc]);
 
   // Auto-select first paper when autoSelectFirst is enabled (e.g., from search results)
   useEffect(() => {
@@ -856,11 +896,14 @@ function PaperViewerPanelContent({
   }, [canAnnotate, pdfHighlights, selectedPaper]);
 
   const handleDocumentLoadSuccess = useCallback((pdf: any) => {
+    const page = Math.min(restoredPage, pdf.numPages);
+    setCurrentPage(page);
+    setPageInputValue(String(page));
     setNumPages(pdf.numPages);
     setPdfLoading(false);
     setPdfError(null);
     pdfDocRef.current = pdf;
-  }, []);
+  }, [restoredPage]);
 
   const handleDocumentLoadError = useCallback((err: Error) => {
     setPdfLoading(false);
@@ -868,14 +911,10 @@ function PaperViewerPanelContent({
   }, []);
 
   const scrollToPage = useCallback((page: number) => {
-    const el = pageRefs.current.get(page);
-    if (el) {
-      isScrollingToPage.current = true;
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      setCurrentPage(page);
-      setPageInputValue(String(page));
-      setTimeout(() => { isScrollingToPage.current = false; }, 600);
-    }
+    if (!pageRefs.current.has(page)) return;
+    jumpToPage.current(page);
+    setCurrentPage(page);
+    setPageInputValue(String(page));
   }, []);
 
   const goToPrevPage = useCallback(() => {
@@ -911,21 +950,20 @@ function PaperViewerPanelContent({
   );
 
   const handleZoomIn = useCallback(() => {
-    setFitWidth(false);
     setZoom((z) => Math.min(ZOOM_MAX, parseFloat((z + ZOOM_STEP).toFixed(2))));
   }, []);
 
   const handleZoomOut = useCallback(() => {
-    setFitWidth(false);
     setZoom((z) => Math.max(ZOOM_MIN, parseFloat((z - ZOOM_STEP).toFixed(2))));
   }, []);
 
   const handleFitWidth = useCallback(() => {
-    setFitWidth((fw) => !fw);
-  }, []);
+    setFitWidth(fit => !fit || zoom !== ZOOM_DEFAULT);
+    setZoom(ZOOM_DEFAULT);
+  }, [zoom]);
 
   const effectiveWidth = fitWidth ? containerWidth : undefined;
-  const effectiveScale = fitWidth ? undefined : zoom;
+  const effectiveScale = zoom;
 
   // Ctrl+Scroll → PDF zoom (debounced via rAF to avoid per-event re-renders)
   useEffect(() => {
@@ -945,7 +983,6 @@ function PaperViewerPanelContent({
         zoomRafRef.current = requestAnimationFrame(() => {
           zoomRafRef.current = null;
           if (pendingZoomRef.current !== null) {
-            setFitWidth(false);
             setZoom(pendingZoomRef.current);
             pendingZoomRef.current = null;
           }
@@ -1158,18 +1195,18 @@ function PaperViewerPanelContent({
               className="paper-viewer-icon-btn"
               title="축소" aria-label="축소"
               onClick={handleZoomOut}
-              disabled={fitWidth || zoom <= ZOOM_MIN}
+              disabled={zoom <= ZOOM_MIN}
             >
               <IconZoomOut />
             </button>
             <span className="paper-viewer-zoom-label">
-              {fitWidth ? 'fit' : `${Math.round(zoom * 100)}%`}
+              {fitWidth && zoom === ZOOM_DEFAULT ? '맞춤' : `${Math.round(zoom * 100)}%`}
             </span>
             <button
               className="paper-viewer-icon-btn"
               title="확대" aria-label="확대"
               onClick={handleZoomIn}
-              disabled={fitWidth || zoom >= ZOOM_MAX}
+              disabled={zoom >= ZOOM_MAX}
             >
               <IconZoomIn />
             </button>
@@ -1290,6 +1327,7 @@ function PaperViewerPanelContent({
       {/* ── Highlight popover (reuses bookmark popover CSS) ── */}
       {textSelection && (
         <div className="paper-viewer-selection-actions" role="toolbar" aria-label="선택한 원문으로 질문"
+          onMouseDown={event => event.preventDefault()}
           style={{ left: textSelection.x, top: textSelection.y }}>
           <button type="button" onClick={() => onAskSelection?.(textSelection.text, 'explain')}>설명 질문</button>
           <button type="button" onClick={() => onAskSelection?.(textSelection.text, 'translate')}>번역 질문</button>

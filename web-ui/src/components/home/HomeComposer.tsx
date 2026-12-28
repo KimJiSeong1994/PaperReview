@@ -282,10 +282,10 @@ function HomeComposer({
           <button
             type="submit"
             className="home-send"
-            aria-label={reply ? '보내기' : guest ? undefined : '논문 검색'}
+            aria-label={reply ? '보내기' : guest ? undefined : reference ? '선택한 자료로 질문 보내기' : '논문 검색'}
             disabled={!query.trim() || busy}
           >
-            {!reply && (guest ? '무료로 물어보기' : '검색')}
+            {!reply && (guest ? '무료로 물어보기' : reference ? '질문 보내기' : '검색')}
             <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
               <path d="M3 8h9.5M9 4.5 12.5 8 9 11.5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
