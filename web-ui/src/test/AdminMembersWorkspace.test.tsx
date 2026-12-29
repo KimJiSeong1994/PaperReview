@@ -45,13 +45,14 @@ describe('AdminMembersWorkspace', () => {
     vi.mocked(getAdminUsers).mockRejectedValueOnce(new Error('offline'));
     fireEvent.click(screen.getByRole('button', { name: '회원 새로고침' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('확인한 목록을 표시합니다');
-    expect(screen.getByRole('button', { name: /^bob,/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^bob,/ }));
     expect(screen.getByRole('button', { name: 'bob 권한 승격' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'bob 계정 삭제' })).toBeDisabled();
   });
 
   it('requires explicit confirmation and reports role success or failure', async () => {
     render(<AdminMembersWorkspace days={7} />);
+    fireEvent.click(await screen.findByRole('button', { name: /^bob,/ }));
     const trigger = await screen.findByRole('button', { name: 'bob 권한 승격' });
     trigger.focus();
     fireEvent.click(trigger);
@@ -75,6 +76,7 @@ describe('AdminMembersWorkspace', () => {
       } } })
       .mockResolvedValueOnce({ success: true, partial_failures: [] });
     render(<AdminMembersWorkspace days={7} />);
+    fireEvent.click(await screen.findByRole('button', { name: /^bob,/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'bob 계정 삭제' }));
     const dialog = screen.getByRole('dialog', { name: '계정 삭제' });
     expect(dialog).toHaveTextContent('대화 7개, 메모리 5개, 저장 자료 4개');
@@ -101,6 +103,7 @@ describe('AdminMembersWorkspace', () => {
 
   it('uses a native modal and restores focus after cancellation', async () => {
     render(<AdminMembersWorkspace days={7} />);
+    fireEvent.click(await screen.findByRole('button', { name: /^bob,/ }));
     const trigger = await screen.findByRole('button', { name: 'bob 계정 삭제' });
     trigger.focus();
     fireEvent.click(trigger);

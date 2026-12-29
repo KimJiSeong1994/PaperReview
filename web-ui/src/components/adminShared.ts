@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { createContext, useCallback, useEffect, useState } from 'react';
 import type { AdminLlmUsage, AdminWindowDays } from '../api/client';
+
+export const AdminRefresh = createContext<(() => void) | null>(null);
 
 export const WINDOWS: AdminWindowDays[] = [7, 28, 90];
 const WINDOW_KEY = 'admin.window';
@@ -45,7 +47,7 @@ export const unavailableCopy = (usage: AdminLlmUsage) => (
 );
 
 // Plotly ignores CSS var() colors, so charts take hex literals.
-export const COLORS = { bar: '#4f46e5', barSoft: '#a7a1f7', fail: '#e05266', axis: '#858291', grid: '#ecebf0', font: '#706d7d' };
+export const COLORS = { bar: '#635bdb', barSoft: '#b0acf5', fail: '#cf5261', axis: '#657188', grid: '#edf0f4', font: '#59677c' };
 
 /** The admin's shared 7/28/90 window, remembered across tabs and visits. */
 export function useAdminWindow(): [AdminWindowDays, (days: AdminWindowDays) => void] {

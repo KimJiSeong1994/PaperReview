@@ -32,7 +32,11 @@ describe('account growth', () => {
     expect(within(kpis).getByText('활성 사용자').closest('article')).toHaveTextContent('42');
     expect(within(kpis).getByText('첫 이용 사용자').closest('article')).toHaveTextContent('12');
     expect(within(kpis).getByText('24시간 첫 이용률').closest('article')).toHaveTextContent('50.0%');
-    expect(screen.getByLabelText('가입에서 첫 메시지까지')).toHaveTextContent('가입 10명 → 관찰 완료 8명 → 24시간 내 첫 메시지 4명');
+    const activation = screen.getByLabelText('가입에서 첫 메시지까지');
+    expect(activation).toHaveTextContent('가입10명관찰 완료8명24시간 내 첫 메시지4명관찰 대기2명');
+    expect(screen.getByText('일별 사용자')).toBeInTheDocument();
+    expect(screen.getByText('사용자 성장 집계 기준').closest('details')).not.toHaveAttribute('open');
+    fireEvent.click(screen.getByText('사용자 성장 집계 기준'));
     expect(screen.getByText('D7').closest('tr')).toHaveTextContent('D700관찰 전12');
     expect(screen.getByText('D1').closest('tr')).toHaveTextContent('30.0%');
     expect(screen.getByText(/대기 계정은 성공·실패 비율에서 모두 제외/)).toBeInTheDocument();

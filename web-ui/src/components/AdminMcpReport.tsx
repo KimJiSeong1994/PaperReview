@@ -226,10 +226,11 @@ export default function AdminMcpReport({ days: sharedDays }: { days?: AdminMcpWi
           <p className="admin-note">최근 갱신한 미완료·실패 기록 최대 20건입니다. 번호는 내부 사용량 원장의 행 번호입니다.</p>
           <Table label="확인할 작업 표" headings={['번호', '작업', '상태', '시작 · 한국 시간', '마지막 갱신']}>
             {report.attention_jobs.map(job => <tr key={job.record}>
-              <th scope="row">#{job.record}</th><td>{job.name}</td>
-              <td>{job.status === 'started' ? waitingFor(job.started_at, fetchedAt) || '대기'
+              <th scope="row">#{job.record}</th><td data-label="작업">{job.name}</td>
+              <td data-label="상태" className={job.status === 'failed' ? 'mcp-fail' : undefined}>{job.status === 'started' ? waitingFor(job.started_at, fetchedAt) || '대기'
                 : job.status === 'cancelled' ? '취소' : job.status === 'failed' ? '실패' : '미확인'}</td>
-              <td>{kstDateTime(job.started_at) ?? '—'}</td><td>{kstDateTime(job.updated_at) ?? '—'}</td>
+              <td data-label="시작 · 한국 시간">{kstDateTime(job.started_at) ?? '—'}</td>
+              <td data-label="마지막 갱신">{kstDateTime(job.updated_at) ?? '—'}</td>
             </tr>)}
           </Table>
         </section>
@@ -493,8 +494,7 @@ function Header({
   return (
     <header className="visits-report-header mcp-header">
       <div className="visits-report-heading">
-        <span className="visits-report-kicker">도구와 작업 현황</span>
-        <h1 id="mcp-report-title">MCP 사용 리포트</h1>
+        <h2 id="mcp-report-title">MCP 사용 리포트</h2>
         <p>{report ? `${report.window.start} — ${report.window.end} · 한국 시간` : 'MCP 사용 집계'}</p>
       </div>
       <div className="mcp-controls">

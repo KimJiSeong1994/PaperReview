@@ -29,10 +29,10 @@ const choose = (name: string, value: string) => fireEvent.change(screen.getByRol
 describe('AdminMembersReport — current accounts', () => {
   it('shows account activity without retired counts, filters or detail sections', () => {
     renderReport();
-    expect(member('alice')).toHaveAccessibleName('alice, 권한 admin, 대화 3, 메모리 5');
+    expect(member('alice')).toHaveAccessibleName('alice, 권한 관리자, 대화 3, 메모리 5');
     fireEvent.click(member('bob'));
     expect(screen.getByText(/대화 0개/)).toHaveTextContent('메모리 0개');
-    expect(screen.getByText(/연구 프로필 갱신 없음/)).toBeInTheDocument();
+    expect(screen.getByText(/연구 프로필 갱신 —/)).toBeInTheDocument();
     for (const label of ['북마크', '커리큘럼', '수집 논문', '계정 없는 잔여 기록만', '북마크 많은 순', '논문 많은 순', '커리큘럼 많은 순']) {
       expect(screen.queryByText(label)).not.toBeInTheDocument();
     }
@@ -42,14 +42,18 @@ describe('AdminMembersReport — current accounts', () => {
     const onToggleRole = vi.fn();
     const onDeleteUser = vi.fn();
     renderReport({ onToggleRole, onDeleteUser });
+    expect(screen.queryByRole('button', { name: /계정 삭제/ })).toBeNull();
+    fireEvent.click(member('alice'));
     expect(screen.getByRole('button', { name: 'alice 권한 해제' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'alice 계정 삭제' })).toBeDisabled();
+    fireEvent.click(member('bob'));
+    expect(screen.queryByRole('button', { name: 'alice 계정 삭제' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'bob 권한 승격' }));
     fireEvent.click(screen.getByRole('button', { name: 'bob 계정 삭제' }));
     expect(onToggleRole).toHaveBeenCalledWith('bob', 'user');
     expect(onDeleteUser).toHaveBeenCalledWith('bob');
     expect(within(member('bob')).queryByRole('button')).not.toBeInTheDocument();
-    expect(member('bob')).toHaveAttribute('aria-expanded', 'false');
+    expect(member('bob')).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('expands an accessible account panel and switches directly between members', () => {
@@ -97,9 +101,11 @@ describe('AdminMembersReport — current accounts', () => {
     ] });
     choose('목록 범위', 'inactive');
     expect(rows()).toEqual(['bob']);
+    fireEvent.click(member('bob'));
     expect(screen.getByRole('button', { name: 'bob 권한 승격' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'bob 계정 삭제' })).toBeDisabled();
     expect(screen.getByText('처리 중…')).toBeInTheDocument();
+    fireEvent.click(member('bob'));
     choose('목록 범위', 'never');
     expect(rows()).toEqual(['bob', 'new']);
   });

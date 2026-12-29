@@ -45,6 +45,28 @@ describe('operations overview', () => {
     expect(screen.getByRole('link', { name: /방문 상세 보기/ })).toHaveAttribute('href', '/admin?tab=growth#visits');
   });
 
+  it('inspects the actual daily counts by keyboard and changes series without refetching', async () => {
+    dashboard();
+    const plot = await screen.findByRole('slider', { name: '날짜별 메시지' });
+    expect(plot).toHaveAttribute('aria-valuenow', '90');
+    fireEvent.keyDown(plot, { key: 'ArrowLeft' });
+    expect(plot).toHaveAttribute('aria-valuenow', '89');
+    expect(plot).toHaveAttribute('aria-valuetext', '11.07 · 42건');
+    fireEvent.keyDown(plot, { key: 'Home' });
+    expect(plot).toHaveAttribute('aria-valuenow', '1');
+    fireEvent.keyDown(plot, { key: 'End' });
+    expect(plot).toHaveAttribute('aria-valuetext', '11.08 · 63건 · 집계 중');
+    fireEvent.keyDown(plot, { key: 'Escape' });
+    expect(screen.queryByText('11.08 · 63건 · 집계 중')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '실패·중단' }));
+    expect(plot).toHaveAccessibleName('날짜별 실패·중단');
+    fireEvent.keyDown(plot, { key: 'ArrowLeft' });
+    expect(plot).toHaveAttribute('aria-valuetext', '11.07 · 5건');
+    fireEvent.click(screen.getByRole('button', { name: '활성 계정' }));
+    expect(plot).toHaveAttribute('aria-valuetext', '11.08 · 4명 · 집계 중');
+    expect(fetchAdminConversationStats).toHaveBeenCalledOnce();
+  });
+
   it('does not report a perfect or zero rate without any finished responses', async () => {
     vi.mocked(fetchAdminConversationStats).mockResolvedValue(reply(EMPTY_CONVERSATIONS) as Awaited<ReturnType<typeof fetchAdminConversationStats>>);
     vi.mocked(fetchAdminLlmUsage).mockRejectedValueOnce(new Error('ledger offline'));

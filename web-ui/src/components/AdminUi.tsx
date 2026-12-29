@@ -1,9 +1,10 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useContext } from 'react';
 import type { ReactNode } from 'react';
 import type { AdminWindowDays } from '../api/client';
 import type { Data } from '../PlotlyChart';
 import LazyLoadErrorBoundary from './LazyLoadErrorBoundary';
-import { COLORS, WINDOWS, type Block } from './adminShared';
+import AdminIcon from './AdminIcon';
+import { AdminRefresh, COLORS, WINDOWS, type Block } from './adminShared';
 
 const Plot = lazy(() => import('../PlotlyChart'));
 
@@ -15,17 +16,23 @@ export function AdminTabHeader({ id, title, range, days, onDays }: {
   days?: AdminWindowDays;
   onDays?: (days: AdminWindowDays) => void;
 }) {
+  const refresh = useContext(AdminRefresh);
   return (
     <header className="admin-tab-head">
       <h1 id={id}>{title}</h1>
       {range && <span className="admin-tab-range">{range}</span>}
-      {days !== undefined && onDays && (
-        <div className="admin-window" role="group" aria-label="조회 기간">
-          {WINDOWS.map((w) => (
-            <button type="button" key={w} aria-pressed={days === w} onClick={() => onDays(w)}>{w}일</button>
-          ))}
-        </div>
-      )}
+      <div className="admin-tools">
+        {days !== undefined && onDays && (
+          <div className="admin-window" role="group" aria-label="조회 기간">
+            {WINDOWS.map((w) => (
+              <button type="button" key={w} aria-pressed={days === w} onClick={() => onDays(w)}>{w}일</button>
+            ))}
+          </div>
+        )}
+        {refresh && onDays && <button type="button" className="ops-refresh" title="새로고침" aria-label="새로고침" onClick={refresh}>
+          <AdminIcon name="refresh" size={17} />
+        </button>}
+      </div>
     </header>
   );
 }
@@ -74,11 +81,11 @@ export function KpiTile({ label, value, hint, title }: { label: string; value: R
 
 const CHART_LAYOUT = {
   paper_bgcolor: 'transparent', plot_bgcolor: 'transparent',
-  margin: { t: 8, b: 28, l: 44, r: 8 },
-  font: { color: COLORS.font, size: 11, family: 'Pretendard, sans-serif' },
-  xaxis: { gridcolor: 'transparent', color: COLORS.axis, fixedrange: true },
-  yaxis: { gridcolor: COLORS.grid, color: COLORS.axis, zeroline: false, fixedrange: true, rangemode: 'tozero' as const },
-  legend: { orientation: 'h' as const, x: 1, xanchor: 'right' as const, y: 1.14 },
+  margin: { t: 16, b: 32, l: 40, r: 20 },
+  font: { color: COLORS.font, size: 12, family: 'Pretendard, sans-serif' },
+  xaxis: { gridcolor: 'transparent', color: COLORS.axis, fixedrange: true, tickformat: '%-m.%-d', nticks: 6 },
+  yaxis: { gridcolor: COLORS.grid, griddash: 'dot' as const, color: COLORS.axis, zeroline: false, fixedrange: true, rangemode: 'tozero' as const },
+  legend: { orientation: 'h' as const, x: 1, xanchor: 'right' as const, y: 1.03, yanchor: 'bottom' as const },
 };
 
 /** Plotly chart with hex colors, loaded lazily; a load failure leaves a one-line note. */
@@ -94,6 +101,8 @@ export function AdminChart({ data, label, height = 220, barmode, showlegend, max
           <Plot
             data={data}
             layout={{ ...CHART_LAYOUT, height,
+              ...(data.some(trace => trace.type === 'bar') ? { bargap: .38 } : {}),
+              ...(showlegend !== false && data.length > 1 ? { margin: { ...CHART_LAYOUT.margin, t: 36 } } : {}),
               ...(maxCount !== undefined ? { yaxis: { ...CHART_LAYOUT.yaxis, tickformat: ',d', nticks: 6,
                 ...(maxCount <= 5 ? { dtick: 1, range: [0, Math.max(1, maxCount) * 1.1] } : {}) } } : {}),
               ...(barmode ? { barmode } : {}), ...(showlegend === undefined ? {} : { showlegend }) }}
