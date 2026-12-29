@@ -21,8 +21,10 @@ export function readingContext(turns: ViewTurn[], sources: Map<string, TurnResul
       continue;
     }
     const source = sources.get(turn.id);
-    if (source?.seq !== seq || (turn.seq !== seq && turn.intent !== 'answer')) continue;
+    if (source?.seq !== seq) continue;
     const cited = citationOrder(turn.content).filter(n => n > 0 && n <= source.search.papers.length);
+    const comparison = cited.length > 0 && (turn.intent === 'answer_from_bookmarks' || turn.intent === 'answer_from_review');
+    if (turn.seq !== seq && turn.intent !== 'answer' && !comparison) continue;
     context = { question, cited };
     if (turn.seq === answerSeq) break;
   }

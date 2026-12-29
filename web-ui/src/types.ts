@@ -136,6 +136,9 @@ export interface ConversationSummary {
 }
 
 export interface ResearchRef {
+  /** Only present together when comparing with explicitly selected search results. */
+  search_seq?: number;
+  paper_indices?: number[];
   kind: 'review' | 'bookmark';
   id: string;
 }

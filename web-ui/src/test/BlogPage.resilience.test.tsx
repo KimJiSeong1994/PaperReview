@@ -68,7 +68,7 @@ describe('BlogPage bootstrap resilience', () => {
     const user = userEvent.setup();
     mount();
     expect(await screen.findByText('EASY_SEED_BODY')).toBeInTheDocument();
-    expect(screen.queryByText('Loading post...')).not.toBeInTheDocument();
+    expect(screen.queryByText('글을 불러오는 중…')).not.toBeInTheDocument();
     await user.click(screen.getByRole('link', { name: /상세 읽기/ }));
     expect(await screen.findByText('DEEP_SEED_BODY')).toBeInTheDocument();
   });
@@ -97,7 +97,7 @@ describe('BlogPage bootstrap resilience', () => {
     const first = mount();
     expect(await screen.findByText('EASY_SEED_BODY')).toBeInTheDocument();
     await act(async () => rejectRequest({ response: { status }, message: 'gone' }));
-    expect(await screen.findByText('gone')).toBeInTheDocument();
+    expect(await screen.findByText('이 글은 공개되지 않았거나 삭제되었습니다.')).toBeInTheDocument();
     expect(screen.queryByText('EASY_SEED_BODY')).not.toBeInTheDocument();
     expect(document.getElementById('blog-bootstrap')).toBeNull();
     const structured = [...document.querySelectorAll('script[type="application/ld+json"]')];
@@ -107,7 +107,7 @@ describe('BlogPage bootstrap resilience', () => {
     first.unmount();
     vi.mocked(fetchBlogPost).mockReturnValue(new Promise(() => {}));
     mount();
-    expect(await screen.findByText('Loading post...')).toBeInTheDocument();
+    expect(await screen.findByText('글을 불러오는 중…')).toBeInTheDocument();
     expect(screen.queryByText('EASY_SEED_BODY')).not.toBeInTheDocument();
   });
 
@@ -134,7 +134,7 @@ describe('BlogPage bootstrap resilience', () => {
     installSeed(seededPost, 'different-route');
     vi.mocked(fetchBlogPost).mockResolvedValue({ data: { slug: 'seeded-post', content: 42 } } as never);
     mount();
-    expect(await screen.findByText('Failed to load post.')).toBeInTheDocument();
+    expect(await screen.findByText('글을 불러오지 못했습니다. 다시 시도해 주세요.')).toBeInTheDocument();
     expect(screen.queryByText('EASY_SEED_BODY')).not.toBeInTheDocument();
   });
 });

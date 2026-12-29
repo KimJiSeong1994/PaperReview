@@ -118,6 +118,9 @@
 }
 
 .blog-logo {
+  text-decoration: none;
+  color: inherit;
+  min-height: 44px;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -150,6 +153,7 @@
 }
 
 .blog-nav-btn {
+  min-height: 44px;
   background: transparent;
   border: none;
   color: var(--text-muted);
@@ -250,8 +254,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: none;
   border-radius: 50%;
@@ -310,6 +314,7 @@
 /* A pill, not a bare icon: the shortcut hint needs somewhere to live, and a
    button that says 검색 is the one header control a first-time reader can name. */
 .blog-search-trigger {
+  min-height: 44px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -416,8 +421,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   background: transparent;
   border: none;
@@ -684,12 +689,6 @@
     height: 58px;
   }
 
-  /* 32px is under the 44px minimum for a thumb; only the touch layout needs
-     the larger target, so desktop keeps the compact icon. */
-  .blog-search-close {
-    width: 44px;
-    height: 44px;
-  }
 }
 
 /* ===== List Layout — main column + right rail =====
@@ -1354,12 +1353,10 @@
      section's height — the same jump the hero had. */
 }
 
-/* ===== Pager — left-aligned to the row column, 36px squares ===== */
+/* ===== Pager ===== */
 .blog-pager {
   display: flex;
   align-items: center;
-  /* 7 buttons at 36 + 8 = 300px, so 390px viewports never overflow; wrap is
-     the backstop if the window ever grows. */
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 56px;
@@ -1369,8 +1366,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: none;
   border-radius: 8px;
@@ -2848,4 +2845,39 @@
   .blog-series-next-done {
     width: 100%;
   }
+}
+
+.blog-search-scope {
+  margin: 22px 0 -12px;
+  color: var(--indigo);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.blog-retry {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-inline-start: 12px;
+  padding: 0 14px;
+  color: var(--indigo);
+  border: 1px solid var(--wov-12);
+  border-radius: 10px;
+  background: var(--bg);
+  font: inherit;
+  cursor: pointer;
+}
+.blog-container :is(.blog-retry, .blog-search-close, .blog-search-trigger):focus-visible {
+  outline: 2px solid var(--indigo);
+  outline-offset: 3px;
+}
+.blog-container .blog-tag-chip, .blog-container .blog-tags-skeleton-chip { min-height: 44px; }
+.blog-container .blog-tag-chip { height: auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.blog-container .blog-tags-list > li { min-width: 0; }
+@media (max-width: 480px) {
+  .blog-pager { gap: 4px; }
+  .blog-search-trigger { min-height: 44px; }
+}
+@media (max-width: 360px) {
+  .blog-app-header { padding-inline: 10px; }
+  .blog-nav-btn { padding-inline: 5px; }
 }

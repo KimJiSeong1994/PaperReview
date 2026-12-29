@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import './HomeWorkspace.css';
 import './ResearchHome.css';
 import { useAuth } from '../../contexts/AuthContext';
+import { RecommendationList } from './RecommendationList';
 import HomeComposer from './HomeComposer';
 import { Icon, Row, type IconName } from './HomeRow';
 import HomeSidebar from './HomeSidebar';
@@ -67,11 +68,11 @@ function HomeWorkspace({
   const { isAuthenticated, setShowLoginModal } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const data = useHomeData(isAuthenticated);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   // Do not reuse the signed-out key when an authenticated identity is not yet available.
   const username = storedUsername();
   const draftOwner = isAuthenticated ? (username ? 'member:' + username : null) : 'guest';
+  const data = useHomeData(isAuthenticated, draftOwner);
   const recentSearches = useMemo(() => {
     return draftOwner ? readRecentSearches() : [];
   }, [draftOwner]);
@@ -110,10 +111,16 @@ function HomeWorkspace({
     navigate(location.pathname, { replace: true, state: null });
   }, [location.pathname, locationDraft, navigate]);
 
-  const lastSearch = recentSearches[0] ?? null;
+  const latestThread = data.conversations[0];
+  const threadDraft = (() => {
+    if (!latestThread || !username) return '';
+    try { return sessionStorage.getItem(`jh.composerDraft:reply:${username}:/c/${latestThread.id}`)?.trim(); }
+    catch { return ''; }
+  })();
+  const lastSearch = latestThread ? null : recentSearches[0] ?? null;
   const latestReview = data.reviewSessions[0] ?? null;
-  const eyebrow = lastSearch ? '집현전 · 지난 검색 이어서' : '집현전 · 다시 오셨군요';
-  const recommendationItems = data.recommendations?.items?.slice(0, 5) ?? [];
+  const eyebrow = latestThread ? '집현전 · 지난 연구 이어서' : lastSearch ? '집현전 · 지난 검색 이어서' : '집현전 · 다시 오셨군요';
+  const recommendationItems = data.recommendations?.items?.slice(0, data.expanded ? 12 : 5) ?? [];
   const degradedCode = data.recommendations?.degraded_reasons?.[0] ?? null;
   const degradedReason = degradedCode ? describeDegradedReason(degradedCode) : null;
   const todayLabel = now.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
@@ -185,7 +192,9 @@ function HomeWorkspace({
 
   return (
     <div className="home-shell research-home-shell">
-      <HomeSidebar onNew={startNewSearch} onAsk={offerDraft} reviewSessions={data.reviewSessions} />
+      <HomeSidebar key={draftOwner} onNew={startNewSearch} onAsk={offerDraft} reviewSessions={data.reviewSessions}
+        conversationList={data.conversations}
+        homeHistory={data.historyLoading ? 'loading' : data.failedSections.length ? 'error' : 'ready'} />
 
       {header}
       <main id="main" className="home-main" aria-labelledby="home-title">
@@ -204,31 +213,22 @@ function HomeWorkspace({
             {suggestion}
           </div>
 
-          <section className="home-tasks" aria-labelledby="home-tasks">
-            <h2 id="home-tasks" className="home-label">집현전에 이런 걸 맡겨 보세요</h2>
-            <ul className="home-list">
-              {STARTER_QUESTIONS.map(question => (
-                <Row
-                  key={question.text}
-                  lead={<Icon name={question.icon} />}
-                  label={question.text}
-                  meta={question.meta}
-                  onClick={() => offerDraft(question.text)}
-                />
-              ))}
-              <Row
-                lead={<Icon name="course" />}
-                label="주제 입문 커리큘럼 짜기"
-                meta="읽을 순서와 주차별 핵심 논문을 정합니다"
-                to="/curriculum"
-              />
-            </ul>
-          </section>
-
-          <section className="home-continue" aria-labelledby="home-continue">
+          <section className="home-continue" aria-labelledby="home-continue" aria-busy={data.historyLoading}>
             <h2 id="home-continue" className="home-label">이어서 하기</h2>
-            {lastSearch || latestReview || data.bookmarks.length > 0 ? (
+            {data.historyLoading && <p className="home-empty">연구 기록을 불러오는 중…</p>}
+            {!data.historyLoading && data.failedSections.length > 0 && (
+              <div className="home-degraded" role="status">
+                <span>{data.failedSections.join(' · ')} 기록을 불러오지 못했어요.</span>
+                <button type="button" onClick={data.reloadHistory}>기록 다시 불러오기</button>
+              </div>
+            )}
+            {latestThread || lastSearch || latestReview || data.bookmarks.length > 0 ? (
               <ul className="home-list">
+                {latestThread && (
+                  <Row lead={<Icon name="clock" />} label={latestThread.title || '제목 없는 대화'}
+                    meta={threadDraft ? `작성 중 · ${threadDraft}` : `대화 이어서 보기 · ${relativeLabel(latestThread.updated_at, now)}`}
+                    to={`/c/${encodeURIComponent(latestThread.id)}`} />
+                )}
                 {lastSearch && (
                   <Row
                     lead={<Icon name="clock" />}
@@ -251,44 +251,52 @@ function HomeWorkspace({
                 )}
                 {data.bookmarks.length > 0 && (
                   <Row
-                    lead={<Icon name="clock" />}
-                    label="내 연구 보관함 열기"
-                    meta={`${data.bookmarks.length}편`}
-                    to="/mypage"
+                    lead={<Icon name="bookmark" />}
+                    label="저장한 논문 열기"
+                    meta={`저장 자료 ${data.bookmarks.length}건`}
+                    to="/mypage?library=saved"
                   />
                 )}
               </ul>
-            ) : (
+            ) : !data.historyLoading && !data.failedSections.length && (
               <p className="home-empty">아직 기록이 없어요. 첫 검색이 여기에 쌓입니다.</p>
             )}
           </section>
 
+          <section className="home-tasks" aria-labelledby="home-tasks">
+            <h2 id="home-tasks" className="home-label">집현전에 이런 걸 맡겨 보세요</h2>
+            <ul className="home-list">
+              {STARTER_QUESTIONS.map(question => (
+                <Row
+                  key={question.text}
+                  lead={<Icon name={question.icon} />}
+                  label={question.text}
+                  meta={question.meta}
+                  onClick={() => offerDraft(question.text)}
+                />
+              ))}
+              <Row
+                lead={<Icon name="course" />}
+                label="주제 입문 커리큘럼 짜기"
+                meta="읽을 순서와 주차별 핵심 논문을 정합니다"
+                to="/curriculum"
+              />
+            </ul>
+          </section>
+
           <p className="home-disclaimer">AI 리뷰도 틀릴 수 있어요. 중요한 주장은 원문 근거를 한 번 더 확인해 주세요.</p>
-          <aside className="home-aside" aria-label="오늘의 추천">
+          <aside className="home-aside" aria-label="오늘의 추천" aria-busy={!data.recommendations && !data.recommendationsFailed}>
             <section>
               <h3 className="home-label">오늘의 추천 논문 · {todayLabel}</h3>
-              {recommendationItems.length > 0 && (
-                <ol className="home-list">
-                  {recommendationItems.map((item, index) => (
-                    <Row
-                      key={item.canonical_key}
-                      lead={index + 1}
-                      label={item.title}
-                      meta={(
-                        <>
-                          {item.reason && <span className="home-row-why">{item.reason}</span>}
-                          {[item.year, item.venue ?? item.candidate_sources?.[0]].filter(Boolean).join(' · ')}
-                        </>
-                      )}
-                      to={item.url || item.pdf_url || undefined}
-                      external
-                      arrow={false}
-                    />
-                  ))}
-                </ol>
+              {!data.recommendations && !data.recommendationsFailed && <p className="home-empty">추천을 불러오는 중…</p>}
+              <RecommendationList key={data.recommendations?.run_id} items={recommendationItems}
+                run={data.recommendations?.run_id} reload={data.reloadRecommendations} ask={offerDraft} />
+              {(data.recommendations?.total_count ?? 0) > 5 && (
+                <button type="button" className="home-expand-picks" aria-expanded={data.expanded}
+                  onClick={() => data.expand(!data.expanded)}>{data.expanded ? '추천 접기' : '추천 전체 보기'}</button>
               )}
-              {data.recommendations && recommendationItems.length === 0 && !degradedReason && (
-                <p className="home-empty">논문을 3편만 북마크하면 다음 날부터 관심 주제에 맞는 추천이 여기에 와요.</p>
+              {data.recommendations && recommendationItems.length === 0 && !degradedReason && !data.recommendationsFailed && (
+                <p className="home-empty">아직 추천할 논문이 없어요. 관심 있는 논문을 저장하면 다음 추천에 참고해요.</p>
               )}
               {((data.recommendations?.total_count ?? 0) > recommendationItems.length || latestRunLabel) && (
                 <p className="home-empty home-aside-note">

@@ -128,6 +128,9 @@ export default function ReadingGraph({ graph, search, context, selectedPaper, on
   const paper = selectedPaper ?? startingPoint;
   const active = paper ? paperKey(paper) : '';
   const rank = byId.get(active)?.rank;
+  // Preserve citations outside the network without fabricating similarity edges.
+  const separate = isolated.filter(p => context.cited.includes(byId.get(paperKey(p))!.rank) || paperKey(p) === active);
+  const outside = !!rank && !visibleIds.has(active);
   const authors = authorList(paper?.authors, 1);
   const year = paperYear(paper?.year);
   useLayoutEffect(() => {
@@ -145,7 +148,7 @@ export default function ReadingGraph({ graph, search, context, selectedPaper, on
     onSelect(next);
     requestAnimationFrame(() => {
       const n = byId.get(paperKey(next))?.rank;
-      const target = root.current?.querySelector<HTMLButtonElement>(`.reading-node[data-rank="${n}"]`) ?? root.current;
+      const target = root.current?.querySelector<HTMLButtonElement>(`.reading-node[data-rank="${n}"], .reading-separate [data-rank="${n}"]`) ?? root.current;
       target?.focus({ preventScroll: true });
     });
   };
@@ -164,7 +167,7 @@ export default function ReadingGraph({ graph, search, context, selectedPaper, on
 
   return (
     <section ref={root} className="reading-graph" aria-label="논문 관계 그래프" tabIndex={-1}>
-      <div className="reading-landscape">
+      <div className={`reading-landscape${linked.size <= 3 ? ' is-sparse' : ''}`}>
         <header className="reading-toolbar">
           <div>
             <h2 title={searchLabel(search)}>{searchLabel(search) || '논문 관계 그래프'}</h2>
@@ -187,6 +190,10 @@ export default function ReadingGraph({ graph, search, context, selectedPaper, on
             </svg>
           </button>
         </header>
+        {outside && <div className="reading-outside" role="status">
+          {rank}번 논문은 현재 {filtered ? '필터 범위 밖에 있어요.' : '지도에 표시되지 않아요.'}
+          {filtered && <button type="button" onClick={() => setSettings(initialSettings)}>필터 초기화</button>}
+        </div>}
         {linked.size ? <ReadingMap graph={connected} byId={byId} active={active} related={direct} cited={context.cited}
           settings={settings} focus={focus} path={settings.path ? path : []} onSelect={onSelect}
           isolatedCount={isolated.length} onShowIsolated={() => setSheet('isolated')} />
@@ -197,6 +204,17 @@ export default function ReadingGraph({ graph, search, context, selectedPaper, on
               {filtered ? '필터 초기화' : '전체 논문 목록 보기'} <Arrow />
             </button>
           </div>}
+        {separate.length > 0 && <div className="reading-separate" role="group" aria-label="연결이 없는 인용·선택 논문">
+          <span>{separate.every(p => context.cited.includes(byId.get(paperKey(p))!.rank))
+            ? '연결 없는 인용 논문' : '연결 없는 인용·선택 논문'}</span>
+          <div>{separate.map(item => {
+            const key = paperKey(item);
+            const n = byId.get(key)!.rank;
+            return <button key={key} type="button" data-rank={n} title={item.title}
+              aria-label={`${n}번 ${item.title}${context.cited.includes(n) ? ' · 답변 인용' : ''}`}
+              aria-pressed={active === key} onClick={() => onSelect(item)}>{n}</button>;
+          })}</div>
+        </div>}
       </div>
       {paper && rank && (
         <section className="reading-guide" aria-label="함께 읽을 논문">
@@ -241,7 +259,7 @@ export default function ReadingGraph({ graph, search, context, selectedPaper, on
             </>
           ) : (
             <p className="reading-note">
-              {filtered && !visibleIds.has(active) ? '선택한 논문이 현재 필터 범위 밖에 있습니다.' : '현재 표시된 결과에 이 논문과 직접 연결된 논문이 없어요.'}
+              {outside ? '목록에서 이 논문의 상세 정보를 볼 수 있어요.' : '현재 표시된 결과에 이 논문과 직접 연결된 논문이 없어요.'}
               <button type="button" onClick={onShowList}>전체 {papers.length}편 보기 <Arrow /></button>
             </p>
           )}

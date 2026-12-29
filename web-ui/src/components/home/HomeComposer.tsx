@@ -4,6 +4,7 @@ import ResearchSourcePicker from './ResearchSourcePicker';
 import './ResearchHome.css';
 
 export interface ReplyComposerHandle {
+  restore: (text: string, source?: ResearchSource) => boolean;
   appendNumber: (rank: number, question?: string) => void;
 }
 
@@ -11,6 +12,8 @@ interface HomeComposerProps {
   replyRef?: Ref<ReplyComposerHandle>;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   replyPapers?: Paper[];
+  replySearchSeq?: number;
+  stopping?: boolean;
   /** Per-account, per-surface draft persistence. */
   draftKey?: string;
   initialQuery: string;
@@ -37,6 +40,15 @@ const currentUsername = (): string => {
   } catch { return 'guest'; }
 };
 
+const mentionedRanks = (text: string) =>
+  [...new Set(Array.from(text.matchAll(/(?<!\d)(\d{1,2})\s*번(?!째|호)/g), match => Number(match[1])))];
+
+function comparison(source: ResearchSource, seq: number | undefined, ranks: number[]): ResearchSource {
+  const { kind, id, title } = source;
+  if (!seq || !ranks.length) return { kind, id, title };
+  return { kind, id, title, search_seq: seq, paper_indices: ranks };
+}
+
 /** The home's search box, shaped like a composer: Enter submits, Shift+Enter breaks a line. */
 function HomeComposer({
   initialQuery,
@@ -53,6 +65,8 @@ function HomeComposer({
   placeholder: placeholderOverride,
   replyRef,
   replyPapers,
+  replySearchSeq,
+  stopping = false,
   draftKey,
   inputRef,
 }: HomeComposerProps) {
@@ -92,22 +106,41 @@ function HomeComposer({
   const [pdf, setPdf] = useState<{ name: string; url: string } | null>(null);
   const [pdfError, setPdfError] = useState('');
   // Preview explicit N번 mentions only. The server resolves ranges, pronouns and intent.
-  const mentions = replyPapers?.length
-    ? [...new Set(Array.from(query.matchAll(/(?<!\d)(\d{1,2})\s*번(?!째|호)/g), match => Number(match[1])))]
-    : [];
+  const mentions = replyPapers?.length ? mentionedRanks(query) : [];
+  const chosen = reference?.paper_indices ?? [];
+  const stale = chosen.length > 0 && (reference?.search_seq !== replySearchSeq
+    || chosen.some(rank => !replyPapers?.[rank - 1]));
+  const overflow = chosen.length > 8;
+  const length = Array.from(query.trim()).length;
+  const tooLong = length > 2000;
+  function appendNumber(rank: number, question?: string) {
+    const addition = question || `${rank}번 `;
+    setQuery(current => `${current}${current && !/\s$/.test(current) ? ' ' : ''}${addition}`);
+    // Only the two numbers in a generated comparison, never numbers in its description.
+    const pair = question?.match(/^(\d+)번과 (\d+)번/);
+    const ranks = pair ? [rank, Number(pair[2])] : [rank];
+    if (replySearchSeq && !stale) {
+      setReference(current => current && comparison(current, replySearchSeq,
+        [...new Set([...(current.paper_indices ?? []), ...ranks])]));
+    }
+    // A mobile materials dialog must close before the textarea can take focus.
+    requestAnimationFrame(() => {
+      const box = textareaRef.current;
+      box?.focus();
+      box?.setSelectionRange(box.value.length, box.value.length);
+    });
+  }
 
   useImperativeHandle(replyRef, () => ({
-    appendNumber(rank, question) {
-      const addition = question || `${rank}번 `;
-      setQuery(current => `${current}${current && !/\s$/.test(current) ? ' ' : ''}${addition}`);
-      // A mobile materials dialog must close before the textarea can take focus.
-      requestAnimationFrame(() => {
-        const box = textareaRef.current;
-        box?.focus();
-        box?.setSelectionRange(box.value.length, box.value.length);
-      });
+    appendNumber,
+    restore(text, source) {
+      if (query.trim() || reference) return false;
+      setQuery(text);
+      setReference(source);
+      requestAnimationFrame(() => textareaRef.current?.focus());
+      return true;
     },
-  }), [textareaRef]);
+  }));
 
   useEffect(() => {
     const box = textareaRef.current;
@@ -132,8 +165,10 @@ function HomeComposer({
   useEffect(() => {
     const focusOnSlash = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
-      if (event.key === '/' && !typing && !target?.closest('dialog')) {
+      if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+      if (event.key === '/' && !target?.isContentEditable
+        && !target?.closest('input, textarea, select, dialog, [role="dialog"], [aria-modal="true"]')
+        && !document.querySelector('dialog[open], [aria-modal="true"]')) {
         event.preventDefault();
         textareaRef.current?.focus();
       }
@@ -144,7 +179,7 @@ function HomeComposer({
 
   const submit = () => {
     const trimmed = query.trim();
-    if (!trimmed || busy) return;
+    if (!trimmed || busy || stale || overflow || tooLong) return;
     if (reference) onSearch(trimmed, reference);
     else onSearch(trimmed);
     if (reply) {
@@ -219,6 +254,32 @@ function HomeComposer({
           <button type="button" aria-label="자료 제안 닫기" onClick={() => setOffered(undefined)}>×</button>
         </div>
       )}
+      {reference && stale && (
+        <div className="research-source is-offer" role="alert">
+          <span>검색 결과가 바뀌었어요. 비교할 논문을 다시 선택해 주세요.</span>
+          <button type="button" onClick={() => setReference(comparison(reference, undefined, []))}>비교 논문 해제</button>
+        </div>
+      )}
+      {reference && !stale && replyPapers && replySearchSeq && mentions.length > 0 && (
+        <div className="conv-comparison" id="conv-mentions" aria-live="polite">
+          <span>{overflow ? '비교 논문을 8편 이내로 줄여 주세요.' : chosen.length
+            ? `함께 비교할 논문 ${chosen.length}편` : '현재 저장 자료만 사용해요. 함께 비교할 논문을 추가하세요.'}</span>
+          {mentions.map(rank => {
+            const picked = chosen.includes(rank);
+            const paper = replyPapers[rank - 1];
+            return <div key={rank}>
+              <strong>{rank}번</strong>
+              <span title={paper?.title}>{paper?.title ?? '최근 검색에 없는 번호예요'}</span>
+              {paper && <button type="button" aria-label={`${rank}번 비교${picked ? '에서 제외' : '에 추가'}`}
+                disabled={!picked && chosen.length >= 8}
+                onClick={() => setReference(comparison(reference, replySearchSeq,
+                  picked ? chosen.filter(n => n !== rank) : [...chosen, rank]))}>
+                {picked ? '제외' : '비교에 추가'}
+              </button>}
+            </div>;
+          })}
+        </div>
+      )}
       {!reference && replyPapers && mentions.length > 0 && (
         <div className="conv-mentions" aria-live="polite" id="conv-mentions">
           {mentions.slice(0, 2).map(rank => (
@@ -232,13 +293,18 @@ function HomeComposer({
       <label htmlFor="home-query" className="home-sr-only">{label}</label>
       <textarea
         id="home-query"
-        aria-describedby={!reference && mentions.length > 0 ? 'conv-mentions' : undefined}
+        aria-describedby={(!reference || (replySearchSeq && !stale)) && mentions.length > 0 ? 'conv-mentions' : undefined}
         ref={textareaRef}
         rows={1}
         value={query}
         placeholder={placeholder}
         onChange={(event) => {
-          setQuery(event.target.value);
+          const text = event.target.value;
+          setQuery(text);
+          if (reference && chosen.length) {
+            const remaining = mentionedRanks(text);
+            setReference(comparison(reference, reference.search_seq, chosen.filter(rank => remaining.includes(rank))));
+          }
           if (guidanceMessage) onQueryChange();
         }}
         onKeyDown={(event) => {
@@ -248,6 +314,9 @@ function HomeComposer({
           }
         }}
       />
+      {length >= 1800 && <div role="status" className="home-composer-error">
+        {tooLong ? `질문은 2,000자까지 보낼 수 있어요. ${length - 2000}자를 줄여 주세요.` : `${length} / 2,000자`}
+      </div>}
       <div className="home-composer-row">
         <input ref={fileRef} type="file" accept="application/pdf,.pdf" hidden onChange={event => {
           void openPdf(event.target.files?.[0]);
@@ -271,9 +340,12 @@ function HomeComposer({
             논문 넣기
           </button>
         )}
+        {reply && !reference && !busy && (
+          <button type="button" className="home-attach" onClick={() => setPickSource(true)}>저장 자료</button>
+        )}
         {busy && onStop ? (
-          <button type="button" className="home-send" onClick={onStop}>
-            중단
+          <button type="button" className="home-send" onClick={onStop} disabled={stopping}>
+            {stopping ? '중단 요청 중' : '중단'}
             <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
               <rect x="4.5" y="4.5" width="7" height="7" rx="1.5" fill="currentColor" />
             </svg>
@@ -283,7 +355,7 @@ function HomeComposer({
             type="submit"
             className="home-send"
             aria-label={reply ? '보내기' : guest ? undefined : reference ? '선택한 자료로 질문 보내기' : '논문 검색'}
-            disabled={!query.trim() || busy}
+            disabled={!query.trim() || busy || stale || overflow || tooLong}
           >
             {!reply && (guest ? '무료로 물어보기' : reference ? '질문 보내기' : '검색')}
             <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
@@ -316,10 +388,8 @@ function HomeComposer({
             {replyPapers.map((paper, index) => (
               <button type="button" key={String(paper.result_key ?? paper.doc_id)}
                 onClick={() => {
-                  const addition = `${index + 1}번 `;
-                  setQuery(current => `${current}${current && !/\s$/.test(current) ? ' ' : ''}${addition}`);
                   closePaperPicker();
-                  requestAnimationFrame(() => textareaRef.current?.focus());
+                  appendNumber(index + 1);
                 }}>
                 <strong>{index + 1}번</strong><span>{paper.title}</span>
               </button>

@@ -24,6 +24,7 @@ import HomeWorkspace from './home/HomeWorkspace';
 import { rememberRecentSearch } from './home/recentSearches';
 import { useDeepReview } from '../hooks/useDeepReview';
 import { useAuth } from '../contexts/AuthContext';
+import { draftRecovery } from '../utils/restoreComposerDraft';
 import { generateApaCitation } from '../utils/citation';
 import { copyToClipboard } from '../utils/clipboard';
 import { openPaperViewer, viewerHrefForPaper } from '../utils/blogPaperReference';
@@ -730,13 +731,19 @@ function SearchPage({ header }: { header?: ReactNode }) {
       handleSearch(searchQuery, 'home');
       return;
     }
+    const restoreDraft = draftRecovery(trimmed, reference);
     if (!reference) rememberRecentSearch(trimmed);
     try {
       const created = reference ? await createConversation(trimmed, reference) : await createConversation(trimmed);
       trackConversationStart('home');
       navigate(`/c/${created.id}`, { state: { run: true } });
-    } catch {
+    } catch (error) {
+      if ((error as { response?: { status: number } }).response?.status === 401) {
+        restoreDraft();
+        return;
+      }
       if (reference) {
+        restoreDraft();
         setGuidanceSticky(true);
         setGuidanceMessage('선택한 자료로 대화를 시작하지 못했어요. 자료를 다시 확인해 주세요.');
         return;

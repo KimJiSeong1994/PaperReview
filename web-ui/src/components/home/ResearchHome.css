@@ -368,3 +368,35 @@
 }
 .source-picker .source-option span { display: block; font-size: 13px; color: var(--ws-muted); }
 .home-composer .source-picker button:hover { background: var(--ws-wash); }
+
+.home-pick-actions, .home-pick-notice {
+  display: flex;
+  gap: 6px 16px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.home-pick-actions { padding: 0 0 6px 34px; margin-top: -6px; }
+.home-pick-actions details[open] { flex: 1 0 100%; }
+.home-pick-actions details div { display: flex; flex-wrap: wrap; gap: 0 14px; }
+.home-pick-actions summary { color: var(--text-soft); cursor: pointer; line-height: 36px; }
+.home-pick-actions button, .home-pick-notice button, .home-expand-picks {
+  cursor: pointer;
+  min-height: 36px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ws-accent);
+}
+.home-pick-notice { padding: 10px 14px; background: var(--ws-wash); border-radius: 10px; overflow-wrap: anywhere; }
+.home-pick-actions button:hover, .home-expand-picks:hover, .home-pick-notice button:hover { text-decoration: underline; }
+.home-pick-actions button:disabled, .home-pick-notice button:disabled { opacity: .6; }
+
+.conv-composer .home-composer-row { gap: 8px; flex-wrap: wrap; }
+.conv-composer .home-attach { white-space: nowrap; }
+@media (max-width: 380px) {
+  .conv-composer .home-attach svg { display: none; }
+  .conv-composer .home-composer-row { gap: 6px; }
+}

@@ -138,6 +138,33 @@ describe('homepage landing content', () => {
     expect(screen.getByText('conversation conv-1 run=true')).toBeTruthy();
   });
 
+  it('recovers the signed-in home draft and source on 401 without starting a direct search', async () => {
+    vi.stubGlobal('localStorage', window.sessionStorage);
+    authState.isAuthenticated = true;
+    const key = 'jh.composerDraft:home:member:alice';
+    const reference = { kind: 'review', id: 'r4', title: '비교할 리뷰' };
+    try {
+      localStorage.setItem('username', 'alice');
+      sessionStorage.setItem(key, '복구할 질문');
+      sessionStorage.setItem(key + ':source', JSON.stringify(reference));
+      vi.mocked(createConversation).mockImplementationOnce(async () => {
+        localStorage.removeItem('username');
+        throw { response: { status: 401 } };
+      });
+      renderHome();
+      await act(async () => {
+        fireEvent.keyDown(screen.getByRole('textbox', { name: '논문 검색' }), { key: 'Enter' });
+      });
+      expect(createConversation).toHaveBeenCalledWith('복구할 질문', reference);
+      expect(sessionStorage.getItem(key)).toBe('복구할 질문');
+      expect(JSON.parse(sessionStorage.getItem(key + ':source')!)).toEqual(reference);
+      expect(searchPapers).not.toHaveBeenCalled();
+    } finally {
+      sessionStorage.clear();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('falls back to the direct results search when the conversation cannot be created', async () => {
     authState.isAuthenticated = true;
     vi.mocked(createConversation).mockRejectedValueOnce(new Error('503'));

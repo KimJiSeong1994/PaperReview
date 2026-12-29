@@ -129,7 +129,9 @@ function ConversationPage({ id }: ConversationPageProps) {
   const [navState] = useState(() => (location.state ?? {}) as NavState);
   const runOnLoad = Boolean(navState.run);
   const replyRef = useRef<ReplyComposerHandle>(null);
-  const { conversation, turns, loadError, streaming, liveStatus, send, stop, retry, reload } = useConversation(id, runOnLoad);
+  const { conversation, turns, loadError, streaming, liveStatus, send, stop, retry, reload,
+    isStopping, isReconciling } = useConversation(id, runOnLoad);
+  const latest = resultsOf(turns).at(-1);
 
   // Navigation handoff is one-shot. Keep this render's snapshot, then clear
   // history state so reload/back cannot re-run a turn or reapply a library draft.
@@ -146,25 +148,35 @@ function ConversationPage({ id }: ConversationPageProps) {
       conversation={conversation}
       turns={turns}
       loadError={loadError}
-      streaming={streaming}
+      streaming={streaming || isReconciling}
       liveStatus={liveStatus}
       retry={retry}
       reload={reload}
       navState={navState}
       onInsertNumber={(rank, question) => replyRef.current?.appendNumber(rank, question)}
+      onEditQuestion={turn => {
+        if (!turn.retryMessage) return false;
+        const ref = turn.retryRef;
+        const source = ref && { ...ref, title: 'title' in ref && typeof ref.title === 'string' ? ref.title : '저장 자료' };
+        if (!replyRef.current?.restore(turn.retryMessage, source)) return false;
+        reload();
+        return true;
+      }}
       footer={(
         <HomeComposer
           variant="reply"
           replyRef={replyRef}
-          replyPapers={resultsOf(turns).at(-1)?.search.papers}
+          replyPapers={latest?.search.papers}
+          replySearchSeq={latest?.seq}
+          stopping={isStopping}
           initialQuery={navState.libraryDraft ?? ''}
           initialReference={navState.researchRef}
           onSearch={send}
           guidanceMessage={null}
           guidanceSticky={false}
           onQueryChange={() => {}}
-          busy={streaming || !conversation}
-          onStop={streaming ? stop : undefined}
+          busy={streaming || isReconciling || !conversation}
+          onStop={streaming && !isReconciling ? stop : undefined}
         />
       )}
     />
@@ -187,6 +199,7 @@ interface ConversationViewProps {
   sampleLinks?: ReactNode;
   /** Only live conversations have a writable draft. */
   onInsertNumber?: (rank: number, question?: string) => void;
+  onEditQuestion?: (turn: ViewTurn) => boolean;
 }
 
 /**
@@ -194,7 +207,7 @@ interface ConversationViewProps {
  * conversations and read-only samples render through this one view.
  */
 export function ConversationView({
-  id, conversation, turns, loadError, streaming, liveStatus, retry, reload, navState, footer, sampleLinks, onInsertNumber,
+  id, conversation, turns, loadError, streaming, liveStatus, retry, reload, navState, footer, sampleLinks, onInsertNumber, onEditQuestion,
 }: ConversationViewProps) {
   const navigate = useNavigate();
 
@@ -600,17 +613,27 @@ export function ConversationView({
           return <CitedPapers entries={entries} turnSeq={turn.seq} onSelect={paper => showInArtifact(source.seq, paper, undefined, turn.seq)} />;
         })()}
 
-        {(turn.stopped || serverCancelled) && <p className="conv-note">중단됨</p>}
+        {(turn.stopped || serverCancelled) && <div className="conv-note">
+          <span>중단됨</span>
+          {isLast && !streaming && !isSample && <button type="button" className="conv-link-btn" onClick={retry}>다시 시도</button>}
+        </div>}
         {!live && turn.status === 'running' && (
           <p className="conv-note">
             답변을 마무리하는 중이에요.
             <button type="button" className="conv-link-btn" onClick={reload}>새로고침</button>
           </p>
         )}
-        {turn.status === 'error' && !serverCancelled && (
+        {turn.status === 'error' && !serverCancelled && !turn.stopped && (
           <div className="conv-error" role="alert">
             <span>{turn.error ?? '답변을 만들지 못했어요.'}</span>
-            {isLast && !streaming && <button type="button" onClick={retry}>다시 시도</button>}
+            {isLast && !streaming && <>
+              {!turn.sourceRejected && <button type="button" onClick={retry}>{turn.needsReconciliation ? '답변 상태 확인' : '다시 시도'}</button>}
+              {turn.retryMessage && !turn.needsReconciliation && onEditQuestion && (
+                <button type="button" onClick={() => {
+                  if (!onEditQuestion(turn)) setFeedback('입력창에 작성 중인 질문이나 자료가 있어요. 먼저 정리해 주세요.');
+                }}>질문 수정</button>
+              )}
+            </>}
           </div>
         )}
       </li>
@@ -698,6 +721,9 @@ export function ConversationView({
               {turns.map(turn => (turn.role === 'user' ? (
                 <li key={turn.id} className="conv-turn is-user" ref={turn === lastQuestion ? lastQuestionRef : undefined}>
                   <p className="conv-bubble">{turn.content}</p>
+                  {turn === lastTurn && !streaming && !isSample && (
+                    <div className="conv-note">질문이 저장됐어요. <button type="button" className="conv-link-btn" onClick={retry}>답변 받기</button></div>
+                  )}
                 </li>
               ) : renderAssistant(turn)))}
             </ol>

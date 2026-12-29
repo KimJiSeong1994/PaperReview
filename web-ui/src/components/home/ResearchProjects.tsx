@@ -15,6 +15,38 @@ const fields = [
 const blank: ProjectBody = { name: '', goal: '', findings: '', conflicts: '', questions: '', entries: [] };
 const keyOf = (entry: ProjectLink) => entry.kind + ':' + entry.id;
 
+const projectBody = (project?: Project): ProjectBody => {
+  if (!project) return blank;
+  const { name, goal, findings, conflicts, questions, entries } = project;
+  return { name, goal, findings, conflicts, questions, entries };
+};
+
+function draftKey(project?: Project) {
+  try {
+    const owner = localStorage.getItem('username');
+    return owner ? 'jh.projectDraft:' + JSON.stringify([owner, project?.id ?? null]) : null;
+  } catch { return null; }
+}
+
+function readDraft(project?: Project): { body: ProjectBody; revision: number } | null {
+  try {
+    const key = draftKey(project);
+    const draft = key && JSON.parse(sessionStorage.getItem(key) ?? 'null');
+    const body = draft?.body;
+    if (typeof body?.name !== 'string' || !fields.every(([k]) => typeof body[k] === 'string')
+      || !Array.isArray(body.entries) || !body.entries.every((item: ProjectLink) =>
+        categories.includes(item?.kind) && typeof item.id === 'string')) return null;
+    return draft;
+  } catch { return null; }
+}
+
+function clearDraft(project?: Project) {
+  try {
+    const key = draftKey(project);
+    if (key) sessionStorage.removeItem(key);
+  } catch { /* The in-memory form remains usable without storage. */ }
+}
+
 interface Props {
   state: ReturnType<typeof useProjects>;
   items: ProjectItems;
@@ -34,6 +66,35 @@ export function ProjectDialog({ state, items, onSelect, loading, incomplete }: P
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [leaving, setLeaving] = useState<'close' | 'list'>();
+  const [restored, setRestored] = useState(false);
+  const [stored, setStored] = useState(false);
+  const [baseRevision, setBaseRevision] = useState(0);
+  const dirty = form !== null && JSON.stringify(form) !== JSON.stringify(projectBody(editing));
+  const prompt = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (leaving) prompt.current?.focus();
+  }, [leaving]);
+
+  function change(next: ProjectBody) {
+    setForm(next);
+    const key = draftKey(editing);
+    if (!key) return;
+    try {
+      if (JSON.stringify(projectBody(editing)) === JSON.stringify(next)) sessionStorage.removeItem(key);
+      else sessionStorage.setItem(key, JSON.stringify({ revision: baseRevision, body: next }));
+      setStored(true);
+    } catch { setStored(false); }
+  }
+
+  function leave(target: 'close' | 'list', decision?: 'keep' | 'discard') {
+    if (busy) return;
+    if (dirty && !decision) { setLeaving(target); return; }
+    if (decision === 'discard') clearDraft(editing);
+    setLeaving(undefined);
+    if (target === 'close') setPicker(false);
+    else setForm(null);
+  }
   useEffect(() => {
     const dialog = ref.current!;
     if (dialog.showModal) dialog.showModal();
@@ -43,36 +104,40 @@ export function ProjectDialog({ state, items, onSelect, loading, incomplete }: P
 
   function edit(project?: Project) {
     setEditing(project);
-    if (project) {
-      const { name, goal, findings, conflicts, questions, entries } = project;
-      setForm({ name, goal, findings, conflicts, questions, entries });
-    } else setForm(blank);
-    setConflict(false);
-    setError('');
+    const draft = readDraft(project);
+    const outdated = !!draft && draft.revision !== (project?.revision ?? 0);
+    setForm(draft?.body ?? projectBody(project));
+    setBaseRevision(draft?.revision ?? project?.revision ?? 0);
+    setRestored(!!draft);
+    setStored(!!draft);
+    setConflict(outdated);
+    setError(outdated ? '이 초안을 쓰는 동안 다른 화면에서 프로젝트를 수정했습니다. 원본을 덮어쓰지 않고 사본에 저장할 수 있어요.' : '');
     setSearch('');
     setConfirmDelete(false);
     if (ref.current) ref.current.scrollTop = 0;
   }
 
-  async function submit(remove = false) {
-    if (busy || !form || confirmDelete !== remove) return;
+  async function submit(remove = false, copy = false) {
+    if (busy || !form || confirmDelete !== remove || (conflict && !copy)) return;
     setBusy(true);
     try {
-      const remaining = (projects ?? []).filter(item => item.id !== editing?.id);
+      const remaining = (projects ?? []).filter(item => copy || item.id !== editing?.id);
       if (remove && editing) {
         await deleteProject(editing);
+        clearDraft(editing);
         setProjects(remaining);
         if (state.active?.id === editing.id) onSelect();
         else setForm(null);
       } else {
-        const saved = await saveProject(form, editing);
+        const saved = await saveProject(form, copy ? undefined : editing);
+        clearDraft(editing);
         setProjects([saved, ...remaining]);
         onSelect(saved.id, saved.entries[0]?.kind);
       }
     } catch (cause) {
       const status = (cause as { response?: { status?: number } }).response?.status;
-      setConflict(status === 409);
-      setError(status === 409 ? '다른 화면에서 수정된 프로젝트입니다. 변경한 내용을 따로 복사한 후 새로 불러오세요.'
+      setConflict(conflict || status === 409);
+      setError(status === 409 ? '다른 화면에서 수정된 프로젝트입니다. 변경한 내용을 사본으로 저장할 수 있어요.'
         : '저장하지 못했습니다. 연결할 자료와 네트워크 상태를 확인해 주세요.');
       setConfirmDelete(false);
     } finally { setBusy(false); }
@@ -82,10 +147,16 @@ export function ProjectDialog({ state, items, onSelect, loading, incomplete }: P
   const rows = items[kind].filter(e => !search.trim() || e.title.toLowerCase().includes(search.trim().toLowerCase()));
   return (
     <dialog ref={ref} className="library-dialog project-dialog" aria-labelledby="project-title"
-      onCancel={e => { e.preventDefault(); if (!busy) setPicker(false); }}>
+      onCancel={e => { e.preventDefault(); if (leaving) setLeaving(undefined); else leave('close'); }}>
       <header><h2 id="project-title">{form ? editing ? '프로젝트 편집' : '새 프로젝트' : '연구 프로젝트'}</h2>
-        <button type="button" aria-label="닫기" disabled={busy} onClick={() => setPicker(false)}>×</button>
+        <button type="button" aria-label="닫기" disabled={busy} onClick={() => leave('close')}>×</button>
       </header>
+      {leaving && <div role="alert" className="project-leave" tabIndex={-1} ref={prompt}>
+        <strong>아직 프로젝트에 저장하지 않은 내용이 있어요.</strong>
+        <button type="button" onClick={() => setLeaving(undefined)}>계속 편집</button>
+        {stored && <button type="button" onClick={() => leave(leaving, 'keep')}>이 탭에 초안 남기기</button>}
+        <button type="button" onClick={() => leave(leaving, 'discard')}>변경 버리기</button>
+      </div>}
       {!projects ? state.failed ? <p role="alert">프로젝트를 불러오지 못했습니다. <button onClick={state.retry}>다시 시도</button></p> :
         <p role="status">프로젝트 불러오는 중…</p> : !form ? (
         <>
@@ -102,12 +173,13 @@ export function ProjectDialog({ state, items, onSelect, loading, incomplete }: P
         </>
       ) : (
         <form onSubmit={e => { e.preventDefault(); void submit(); }}>
-          <fieldset disabled={busy}>
+          <fieldset disabled={busy || !!leaving}>
+            {restored && dirty && <p role="status">이 탭에서 작성하던 초안을 복원했어요.</p>}
             <label>프로젝트 이름<input type="text" required maxLength={140} value={form.name}
-              onChange={e => setForm({ ...form, name: e.target.value })} placeholder="예) 검색 품질과 비용 비교" /></label>
+              onChange={e => change({ ...form, name: e.target.value })} placeholder="예) 검색 품질과 비용 비교" /></label>
             {fields.map(([key, label, max]) => (
               <label key={key}>{label}<textarea rows={2} value={form[key]} maxLength={max}
-                onChange={e => setForm({ ...form, [key]: e.target.value })} /></label>
+                onChange={e => change({ ...form, [key]: e.target.value })} /></label>
             ))}
             <h3>연결한 자료 {selected.size}건</h3>
             <div className="project-kinds">{categories.map(key => (
@@ -122,24 +194,28 @@ export function ProjectDialog({ state, items, onSelect, loading, incomplete }: P
               {rows.map(row => {
                 const entry = { kind, id: row.id };
                 const checked = selected.has(keyOf(entry));
-                return <label key={row.id}><input type="checkbox" checked={checked} onChange={() => setForm({
+                return <label key={row.id}><input type="checkbox" checked={checked} onChange={() => change({
                   ...form, entries: checked ? form.entries.filter(e => keyOf(e) !== keyOf(entry)) : [...form.entries, entry],
                 })} />{row.title}</label>;
               })}
               {!rows.length && !loading && <p>표시할 자료가 없습니다.</p>}
             </div>
             {error && <p role="alert">{error}
-              {conflict && <button type="button" onClick={() => { setForm(null); state.retry(); }}>
-                작성 내용 버리고 목록 새로고침
-              </button>}
+              {conflict && <>
+                <button type="button" disabled={!form.name.trim() || selected.size > 500}
+                  onClick={() => void submit(false, true)}>사본으로 저장</button>
+                <button type="button" onClick={() => { clearDraft(editing); setForm(null); state.retry(); }}>
+                  작성 내용 버리고 목록 새로고침
+                </button>
+              </>}
             </p>}
             {confirmDelete ? <div role="alert">프로젝트만 삭제합니다. 원래 자료는 남습니다.
               <button type="button" onClick={() => void submit(true)}>삭제 확인</button>
               <button type="button" onClick={() => setConfirmDelete(false)}>취소</button>
             </div> : <div className="project-form-buttons">
-              {editing && <button type="button" onClick={() => setConfirmDelete(true)}>프로젝트 삭제</button>}
-              <button type="button" onClick={() => setForm(null)}>취소</button>
-              <button className="project-primary" type="submit" disabled={!form.name.trim() || selected.size > 500}>
+              {editing && !conflict && <button type="button" onClick={() => setConfirmDelete(true)}>프로젝트 삭제</button>}
+              <button type="button" onClick={() => leave('list')}>취소</button>
+              <button className="project-primary" type="submit" disabled={conflict || !form.name.trim() || selected.size > 500}>
                 {busy ? '저장 중…' : '프로젝트 저장'}
               </button>
             </div>}
@@ -164,7 +240,13 @@ export function ProjectOverview({ project, clear, onQuestion, open }: {
           {fields.slice(1).map(([key, label]) => project[key] && (
             <div key={key}><h3>{label}</h3><p>{project[key]}</p></div>
           ))}
-          {project.questions && <button type="button" onClick={() => onQuestion(project.questions)}>질문 초안 열기 →</button>}
+          {project.questions && <>
+            <p>목표와 메모를 편집할 수 있는 초안으로 가져옵니다. 연결 자료 원문은 포함되지 않아요.</p>
+            <button type="button" onClick={() => onQuestion([
+              `프로젝트 · ${project.name}`,
+              ...fields.filter(([key]) => project[key]).map(([key, label]) => `${label}\n${project[key]}`),
+            ].join('\n\n'))}>질문 초안 열기 →</button>
+          </>}
         </details>
       )}
       <button type="button" onClick={open}>프로젝트 및 연결 자료 관리 →</button>

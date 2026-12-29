@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import HomeWorkspace from '../components/home/HomeWorkspace';
-import { fetchRecommendationNotifications } from '../api/recommendations';
+import { fetchRecommendationNotifications, mutateRecommendation } from '../api/recommendations';
 import { fetchMyConversations } from '../api/conversations';
 import { fetchMyReviewSessions } from '../api/me';
 import { relativeLabel } from '../components/home/homeTime';
@@ -31,6 +31,7 @@ const authState = vi.hoisted(() => ({
 
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => authState }));
 vi.mock('../api/recommendations', () => ({
+  mutateRecommendation: vi.fn().mockResolvedValue({ tracked: true }),
   fetchRecommendationNotifications: vi.fn().mockResolvedValue({
     items: [{
       canonical_key: 'rec-1', final_rank: 1, display_position: 1, seen: false,
@@ -179,6 +180,58 @@ describe('HomeWorkspace', () => {
     const link = await within(nav).findByRole('link', { name: /LightRAG 비교/ });
     expect(link.getAttribute('href')).toBe('/c/conv-9');
     expect(within(nav).queryByText('graph retrieval augmented generation')).toBeNull();
+  });
+
+  it('continues the actual conversation and sends a course directly to its own page', async () => {
+    vi.mocked(fetchMyConversations).mockClear().mockResolvedValueOnce([
+      { id: 'd9', title: '실험 범위', last_intent: 'search', updated_at: new Date().toISOString(), turn_count: 3 },
+    ]);
+    sessionStorage.setItem('jh.composerDraft:reply:jiseong:/c/d9', '조건별 차이는?');
+    renderHome();
+    const main = within(screen.getByRole('main'));
+    expect(await main.findByRole('link', { name: /실험 범위.*조건별 차이는/ })).toHaveAttribute('href', '/c/d9');
+    expect(main.getByRole('link', { name: /저장한 논문 열기/ })).toHaveAttribute('href', '/mypage?library=saved');
+    expect(screen.getByRole('link', { name: /GraphRAG 입문/ })).toHaveAttribute('href', '/curriculum?course=c1');
+    expect(fetchMyConversations).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the working lists when history fails and offers recovery', async () => {
+    vi.mocked(fetchMyConversations).mockRejectedValueOnce(new Error('unavailable'));
+    renderHome();
+    expect(await screen.findByText('대화 기록을 불러오지 못했어요.')).toBeVisible();
+    expect(screen.getByRole('link', { name: /저장한 논문 열기/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '기록 다시 불러오기' }));
+    expect(screen.queryByText('대화 기록을 불러오지 못했어요.')).toBeNull();
+  });
+
+  it('opens the reserve, drafts a question and lets the reader undo recommendation feedback', async () => {
+    const onSearch = renderHome();
+    fireEvent.click(await screen.findByRole('button', { name: '추천 전체 보기' }));
+    expect(fetchRecommendationNotifications).toHaveBeenCalledWith(12, expect.anything());
+    fireEvent.click(screen.getByRole('button', { name: '질문 작성' }));
+    expect(screen.getByRole('textbox')).toHaveValue('「Dynamic Graph RAG with Event-Centric Reasoning」 논문을 찾아서 연구 방법과 한계를 설명해 줘.');
+    expect(onSearch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('추천 조정'));
+    fireEvent.click(screen.getByRole('button', { name: '숨기기' }));
+    fireEvent.click(await screen.findByRole('button', { name: '실행 취소' }));
+    expect(mutateRecommendation).toHaveBeenLastCalledWith(expect.objectContaining({
+      canonical_key: 'rec-1', run_id: 'run-1', action: 'undo', undo_action: 'hide',
+    }));
+  });
+
+  it('does not expose recommendations from a previous account after a failed sign-in refresh', async () => {
+    const view = () => <MemoryRouter><HomeWorkspace attemptedQuery="" onSearch={vi.fn()}
+      guidanceMessage={null} guidanceSticky={false} onQueryChange={vi.fn()} /></MemoryRouter>;
+    const { rerender } = render(view());
+    expect(await screen.findByText('Dynamic Graph RAG with Event-Centric Reasoning')).toBeVisible();
+    authState.isAuthenticated = false;
+    rerender(view());
+    vi.mocked(fetchRecommendationNotifications).mockRejectedValueOnce(new Error('unavailable'));
+    localStorage.setItem('username', 'new-user');
+    authState.isAuthenticated = true;
+    rerender(view());
+    expect(await screen.findByText('추천을 불러오지 못했어요.')).toBeVisible();
+    expect(screen.queryByText('Dynamic Graph RAG with Event-Centric Reasoning')).toBeNull();
   });
 
   it('shows the hero face close-up next to the eyebrow', () => {

@@ -111,3 +111,21 @@
   .project-branch { grid-template-columns: 1fr; gap: 0; }
   .project-branch div { margin-left: 16px; }
 }
+
+.project-dialog .project-leave {
+  position: sticky;
+  top: 36px;
+  z-index: 2;
+  padding: 14px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: var(--ws-paper);
+  border: 1px solid var(--ws-accent);
+  box-shadow: 0 6px 20px #15234e14;
+}
+.project-leave strong { display: block; margin-bottom: 6px; font-size: 15px; }
+.project-leave button { min-height: 42px; }
+.project-dialog fieldset:disabled { opacity: .65; }
+
+.ws-library .project-leave button:first-of-type { background: var(--ws-wash); }
+.ws-library .project-leave button:last-of-type { color: var(--danger); }

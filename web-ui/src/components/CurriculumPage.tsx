@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useCurriculum } from '../hooks/useCurriculum';
 import CourseSidebar from './curriculum/CourseSidebar';
@@ -6,7 +6,10 @@ import ModuleView from './curriculum/ModuleView';
 import CurriculumDetailPanel from './curriculum/CurriculumDetailPanel';
 import { openPaperViewer, viewerHrefForPaper } from '../utils/blogPaperReference';
 import { paramsWithSelection } from './curriculum/params';
+import { forgetSelection, lastSelection, rememberSelection, type Selection } from './curriculum/memory';
 import './CurriculumPage.css';
+
+type Panel = 'courses' | 'module' | 'paper';
 
 export default function CurriculumPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -15,88 +18,135 @@ export default function CurriculumPage() {
     courseDetail, selectedCourseId, selectedModuleId, selectedPaperId,
     handleSelectCourse, setSelectedModuleId, setSelectedPaperId,
   } = cur;
-
-  // The URL seeds the selection once, on mount; after that the selection writes
-  // to the URL. Latched like MyPage's restoredFromUrl: this effect must never
-  // react to its own writes.
+  const [initial] = useState(() => {
+    const course = searchParams.get('course');
+    const module = searchParams.get('module');
+    const paper = searchParams.get('paper');
+    // Explicit lesson links always win over an earlier visit to this course.
+    return !module && !paper ? lastSelection(course) ?? { course, module, paper } : { course, module, paper };
+  });
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const activePanel = !selectedCourseId ? 'courses' : panel ?? (cur.selectedPaper ? 'paper' : 'module');
+  const workspace = useRef<HTMLDivElement>(null);
+  const pendingSelection = useRef<Selection | null>(initial);
   const seededCourse = useRef(false);
+
+  function showPanel(next: Panel | null) {
+    setPanel(next);
+    if (window.matchMedia?.('(max-width: 1000px)').matches) {
+      window.requestAnimationFrame(() => {
+        workspace.current?.focus({ preventScroll: true });
+        workspace.current?.scrollIntoView?.({ block: 'start' });
+      });
+    }
+  }
+
   useEffect(() => {
     if (seededCourse.current) return;
     seededCourse.current = true;
-    const course = searchParams.get('course');
-    if (course) handleSelectCourse(course);
-  }, [searchParams, handleSelectCourse]);
+    if (initial.course) handleSelectCourse(initial.course);
+  }, [initial, handleSelectCourse]);
 
-  // Module and paper can only be applied once the course detail is here — and
-  // handleSelectCourse auto-selects the first module when it lands, so the URL's
-  // choice has to be applied after that, once.
-  const seededDetail = useRef<string | null>(null);
+  // Applying URL or remembered IDs must wait until the hook's first-module default has landed.
+  // Consume each pending choice once, so our own URL changes never trigger another load.
   useEffect(() => {
-    if (!courseDetail || seededDetail.current === courseDetail.id) return;
-    seededDetail.current = courseDetail.id;
-    if (courseDetail.id !== searchParams.get('course')) return;
-    const module = searchParams.get('module');
-    const paper = searchParams.get('paper');
-    if (module) setSelectedModuleId(module);
+    if (!courseDetail || courseDetail.id !== selectedCourseId) return;
+    const pending = pendingSelection.current;
+    if (!pending && searchParams.get('course') === courseDetail.id) return;
+    pendingSelection.current = null;
+    const requested = pending?.course === courseDetail.id ? pending : null;
+    const lessons = courseDetail.modules;
+    const current = lessons.find(item => item.id === requested?.module)
+      ?? lessons.find(item => requested?.paper && item.topics?.some(topic => topic.papers.some(paper => paper.id === requested.paper)))
+      ?? lessons[0];
+    const paper = requested?.paper && current && (!current.topics || current.topics.some(topic =>
+      topic.papers.some(item => item.id === requested.paper))) ? requested.paper : null;
+    if (current && (requested?.module || paper)) setSelectedModuleId(current.id);
     if (paper) setSelectedPaperId(paper);
-  }, [courseDetail, searchParams, setSelectedModuleId, setSelectedPaperId]);
+    const selection = { course: courseDetail.id, module: current?.id ?? null, paper };
+    rememberSelection(selection);
+    setSearchParams(prev => paramsWithSelection(prev, selection), { replace: true });
+  }, [courseDetail, selectedCourseId, searchParams, setSelectedModuleId, setSelectedPaperId, setSearchParams]);
 
-  const writeSelection = useCallback((selection: { course: string | null; module: string | null; paper: string | null }) => {
-    setSearchParams((prev) => paramsWithSelection(prev, selection), { replace: true });
-  }, [setSearchParams]);
+  function writeSelection(selection: Selection) {
+    rememberSelection(selection);
+    setSearchParams(prev => paramsWithSelection(prev, selection), { replace: true });
+  }
 
-  const onSelectCourse = useCallback((courseId: string) => {
-    // The course row is also the handle for its module sub-tree, so it is
-    // clicked while already open; the hook no-ops then and so must the URL,
-    // or a reload lands on the first module with nothing selected.
-    if (courseId === selectedCourseId && courseDetail) return;
+  function onSelectCourse(courseId: string) {
+    if (courseId === selectedCourseId && courseDetail) {
+      showPanel('module');
+      return;
+    }
+    const selection = lastSelection(courseId) ?? { course: courseId, module: null, paper: null };
+    pendingSelection.current = selection;
+    showPanel(null);
     handleSelectCourse(courseId);
-    writeSelection({ course: courseId, module: null, paper: null });
-  }, [handleSelectCourse, writeSelection, selectedCourseId, courseDetail]);
+    setSearchParams(prev => paramsWithSelection(prev, selection), { replace: true });
+  }
 
-  const onSelectModule = useCallback((moduleId: string) => {
+  function onSelectModule(moduleId: string) {
     setSelectedModuleId(moduleId);
-    // The hook keeps the paper across a module change; the URL does not, and a
-    // paper from another module has no business staying open under this one.
     setSelectedPaperId(null);
     writeSelection({ course: selectedCourseId, module: moduleId, paper: null });
-  }, [setSelectedModuleId, setSelectedPaperId, writeSelection, selectedCourseId]);
+    showPanel('module');
+  }
 
-  const onSelectPaper = useCallback((paperId: string) => {
+  function onSelectPaper(paperId: string) {
     setSelectedPaperId(paperId);
     writeSelection({ course: selectedCourseId, module: selectedModuleId, paper: paperId });
-  }, [setSelectedPaperId, writeSelection, selectedCourseId, selectedModuleId]);
+    showPanel('paper');
+  }
+
+  const moduleIndex = courseDetail?.modules.findIndex(item => item.id === selectedModuleId) ?? -1;
+  const nextModule = moduleIndex >= 0 ? courseDetail?.modules[moduleIndex + 1] : null;
 
   return (
-    <div className="curriculum-page">
-      <div className="curriculum-header">
-        <div className="curriculum-header-left">
-          <Link className="curriculum-back-btn" to="/mypage">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14" style={{ marginRight: 4, verticalAlign: 'middle' }} aria-hidden="true">
-              <polyline points="15 18 9 12 15 6" />
-            </svg>
-            마이페이지
-          </Link>
-          <h1 className="curriculum-header-title">학습 커리큘럼</h1>
-        </div>
-      </div>
+    <main id="main" tabIndex={-1} className="curriculum-page">
+      <header className="curriculum-header">
+        <Link className="curriculum-back-btn" to="/mypage"><span aria-hidden="true">←</span> 마이페이지</Link>
+        <h1 className="curriculum-header-title">학습 커리큘럼</h1>
+        {courseDetail && cur.progressStats && (
+          <div className="curriculum-location">
+            <strong>{courseDetail.name}</strong>
+            <span>전체 {cur.progressStats.total}편 중 {cur.progressStats.read}편 읽음 · {cur.progressStats.percent}%</span>
+          </div>
+        )}
+      </header>
 
       {cur.saveNotice && (
         <div className="curriculum-save" role={cur.saveNotice.status === 'failed' ? 'alert' : 'status'}>
           {cur.saveNotice.status === 'saving' && '리뷰 저장 중…'}
           {cur.saveNotice.status === 'saved' && cur.saveNotice.id && (
-            <Link to={`/mypage?bookmark=${encodeURIComponent(cur.saveNotice.id)}`} state={{ fromLibrary: 'saved' }}>
+            <Link to={'/mypage?bookmark=' + encodeURIComponent(cur.saveNotice.id)} state={{ fromLibrary: 'saved' }}>
               저장한 리뷰 열기 →
             </Link>
           )}
           {cur.saveNotice.status === 'failed' && (
             <>리뷰는 완료됐지만 저장하지 못했습니다. <button onClick={cur.saveReport}>저장 다시 시도</button></>
           )}
-          {cur.saveNotice.status === 'startError' && '리뷰 요청을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요.'}
-          {cur.saveNotice.status !== 'saving' && <button onClick={cur.dismissReview}>닫기</button>}
+          {cur.saveNotice.status === 'startError' && '분석을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요.'}
+          {['saved', 'startError'].includes(cur.saveNotice.status) && <button onClick={cur.dismissReview}>닫기</button>}
         </div>
       )}
-      <div className="curriculum-content">
+      {cur.listError && (
+        <div className="curriculum-save" role="alert">강의 목록을 불러오지 못했습니다. <button onClick={cur.retryList}>다시 불러오기</button></div>
+      )}
+      {cur.progressError && (
+        <div className="curriculum-save" role="alert">읽음 표시를 저장하지 못해 이전 상태로 되돌렸습니다. 다시 시도해 주세요.</div>
+      )}
+      {selectedCourseId && (
+        <nav aria-label="학습 화면 전환" className="curriculum-switcher">
+          <button aria-current={activePanel === 'courses' ? 'page' : undefined} onClick={() => showPanel('courses')}>코스 목록</button>
+          <button aria-current={activePanel === 'module' ? 'page' : undefined} onClick={() => showPanel('module')}>
+            {cur.selectedModule ? cur.selectedModule.week + '주차 논문' : '주차별 논문'}
+          </button>
+          <button disabled={!courseDetail} aria-current={activePanel === 'paper' ? 'page' : undefined} onClick={() => showPanel('paper')}>
+            {cur.selectedPaper ? '논문 상세' : '강의 소개'}
+          </button>
+        </nav>
+      )}
+      <div ref={workspace} tabIndex={-1} className="curriculum-content" data-panel={activePanel} data-empty={!selectedCourseId}>
         <CourseSidebar
           presetCourses={cur.presetCourses}
           myCourses={cur.myCourses}
@@ -112,18 +162,35 @@ export default function CurriculumPage() {
           onSelectCourse={onSelectCourse}
           onSelectModule={onSelectModule}
           onGenerate={cur.handleGenerate}
-          onFork={cur.handleFork}
-          onDelete={cur.handleDelete}
+          onGenerated={() => showPanel('module')}
+          onFork={async id => {
+            const result = await cur.handleFork(id);
+            if (result?.course_id) showPanel('module');
+            return result;
+          }}
+          onDelete={async id => {
+            await cur.handleDelete(id);
+            if (id === selectedCourseId) {
+              pendingSelection.current = null;
+              writeSelection({ course: null, module: null, paper: null });
+              showPanel(null);
+            }
+          }}
           onShare={cur.handleShare}
           onRevokeShare={cur.handleRevokeShare}
           shareMessage={cur.shareMessage}
           getModuleProgress={cur.getModuleProgress}
         />
 
-        {cur.loadingCourse ? (
-          <div className="curriculum-main">
-            <div className="curriculum-loading">코스 불러오는 중...</div>
+        {cur.courseError && selectedCourseId ? (
+          <div className="curriculum-main" role="alert">
+            <h2>강의를 열 수 없습니다</h2>
+            <p>공유받은 강의는 원래 공유 링크에서 확인하세요. 내 강의라면 다시 불러오거나 다른 코스를 선택하세요.</p>
+            <button className="curriculum-detail-action-btn" onClick={() => onSelectCourse(selectedCourseId)}>강의 다시 불러오기</button>
+            <button className="curriculum-back-btn" onClick={() => { forgetSelection(selectedCourseId); showPanel('courses'); }}>코스 목록 보기</button>
           </div>
+        ) : cur.loadingCourse ? (
+          <div className="curriculum-main"><div className="curriculum-loading" role="status">강의 불러오는 중…</div></div>
         ) : (
           <ModuleView
             module={cur.selectedModule}
@@ -133,8 +200,8 @@ export default function CurriculumPage() {
             onToggleRead={cur.handleToggleRead}
             getModuleProgress={cur.getModuleProgress}
             onDeepReviewModule={cur.handleDeepReviewModule}
-            reviewStatus={cur.reviewStatus}
-            reviewingModuleId={cur.reviewingModuleId}
+            review={cur.selectedModule ? cur.reviewFor(null) : undefined}
+            nextModule={nextModule ? { week: nextModule.week, onSelect: () => onSelectModule(nextModule.id) } : undefined}
           />
         )}
 
@@ -142,14 +209,13 @@ export default function CurriculumPage() {
           paper={cur.selectedPaper}
           courseDetail={courseDetail}
           onSearchPaper={cur.handleSearchPaper}
-          onViewPaper={(paper) => openPaperViewer(viewerHrefForPaper(paper, 'curriculum'))}
+          onViewPaper={paper => openPaperViewer(viewerHrefForPaper(paper, 'curriculum'))}
           onDeepReview={cur.handleDeepReviewPaper}
-          reviewStatus={cur.reviewStatus}
-          reviewProgress={cur.reviewProgress}
-          reviewingPaperIds={cur.reviewingPaperIds}
-          reviewingModuleId={cur.reviewingModuleId}
+          read={!!selectedPaperId && cur.readPapers.has(selectedPaperId)}
+          onToggleRead={cur.handleToggleRead}
+          review={cur.selectedPaper ? cur.reviewFor(cur.selectedPaper.id) : undefined}
         />
       </div>
-    </div>
+    </main>
   );
 }

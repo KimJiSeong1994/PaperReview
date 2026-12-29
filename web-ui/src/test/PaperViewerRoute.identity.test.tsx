@@ -12,11 +12,11 @@ vi.mock('../components/mypage/PaperViewerPanel', () => ({
   default: ({ bookmarkDetail, bookmarkId, highlights, initialPage, onPageChange, onAskSelection }: {
     bookmarkDetail: { papers: unknown[] }; bookmarkId?: string; highlights?: unknown[]; initialPage?: number;
     onPageChange?: (page: number) => void;
-    onAskSelection?: (text: string, action: 'explain' | 'translate') => void;
+    onAskSelection?: (text: string, action: 'explain' | 'translate', pages: string) => void;
   }) => (
     <><div data-testid="viewer-paper">{JSON.stringify({ paper: bookmarkDetail.papers[0], bookmarkId, highlights, initialPage })}</div>
       <button type="button" onClick={() => onPageChange?.(9)}>go page 9</button>
-      <button type="button" onClick={() => onAskSelection?.('chosen source sentence', 'translate')}>translate selected</button></>
+      <button type="button" onClick={() => onAskSelection?.('chosen source sentence', 'translate', '7–8')}>translate selected</button></>
   ),
 }));
 
@@ -93,9 +93,13 @@ describe('recommendation viewer identity handoff', () => {
       <Route path="/" element={<Probe />} />
     </Routes></MemoryRouter>);
     await screen.findByRole('link', { name: '저장 메모 열기' });
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main');
     fireEvent.click(screen.getByRole('button', { name: 'translate selected' }));
     const [path, state] = JSON.parse(screen.getByTestId('location').textContent!);
     expect(path).toBe('/');
+    expect(state.researchDraft).toContain('DOI 10.2/exact');
+    expect(state.researchDraft).toContain('PDF 7–8쪽');
+    expect(state.run).toBeUndefined();
     expect(state).toMatchObject({
       researchDraft: expect.stringContaining('chosen source sentence'),
       researchRef: { kind: 'bookmark', id: 'bm', title: 'Exact' },

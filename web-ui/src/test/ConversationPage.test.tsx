@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ConversationPage from '../components/conversation/ConversationPage';
-import { fetchConversation, streamTurn, type TurnStreamHandlers } from '../api/conversations';
+import { fetchConversation, stopTurn, streamTurn, type TurnStreamHandlers } from '../api/conversations';
 import { getReviewReport, getReviewStatus } from '../api/client';
 import type { Paper } from '../types';
 
@@ -25,6 +25,7 @@ vi.mock('../contexts/AuthContext', () => ({
 vi.mock('../api/conversations', () => ({
   fetchConversation: vi.fn(),
   streamTurn: vi.fn(),
+  stopTurn: vi.fn(),
   createConversation: vi.fn(),
   fetchMyConversations: vi.fn().mockResolvedValue([
     { id: 'conv-1', title: '그래프 RAG', updated_at: new Date().toISOString(), turn_count: 1, last_intent: null },
@@ -34,7 +35,7 @@ vi.mock('../api/conversations', () => ({
 const reviewApi = vi.hoisted(() => ({
   getReviewStatus: vi.fn(),
   getReviewReport: vi.fn(),
-  getVerificationDetail: vi.fn(),
+  getVerificationDetail: vi.fn().mockResolvedValue(null),
   generatePoster: vi.fn(),
   generatePosterDirect: vi.fn(),
   downloadPosterPdf: vi.fn(),
@@ -127,6 +128,26 @@ describe('ConversationPage', () => {
     act(() => { live!.onError('잠시 후 다시 시도', false); });
     fireEvent.click(screen.getByRole('button', { name: /다시 시도/ }));
     expect(calls[1][4]).toMatchObject({ id: 'bk4' });
+  });
+
+  it('recovers a rejected source for editing and refreshes without resending it', async () => {
+    renderPage({ libraryDraft: '비교할 근거', researchRef: { kind: 'review', id: 'r4', title: '기존 리뷰' } });
+    const input = await screen.findByRole('textbox', { name: '이어서 물어보세요' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    act(() => {
+      live!.onSourceRejected?.();
+      live!.onError('선택한 자료를 다시 확인해 주세요.', false);
+    });
+    expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull();
+    fireEvent.change(input, { target: { value: '새 질문' } });
+    fireEvent.click(screen.getByRole('button', { name: '질문 수정' }));
+    expect(input).toHaveValue('새 질문');
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: '질문 수정' }));
+    expect(input).toHaveValue('비교할 근거');
+    expect(screen.getByRole('group', { name: '이번 질문의 근거' })).toHaveTextContent('기존 리뷰');
+    await waitFor(() => expect(fetchConversation).toHaveBeenCalledTimes(2));
+    expect(streamTurn).toHaveBeenCalledTimes(1);
   });
 
   it('detaches a suggested source before the user submits', async () => {
@@ -339,12 +360,90 @@ describe('ConversationPage', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('checks an interrupted stream once and recovers the saved answer without another POST', async () => {
+    renderPage();
+    await waitFor(() => expect(live).toBeTruthy());
+    act(() => {
+      live!.onAccepted!('a2', 2);
+      live!.onDelta('부분 답변');
+      live!.onInterrupted!();
+      live!.onError('연결이 끊어졌어요.', true);
+    });
+    vi.mocked(fetchConversation).mockResolvedValueOnce({
+      id: 'conv-1', title: '그래프 RAG', created_at: '', updated_at: '',
+      turns: [
+        { id: 'u1', seq: 1, role: 'user', content: '그래프 RAG', blocks: [], intent: null, status: 'done', created_at: '' },
+        { id: 'a2', seq: 2, role: 'assistant', content: '이미 저장된 답변', blocks: [], intent: null, status: 'done', created_at: '' },
+      ],
+    });
+    fireEvent.click(screen.getByRole('button', { name: '답변 상태 확인' }));
+    expect(await screen.findByText('이미 저장된 답변')).toBeTruthy();
+    expect(streamTurn).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps a question when a different tab sent the same words about another source', async () => {
+    renderPage({ libraryDraft: '요약해 줘', researchRef: { kind: 'bookmark', id: 'saved-a', title: '첫 자료' } });
+    const input = await screen.findByRole('textbox', { name: '이어서 물어보세요' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    act(() => {
+      live!.onInterrupted?.();
+      live!.onError('연결 종료', true);
+    });
+    vi.mocked(fetchConversation).mockResolvedValueOnce({
+      id: 'conv-1', title: '그래프 RAG', created_at: '', updated_at: '',
+      turns: [{ id: 'other', seq: 2, role: 'user', content: '요약해 줘', intent: null, status: 'done',
+        blocks: [{ type: 'research_ref', kind: 'bookmark', id: 'saved-b' }], created_at: '' }],
+    });
+    fireEvent.click(screen.getByRole('button', { name: '답변 상태 확인' }));
+    fireEvent.click(await screen.findByRole('button', { name: '질문 수정' }));
+    expect(input).toHaveValue('요약해 줘');
+    expect(screen.getByRole('group', { name: '이번 질문의 근거' })).toHaveTextContent('첫 자료');
+    expect(streamTurn).toHaveBeenCalledTimes(1);
+  });
+
+  it('restores an expired account’s question and selected source without posting it automatically', async () => {
+    storage.set('username', 'alice');
+    const ref = { kind: 'review', id: 'r4', title: '관련 리뷰' };
+    renderPage({ libraryDraft: '자료 질문', researchRef: ref });
+    const box = await screen.findByRole('textbox', { name: '이어서 물어보세요' });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    storage.delete('username');
+    act(() => {
+      live!.onAuthExpired!();
+      live!.onError('로그인 만료', false);
+    });
+    const key = `jh.composerDraft:reply:alice:${window.location.pathname}`;
+    expect(sessionStorage.getItem(key)).toBe('자료 질문');
+    expect(JSON.parse(sessionStorage.getItem(key + ':source')!)).toEqual(ref);
+    expect(streamTurn).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem(key.replace('alice', 'guest'))).toBeNull();
+  });
+
+  it('waits for a turn id before stopping and never claims success on a failed cancellation', async () => {
+    renderPage();
+    await waitFor(() => expect(live).toBeTruthy());
+    vi.mocked(stopTurn).mockClear().mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(screen.getByRole('button', { name: '중단' }));
+    expect(stopTurn).not.toHaveBeenCalled();
+    expect(screen.queryByText('중단됨')).toBeNull();
+    act(() => live!.onAccepted!('a-2', 2));
+    expect(await screen.findByRole('alert')).toHaveTextContent('중단 여부를 확인하지 못했어요');
+    expect(screen.queryByText('중단됨')).toBeNull();
+    expect(stopTurn).toHaveBeenCalledWith('conv-1', 'a-2');
+  });
+
   it('keeps the composer usable after 중단', async () => {
     renderPage();
     await screen.findByRole('heading', { name: '그래프 RAG' });
-    act(() => live!.onDelta('부분 답변'));
+    vi.mocked(stopTurn).mockResolvedValueOnce({ ok: true });
+    act(() => {
+      live!.onAccepted!('assistant-2', 2);
+      live!.onDelta('부분 답변');
+    });
     fireEvent.click(screen.getByRole('button', { name: '중단' }));
-    expect(screen.getByText('중단됨')).toBeTruthy();
+    expect(await screen.findByText('중단됨')).toBeTruthy();
+    expect(stopTurn).toHaveBeenCalledWith('conv-1', 'assistant-2');
     const box = screen.getByRole('textbox', { name: '이어서 물어보세요' });
     fireEvent.change(box, { target: { value: '다른 질문' } });
     expect(screen.getByRole('button', { name: '보내기' })).not.toBeDisabled();

@@ -1402,3 +1402,21 @@
   .conv-shell .conv-toggle { min-height: 44px; }
   .conv-shell .conv-export { display: inline-flex; }
 }
+
+.conv-comparison {
+  max-height: min(22vh, 180px);
+  overflow-y: auto;
+  padding: 4px 0;
+  font-size: 13px;
+  color: var(--text-soft);
+  border-bottom: var(--home-line);
+}
+.conv-comparison > div { display: flex; align-items: center; gap: 8px; }
+.conv-comparison strong, .conv-comparison button { color: var(--indigo); flex: none; }
+.conv-comparison div span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.conv-comparison button { background: transparent; min-height: 36px; border: none; font-weight: 600; cursor: pointer; }
+.conv-comparison button:hover { text-decoration: underline; }
+.conv-comparison button:disabled { opacity: .55; cursor: default; }
+@media (pointer: coarse) {
+  .conv-cite { min-width: 32px; min-height: 32px; }
+}

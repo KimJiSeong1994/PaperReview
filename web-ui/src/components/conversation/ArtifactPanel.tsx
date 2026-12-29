@@ -2,6 +2,7 @@ import { lazy, Suspense, useLayoutEffect, useMemo, useRef } from 'react';
 import LazyLoadErrorBoundary from '../LazyLoadErrorBoundary';
 import type { GraphData, Paper, PaperPdfBlock, PdfHighlightsBlock, SearchResultsBlock } from '../../types';
 import ReviewTab from './ReviewTab';
+import { usePosterPreview } from './usePosterPreview';
 import { searchLabel } from './conversationBlocks';
 
 import EvidencePanel from './EvidencePanel';
@@ -40,6 +41,7 @@ const TAB_LABEL: Partial<Record<ArtifactTab, string>> = { evidence: '답변 근�
 
 /** One source set powers citation details, full list and relationship map. */
 function ArtifactPanel({ wide, previous, onInsertNumber, context, resultSeq, search, graph, graphPending, review, pdf, pdfKey, tab, onTab, selectedPaper, onSelect, onClose }: ArtifactPanelProps) {
+  const posterPreview = usePosterPreview(review?.sessionId);
   const papers = useMemo(() => search?.papers ?? [], [search]);
   const tabs: ArtifactTab[] = [
     ...(search && context.cited.length > 0 ? ['evidence' as const] : []),
@@ -145,7 +147,7 @@ function ArtifactPanel({ wide, previous, onInsertNumber, context, resultSeq, sea
             </LazyLoadErrorBoundary>
           </div>
         ) : tab === 'review' && review ? (
-          <ReviewTab key={review.sessionId} sessionId={review.sessionId} title={review.title} />
+          <ReviewTab posterPreview={posterPreview} key={review.sessionId} sessionId={review.sessionId} title={review.title} />
         ) : !search ? (
           <p className="conv-artifact-empty">검색 결과가 생기면 관계 그래프와 목록이 여기에 열립니다.</p>
         ) : tab === 'evidence' || tab === 'list' ? (

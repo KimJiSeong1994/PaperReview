@@ -64,3 +64,14 @@ React, TypeScript and existing CSS only. Preserve SSE, citation numbering, bookm
 
 ## Open questions
 - Check whether researchers prefer the latest exchange or their last reading position when returning to an unchanged conversation.
+
+## Continuing a research task
+
+- Prefer the latest server conversation on the signed-in home. A past device query opens an editable draft. Treat unavailable history separately from an empty account.
+- A saved source is identified by its owned record ID. When readers explicitly add search papers, bind their ranks to the latest completed search turn. Keep quoted numbers inert until selected. Reject stale comparisons and let the reader edit the question. Preserve the distinction between a review reference, a bookmark reference and a numbered search result.
+- The graph keeps selected or cited papers with no visible link in a separate set of buttons. A missing edge makes no claim about the relevance of the paper.
+- Verify an interrupted reply with the server before resending it. A stopped reply retains its partial text and stays outside subsequent model context. A temporary verification failure leaves the current page available for recovery.
+- Preserve library search terms in a bounded, account-scoped in-memory history. Keep those terms out of links and router state. Session drafts for projects and highlight edits remain scoped to the owner and record. Retain the original project revision and offer a copy on conflict.
+- For a long PDF quotation, show the length and let the reader choose the excerpt before carrying it into a draft. Include the page reference where available.
+- Direct and saved reviews share report, evidence and poster navigation when supported. Distinguish a completed analysis from an unsaved result. Opening a saved result must never start another review.
+- Validate the return path with signed-in, expired and read-only examples at desktop and narrow mobile widths. Include browser back, keyboard dismissal, failed saves and distinct accounts in regression coverage.

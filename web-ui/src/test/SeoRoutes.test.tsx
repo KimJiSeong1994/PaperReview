@@ -400,7 +400,7 @@ Content after the formula.`,
       </Routes>,
     );
 
-    expect(await screen.findByText('missing')).toBeInTheDocument();
+    expect(await screen.findByText('이 글은 공개되지 않았거나 삭제되었습니다.')).toBeInTheDocument();
     await waitFor(() => {
       expect(document.head.querySelector('meta[name="robots"]')).toHaveAttribute(
         'content',
@@ -435,7 +435,7 @@ Content after the formula.`,
       </Routes>,
     );
 
-    expect(await screen.findByText('Network Error')).toBeInTheDocument();
+    expect(await screen.findByText('글을 불러오지 못했습니다. 다시 시도해 주세요.')).toBeInTheDocument();
     await waitFor(() => {
       const robots = document.head.querySelector('meta[name="robots"]');
       expect(robots?.getAttribute('content') ?? '').not.toContain('noindex');

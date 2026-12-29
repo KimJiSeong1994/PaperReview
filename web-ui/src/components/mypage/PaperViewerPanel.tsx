@@ -48,7 +48,7 @@ export interface PaperViewerPanelProps {
   highlightsSource?: 'saved' | 'temporary';
   initialPage?: number;
   onPageChange?: (page: number) => void;
-  onAskSelection?: (text: string, action: 'explain' | 'translate') => void;
+  onAskSelection?: (text: string, action: 'explain' | 'translate', pages: string) => void;
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────
@@ -89,9 +89,64 @@ function formatAuthors(authors: string[]): string {
 }
 
 function paperExternalUrl(paper: BookmarkPaper): string | null {
-  if (paper.doi) return `https://doi.org/${paper.doi}`;
-  if (paper.url) return paper.url;
+  if (paper.doi) return `https://doi.org/${paper.doi.replace(/^(?:doi:\s*|https?:\/\/(?:dx\.)?doi\.org\/)/i, '')}`;
+  if (paper.arxiv_id) return `https://arxiv.org/abs/${paper.arxiv_id.replace(/^arxiv:/i, '')}`;
+  for (const href of [paper.url, paper.pdf_url]) {
+    if (!href) continue;
+    try {
+      const url = new URL(href);
+      if (url.protocol === 'https:' || url.protocol === 'http:') return url.href;
+    } catch { /* Skip unusable paper metadata. */ }
+  }
   return null;
+}
+
+const EXCERPT_LIMIT = 1200;
+type Excerpt = { text: string; pages: string; action: 'explain' | 'translate' };
+
+function selectionPage(node: Node, fallback: number) {
+  const element = node instanceof Element ? node : node.parentElement;
+  return Number(element?.closest('[data-page]')?.getAttribute('data-page')) || fallback;
+}
+
+function ExcerptDialog({ excerpt, onClose, onAsk }: {
+  excerpt: Excerpt;
+  onClose: () => void;
+  onAsk: NonNullable<PaperViewerPanelProps['onAskSelection']>;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [text, setText] = useState(excerpt.text);
+  const chars = Array.from(excerpt.text);
+  const count = Array.from(text.trim()).length;
+  useEffect(() => {
+    const el = dialog.current;
+    if (!el) return;
+    if (el.showModal) el.showModal();
+    else el.open = true;
+    return () => el.close?.();
+  }, []);
+  return (
+    <dialog ref={dialog} className="paper-viewer-excerpt" aria-labelledby="excerpt-title" onCancel={onClose}>
+      <h2 id="excerpt-title">{excerpt.action === 'explain' ? '설명' : '번역'}할 부분 선택</h2>
+      <p>PDF {excerpt.pages}쪽에서 선택한 원문 중 최대 1,200자를 질문 초안에 담을 수 있습니다.</p>
+      <div className="paper-viewer-excerpt-buttons">
+        <button type="button" onClick={() => setText(chars.slice(0, EXCERPT_LIMIT).join(''))}>앞 1,200자</button>
+        <button type="button" onClick={() => setText(chars.slice(-EXCERPT_LIMIT).join(''))}>뒤 1,200자</button>
+        <button type="button" onClick={() => setText(excerpt.text)}>전체 복원</button>
+      </div>
+      <textarea aria-label="질문에 포함할 원문" value={text} onChange={event => setText(event.target.value)}
+        aria-describedby="excerpt-count" aria-invalid={count > EXCERPT_LIMIT} />
+      <p id="excerpt-count" role="status">
+        {count.toLocaleString('ko-KR')} / 1,200자
+        {count > EXCERPT_LIMIT && ` · ${(count - EXCERPT_LIMIT).toLocaleString('ko-KR')}자를 줄여 주세요.`}
+      </p>
+      <div className="paper-viewer-excerpt-buttons">
+        <button type="button" onClick={onClose}>취소</button>
+        <button type="button" className="is-primary" disabled={!count || count > EXCERPT_LIMIT}
+          onClick={() => { onClose(); onAsk(text.trim(), excerpt.action, excerpt.pages); }}>질문 초안 열기</button>
+      </div>
+    </dialog>
+  );
 }
 
 // ── Icons (inline SVGs, no external dependency) ───────────────────────
@@ -248,7 +303,8 @@ function PaperViewerPanelContent({
   );
   const [highlightSaveState, setHighlightSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const matchedHighlightPages = useRef(new Map<string, number>());
-  const [textSelection, setTextSelection] = useState<{ text: string; x: number; y: number } | null>(null);
+  const [textSelection, setTextSelection] = useState<{ text: string; pages: string; x: number; y: number } | null>(null);
+  const [excerpt, setExcerpt] = useState<Excerpt | null>(null);
 
   // Auto-resolve: cache of resolved pdf_urls keyed by paper title
   const [resolvedUrls, setResolvedUrls] = useState<Record<string, ResolvedUrl>>({});
@@ -451,6 +507,7 @@ function PaperViewerPanelContent({
 
     setSelectedIndex(index);
     setTextSelection(null);
+    setExcerpt(null);
     setNumPages(null);
     setCurrentPage(restoredPage);
     setPageInputValue(String(restoredPage));
@@ -499,7 +556,7 @@ function PaperViewerPanelContent({
 
   useEffect(() => {
     const root = docScrollRef.current;
-    if (!root || !onAskSelection) return;
+    if (!root || !onAskSelection || excerpt) return;
     const clear = () => setTextSelection(null);
     const select = () => {
       const selection = window.getSelection();
@@ -509,12 +566,15 @@ function PaperViewerPanelContent({
         clear();
         return;
       }
-      const text = selection.toString().replace(/\s+/g, ' ').trim().slice(0, 1200);
+      const text = selection.toString().replace(/\s+/g, ' ').trim();
       if (text.length < 3 || selection.rangeCount === 0) { clear(); return; }
       const rect = selection.getRangeAt(0).getBoundingClientRect();
       if (rect.bottom < 0 || rect.top > window.innerHeight) { clear(); return; }
-      setTextSelection({ text, x: Math.max(12, Math.min(rect.left, window.innerWidth - 230)),
-        y: Math.max(12, Math.min(rect.top - 52, window.innerHeight - 66)) });
+      const first = selectionPage(anchor, currentPage);
+      const last = selectionPage(focus, currentPage);
+      const pages = first === last ? String(first) : `${Math.min(first, last)}–${Math.max(first, last)}`;
+      setTextSelection({ text, pages, x: Math.max(12, Math.min(rect.left, window.innerWidth - 310)),
+        y: Math.max(12, Math.min(rect.top - 92, window.innerHeight - 110)) });
     };
     const key = (event: KeyboardEvent) => { if (event.key === 'Escape') clear(); };
     root.addEventListener('mouseup', select);
@@ -529,7 +589,15 @@ function PaperViewerPanelContent({
       root.removeEventListener('scroll', select);
       document.removeEventListener('keydown', key);
     };
-  }, [onAskSelection, selectedIndex, pdfSrc]);
+  }, [onAskSelection, selectedIndex, pdfSrc, currentPage, excerpt]);
+
+  const askSelection = (action: Excerpt['action']) => {
+    if (!textSelection || !onAskSelection) return;
+    const { text, pages } = textSelection;
+    setTextSelection(null);
+    if (Array.from(text).length > EXCERPT_LIMIT) setExcerpt({ text, pages, action });
+    else onAskSelection(text, action, pages);
+  };
 
   // Auto-select first paper when autoSelectFirst is enabled (e.g., from search results)
   useEffect(() => {
@@ -905,9 +973,9 @@ function PaperViewerPanelContent({
     pdfDocRef.current = pdf;
   }, [restoredPage]);
 
-  const handleDocumentLoadError = useCallback((err: Error) => {
+  const handleDocumentLoadError = useCallback(() => {
     setPdfLoading(false);
-    setPdfError(err.message || 'PDF를 불러오지 못했습니다.');
+    setPdfError('이 뷰어에서 PDF를 열 수 없습니다. 다시 시도하거나 원문 링크를 이용해 주세요.');
   }, []);
 
   const scrollToPage = useCallback((page: number) => {
@@ -1001,11 +1069,11 @@ function PaperViewerPanelContent({
   const renderSemanticReaderFallback = () => {
     const externalUrl = selectedPaper ? paperExternalUrl(selectedPaper) : null;
     return (
-      <div className="paper-viewer-no-pdf">
+      <div className="paper-viewer-no-pdf" role="status">
         <span className="paper-viewer-no-pdf-icon"><IconAlertCircle /></span>
         <div>
-          <div className="paper-viewer-no-pdf-title">PDF 없음</div>
-          <div className="paper-viewer-no-pdf-desc">이 논문의 오픈 액세스 PDF를 찾지 못했습니다.</div>
+          <div className="paper-viewer-no-pdf-title">공개 PDF를 찾지 못했습니다</div>
+          <div className="paper-viewer-no-pdf-desc">논문 페이지에서 원문 제공 여부를 확인하세요.</div>
         </div>
         {readerUrl && (
           <a
@@ -1015,6 +1083,12 @@ function PaperViewerPanelContent({
             rel="noopener noreferrer"
           >
             <IconBookOpen /> Semantic Reader에서 열기
+          </a>
+        )}
+        {!externalUrl && !readerUrl && selectedPaper && (
+          <a className="paper-viewer-no-pdf-link" target="_blank" rel="noopener noreferrer"
+            href={`https://scholar.google.com/scholar?q=${encodeURIComponent(selectedPaper.title)}`}>
+            Google 학술검색에서 제목 찾기 ↗
           </a>
         )}
         {externalUrl && (
@@ -1076,12 +1150,12 @@ function PaperViewerPanelContent({
               </div>
             }
             error={
-              <div className="paper-viewer-error">
+              <div className="paper-viewer-error" role="alert">
                 <span className="paper-viewer-error-icon">
                   <IconAlertCircle />
                 </span>
                 <span>{pdfError ?? 'PDF를 불러오지 못했습니다.'}</span>
-                <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+                <div className="paper-viewer-excerpt-buttons">
                   <button
                     className="paper-viewer-error-retry"
                     onClick={() => {
@@ -1325,12 +1399,17 @@ function PaperViewerPanelContent({
       <div className="paper-viewer-pdf-area" ref={pdfAreaRef}>{renderPdfArea()}</div>
 
       {/* ── Highlight popover (reuses bookmark popover CSS) ── */}
+      {excerpt && onAskSelection && (
+        <ExcerptDialog excerpt={excerpt} onClose={() => setExcerpt(null)} onAsk={onAskSelection} />
+      )}
       {textSelection && (
         <div className="paper-viewer-selection-actions" role="toolbar" aria-label="선택한 원문으로 질문"
           onMouseDown={event => event.preventDefault()}
           style={{ left: textSelection.x, top: textSelection.y }}>
-          <button type="button" onClick={() => onAskSelection?.(textSelection.text, 'explain')}>설명 질문</button>
-          <button type="button" onClick={() => onAskSelection?.(textSelection.text, 'translate')}>번역 질문</button>
+          <span>PDF {textSelection.pages}쪽 · {Array.from(textSelection.text).length.toLocaleString('ko-KR')}자
+            {Array.from(textSelection.text).length > EXCERPT_LIMIT ? ' · 최대 1,200자 선택' : ' · 질문 초안'}</span>
+          <button type="button" onClick={() => askSelection('explain')}>설명 질문</button>
+          <button type="button" onClick={() => askSelection('translate')}>번역 질문</button>
           <button type="button" aria-label="선택 메뉴 닫기" onClick={() => setTextSelection(null)}>×</button>
         </div>
       )}

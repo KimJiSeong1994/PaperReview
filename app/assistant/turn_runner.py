@@ -1515,6 +1515,8 @@ async def run_turn(
             }
         else:
             route = precheck_route(message, history, latest_papers, bookmarks)
+        if research_ref and research_ref.get("paper_indices"):
+            route["paper_indices"] = research_ref["paper_indices"]
         # Explicit ranks and tool commands are cheap and unambiguous. Resolve
         # implicit content questions semantically, retaining the local fallback.
         implicit = route and route["action"] == "answer" and not (

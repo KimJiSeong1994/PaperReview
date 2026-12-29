@@ -163,12 +163,19 @@ describe('PaperViewerPanel with tool-made highlights', () => {
     expect(await screen.findByRole('textbox', { name: '페이지 번호' })).toHaveValue('7');
   });
 
+  it('offers an article link when no open PDF can be resolved', async () => {
+    render(<PaperViewerPanel bookmarkDetail={{ papers: [{ title: 'Paper', authors: [], arxiv_id: '2401.01234' }] }}
+      loadingDetail={false} hasSelectedBookmark autoSelectFirst />);
+    expect(await screen.findByRole('link', { name: /원문 보기/ })).toHaveAttribute('href', 'https://arxiv.org/abs/2401.01234');
+  });
+
   it('hands selected PDF text to an editable question action without making a request', async () => {
     const ask = vi.fn();
     render(<PaperViewerPanel bookmarkDetail={{ papers: [{ title: 'First', authors: [], pdf_url: 'https://example.org/first.pdf' }] }}
       loadingDetail={false} hasSelectedBookmark autoSelectFirst onAskSelection={ask} />);
     const document = await screen.findByTestId('pdf-document');
     const node = window.document.createTextNode('selected  '.repeat(180));
+    document.dataset.page = '7';
     document.appendChild(node);
     const selection = {
       anchorNode: node, focusNode: node, isCollapsed: false, rangeCount: 1,
@@ -178,10 +185,18 @@ describe('PaperViewerPanel with tool-made highlights', () => {
     vi.spyOn(window, 'getSelection').mockReturnValue(selection);
     await act(async () => {});
     fireEvent(window.document, new Event('selectionchange'));
-    fireEvent.click(await screen.findByRole('button', { name: '설명 질문' }));
+    expect(await screen.findByRole('toolbar')).toHaveTextContent(/1,200자/);
+    fireEvent.click(screen.getByRole('button', { name: '설명 질문' }));
+    expect(ask).not.toHaveBeenCalled();
+    const excerpt = screen.getByRole('textbox', { name: '질문에 포함할 원문' });
+    expect((excerpt as HTMLTextAreaElement).value.length).toBeGreaterThan(1200);
+    expect(screen.getByRole('button', { name: '질문 초안 열기' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '뒤 1,200자' }));
+    expect((excerpt as HTMLTextAreaElement).value.length).toBe(1200);
+    fireEvent.change(excerpt, { target: { value: 'selected final sentence' } });
+    fireEvent.click(screen.getByRole('button', { name: '질문 초안 열기' }));
     expect(ask).toHaveBeenCalledOnce();
-    expect(ask.mock.calls[0][0].length).toBeLessThanOrEqual(1200);
-    expect(ask).toHaveBeenCalledWith(expect.stringContaining('selected selected'), 'explain');
+    expect(ask).toHaveBeenCalledWith('selected final sentence', 'explain', '7');
     expect(bookmarkApi.updateBookmarkNotes).not.toHaveBeenCalled();
   });
 });

@@ -2,6 +2,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createRef, useState, type ComponentProps, type ReactNode } from 'react';
 import ReportViewer from '../components/mypage/ReportViewer';
+import { getReviewReport, getVerificationDetail, generatePoster, generatePosterDirect } from '../api/review';
+
+vi.mock('../api/review', async importOriginal => ({
+  ...await importOriginal<typeof import('../api/review')>(),
+  getReviewReport: vi.fn(), getVerificationDetail: vi.fn(), generatePoster: vi.fn(), generatePosterDirect: vi.fn(),
+}));
 
 const detail = {
   id: 'bm_1', title: 'Graph RAG survey', query: 'graph rag 2026',
@@ -62,6 +68,61 @@ describe('ReportViewer without a chat panel or PDF tab', () => {
     expect(href.searchParams.get('source')).toBe('bookmark');
     expect(href.searchParams.get('bookmarkId')).toBe('bm_1');
     expect(link.getAttribute('target')).toBe('_blank');
+  });
+});
+
+describe('saved review continuity', () => {
+  it('opens verification by keyboard, returns to the saved text and generates nothing on tab change', async () => {
+    vi.mocked(getReviewReport).mockResolvedValue({ ...detail, session_id: 'r1', created_at: '', num_papers: 1 });
+    vi.mocked(getVerificationDetail).mockResolvedValue({ session_id: 'r1', claims: [], cross_references: [], consensus: [] });
+    render(<ReportViewer {...base} reviewSessionId="r1" />);
+    expect(getReviewReport).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByRole('tab', { name: '리포트' }), { key: 'ArrowRight' });
+    expect(screen.getByRole('tab', { name: '검증 근거' })).toHaveFocus();
+    expect(await screen.findByText(/빠른 리뷰에는/)).toBeInTheDocument();
+    expect(getVerificationDetail).toHaveBeenCalledWith('r1');
+    fireEvent.click(screen.getByRole('tab', { name: '포스터' }));
+    expect(await screen.findByRole('button', { name: '포스터 생성' })).toBeEnabled();
+    expect(generatePoster).not.toHaveBeenCalled();
+    expect(generatePosterDirect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('tab', { name: '리포트' }));
+    expect(screen.getByText('Body')).toBeVisible();
+  });
+
+  it('can open the original review if the bookmark detail is unavailable', async () => {
+    vi.mocked(getReviewReport).mockResolvedValue({ ...detail, session_id: 'r1', created_at: '', num_papers: 1 });
+    render(<ReportViewer {...base} bookmarkDetail={null} reviewSessionId="r1" />);
+    expect(screen.getByRole('alert')).toHaveTextContent('저장 자료');
+    expect(await screen.findByText('Body')).toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: '포스터' }));
+    expect(screen.getByRole('button', { name: '포스터 생성' })).toBeEnabled();
+  });
+
+  it('keeps the saved report available when the original review has expired', async () => {
+    vi.mocked(getReviewReport).mockRejectedValue({ response: { status: 404 } });
+    vi.mocked(generatePosterDirect).mockResolvedValue({ status: 'succeeded', poster_html: '<div>Saved</div>' } as never);
+    render(<ReportViewer {...base} reviewSessionId="expired" />);
+    fireEvent.click(screen.getByRole('tab', { name: '포스터' }));
+    expect(await screen.findByText(/저장된 리포트를 사용합니다/)).toHaveAttribute('role', 'status');
+    expect(generatePosterDirect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '포스터 생성' }));
+    expect(await screen.findByTitle('Graph RAG survey 포스터 미리보기')).toBeVisible();
+    expect(generatePosterDirect).toHaveBeenCalledWith(detail.report_markdown, 1);
+    expect(generatePoster).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('tab', { name: '리포트' }));
+    expect(screen.getByText('Body')).toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: '포스터' }));
+    expect(await screen.findByTitle('Graph RAG survey 포스터 미리보기')).toBeVisible();
+    expect(generatePosterDirect).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers a dedicated highlight retry even with notes folded', () => {
+    const retry = vi.fn();
+    render(<ReportViewer {...base} highlightStatus="error" onRetryHighlights={retry} />);
+    fireEvent.click(screen.getByRole('button', { name: '하이라이트 다시 저장' }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(base.onSaveNotes).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: '자동 하이라이트' })).toBeDisabled();
   });
 });
 

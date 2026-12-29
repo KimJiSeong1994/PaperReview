@@ -250,6 +250,40 @@ describe('research workspace', () => {
     expect(page.getByRole('button', { name: /연결 자료 보기/ })).toBeTruthy();
   });
 
+  it('keeps edits in this tab and blocks overwriting another project revision after reopening', async () => {
+    const original = { id: 'proj-x', name: '테스트 연구', goal: '최신 목표', findings: '', conflicts: '',
+      questions: '', entries: [], revision: 5, updated_at: '' };
+    vi.mocked(listProjects).mockResolvedValue([original]);
+    vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'username' ? 'reader-a' : null });
+    const key = 'jh.projectDraft:' + JSON.stringify(['reader-a', original.id]);
+    sessionStorage.setItem(key, JSON.stringify({ revision: 4, body: {
+      name: original.name, goal: '기존 초안', findings: '', conflicts: '', questions: '', entries: [],
+    } }));
+    try {
+      render(<MemoryRouter initialEntries={['/mypage?library=history']}><ResearchLibrary /></MemoryRouter>);
+      const open = async () => {
+        fireEvent.click(screen.getByRole('button', { name: '프로젝트' }));
+        fireEvent.click(await screen.findByRole('button', { name: '테스트 연구 편집' }));
+      };
+      await open();
+      expect(screen.getByLabelText('연구 목표')).toHaveValue('기존 초안');
+      fireEvent.change(screen.getByLabelText('연구 목표'), { target: { value: '갱신한 초안' } });
+      fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+      fireEvent.click(screen.getByRole('button', { name: '이 탭에 초안 남기기' }));
+      await open();
+      expect(screen.getByLabelText('연구 목표')).toHaveValue('갱신한 초안');
+      expect(screen.getByRole('button', { name: '프로젝트 저장' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: '사본으로 저장' })).toBeEnabled();
+      expect(saveProject).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: '취소' }));
+      fireEvent.click(screen.getByRole('button', { name: '변경 버리기' }));
+      expect(sessionStorage.getItem(key)).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      sessionStorage.removeItem(key);
+    }
+  });
+
   it('keeps project membership explicit, including only links of collected conversations', async () => {
     vi.mocked(listProjects).mockResolvedValue([]);
     vi.mocked(saveProject).mockImplementation(async body => ({ ...body, id: 'project-1', revision: 1, updated_at: '' }));

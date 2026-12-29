@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import SharedView from '../components/SharedView';
 import { getSharedBookmark } from '../api/client';
@@ -62,6 +62,42 @@ function renderShared() {
 describe('SharedView canary', () => {
   beforeEach(() => {
     vi.mocked(getSharedBookmark).mockResolvedValue(DATA as never);
+  });
+
+  it('provides a Korean read-only reader with working section targets', async () => {
+    vi.mocked(getSharedBookmark).mockResolvedValue({
+      ...DATA, papers: [{ title: 'Source' }], num_papers: 1,
+      highlights: [{ id: 'h', text: '본문 문단입니다.', memo: '검토 메모' }],
+    } as never);
+    renderShared();
+    await screen.findByText('공유 리포트');
+    const main = screen.getByRole('main');
+    expect(main).toHaveAttribute('id', 'main');
+    expect(main).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByText(/읽기 전용/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '집현전 홈으로' })).toHaveAttribute('href', '/');
+    const links = screen.getByRole('navigation', { name: '공유 리포트 목차' }).querySelectorAll('a');
+    expect(Array.from(links).map(link => link.hash)).toEqual(['#shared-report', '#shared-papers', '#shared-highlights']);
+    links.forEach(link => expect(document.querySelector(link.hash)).toHaveAttribute('tabindex', '-1'));
+  });
+
+  it.each([[410, '공유 기간이 끝났습니다'], [404, '공유 링크를 찾을 수 없습니다']])(
+    'explains inactive links (%s) without retrying a revoked report', async (status, label) => {
+      vi.mocked(getSharedBookmark).mockRejectedValueOnce({ response: { status } });
+      renderShared();
+      expect(await screen.findByRole('alert')).toHaveTextContent(label);
+      expect(screen.getByRole('main')).toHaveAttribute('id', 'main');
+      expect(screen.queryByRole('button', { name: '다시 불러오기' })).toBeNull();
+      expect(screen.getByRole('link', { name: '집현전 홈으로' })).toHaveAttribute('href', '/');
+    },
+  );
+
+  it('recovers from a transient error without reloading the page', async () => {
+    vi.mocked(getSharedBookmark).mockRejectedValueOnce(new Error('offline'));
+    renderShared();
+    fireEvent.click(await screen.findByRole('button', { name: '다시 불러오기' }));
+    expect(await screen.findByText('공유 리포트')).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('composes the internal report class onto the public surface', async () => {

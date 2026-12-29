@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import './BlogPage.css';
 import SEOHead from './SEOHead';
 import BlogAppHeader from './BlogAppHeader';
@@ -132,7 +132,7 @@ function SeriesPageContent({ seriesId }: SeriesPageProps) {
       <div className="blog-container">
         <SEOHead title="Series not found | Jiphyeonjeon Blog" description="Series not found." canonical={`${SITE_URL}/blog`} robots="noindex,nofollow" />
         <BlogAppHeader />
-        <main id="main" className="blog-content"><div className="blog-error">Series not found.</div></main>
+        <main id="main" tabIndex={-1} className="blog-content"><div className="blog-error" role="alert">시리즈를 찾을 수 없습니다.</div><Link to="/blog">글 목록으로 돌아가기</Link></main>
       </div>
     );
   }
@@ -148,9 +148,9 @@ function SeriesPageContent({ seriesId }: SeriesPageProps) {
         jsonLd={seriesGraph(seriesId, posts)}
       />
       <BlogAppHeader />
-      <main id="main" className="blog-content">
+      <main id="main" tabIndex={-1} className="blog-content">
         <header className="blog-header">
-          <nav aria-label="breadcrumb"><a href="/blog">← 블로그로</a></nav>
+          <nav aria-label="현재 위치"><a href="/blog">← 블로그로</a></nav>
           {series.hero && (
             <figure className="blog-series-hero">
               <img
@@ -163,7 +163,7 @@ function SeriesPageContent({ seriesId }: SeriesPageProps) {
               />
             </figure>
           )}
-          <p className="blog-series-kicker">SERIES</p>
+          <p className="blog-series-kicker">아티클 시리즈</p>
           <h1 className="blog-title">{series.title}</h1>
           <p className="blog-subtitle">{firstSentence(series.description)}</p>
           {posts.length > 0 && (
@@ -173,7 +173,7 @@ function SeriesPageContent({ seriesId }: SeriesPageProps) {
           )}
         </header>
         <aside className="blog-series-service" aria-label="집현전 서비스">
-          <span className="blog-series-service-label">SERVICE</span>
+          <span className="blog-series-service-label">집현전 서비스</span>
           <p>논문 검색과 근거 확인을 집현전에서 이어 가세요.</p>
           <a href="/">집현전에서 논문 찾기 <span aria-hidden="true">→</span></a>
         </aside>
@@ -196,7 +196,7 @@ function SeriesPageContent({ seriesId }: SeriesPageProps) {
                 return (
                   <li key={post.slug}>
                     <span className="blog-series-pos" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
-                    <a className="blog-row" href={`/blog/${post.slug}`} aria-label={post.title}>
+                    <Link className="blog-row" to={`/blog/${post.slug}`} state={{ blogFrom: 'series', blogDepth: 1 }} aria-label={post.title}>
                       <div className="blog-row-text">
                         <div className="blog-series-row-meta">
                           {categoryLabel && <span className="blog-row-cat" data-cat={category}>{categoryLabel}</span>}
@@ -221,7 +221,7 @@ function SeriesPageContent({ seriesId }: SeriesPageProps) {
                           />
                         </div>
                       )}
-                    </a>
+                    </Link>
                   </li>
                 );
               })}

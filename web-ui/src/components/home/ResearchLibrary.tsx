@@ -45,7 +45,14 @@ interface LibraryContext {
   via?: { type: 'saved' | 'reviews'; id: string };
   savedOptions?: SavedOptions;
   savedReturnId?: string;
+  searchKey?: string;
+  searchAll?: boolean;
+  clearLocal?: boolean;
 }
+
+// Opaque history keys only. Terms never enter the URL, router state or disk.
+type Filters = { owner: string; global: string; local: string; all: boolean };
+const recentFilters = new Map<string, Filters>();
 
 const libraryUrl = (key: Category) => '/mypage?library=' + key;
 const time = (item: Entry) => Date.parse(item.at) || 0;
@@ -65,9 +72,22 @@ export default function ResearchLibrary() {
   const full = Boolean(projectId || extended);
   const sources = useResearchLibrary(full);
   const { history, saved, reviews } = sources;
-  const [globalQuery, setGlobalQuery] = useState('');
-  const [localQuery, setLocalQuery] = useState('');
-  const [searchAll, setSearchAll] = useState(true);
+  const owner = (() => { try { return localStorage.getItem('username') ?? ''; } catch { return ''; } })();
+  const searchKey = location.key;
+  const [edited, setEdited] = useState<{ key: string; filters: Filters }>();
+  const currentFilters = edited?.key === searchKey ? edited.filters
+    : searchKey !== 'default' ? recentFilters.get(searchKey) : undefined;
+  const previous = context?.searchKey ? recentFilters.get(context.searchKey) : undefined;
+  const restored = currentFilters ?? (previous && {
+    ...previous, all: context?.searchAll ?? previous.all, local: context?.clearLocal ? '' : previous.local,
+  });
+  const filters = restored?.owner === owner ? restored : { owner, global: '', local: '', all: true };
+  const { global: globalQuery, local: localQuery, all: searchAll } = filters;
+  useEffect(() => {
+    if (searchKey === 'default') return;
+    recentFilters.set(searchKey, { owner, global: globalQuery, local: localQuery, all: searchAll });
+    while (recentFilters.size > 20) recentFilters.delete(recentFilters.keys().next().value!);
+  }, [searchKey, owner, globalQuery, localQuery, searchAll]);
   const [picker, setPicker] = useState<LibraryPicker | null>(null);
   const main = useRef<HTMLElement>(null);
   const previousScroll = useRef(0);
@@ -106,10 +126,23 @@ export default function ResearchLibrary() {
     return scope;
   }, [projects.active, links]);
 
+  function updateFilters(changes: Partial<typeof filters>) {
+    const next = { ...filters, ...changes };
+    setEdited({ key: searchKey, filters: next });
+    // A direct load uses the non-unique 'default' key. Give that entry its own key once.
+    if (searchKey === 'default') {
+      const token = crypto.randomUUID();
+      recentFilters.set(token, next);
+      navigate(libraryUrl(view), {
+        replace: true, preventScrollReset: true, state: { ...context, searchKey: token, searchAll: next.all, clearLocal: false },
+      });
+    }
+  }
   function setQuery(value: string) {
-    if (scoped) setLocalQuery(value);
-    else setGlobalQuery(value);
-    if (!query.trim() || !value.trim()) setSearchAll(view !== 'saved');
+    updateFilters({
+      [scoped ? 'local' : 'global']: value,
+      all: !query.trim() || !value.trim() ? view !== 'saved' : searchAll,
+    });
   }
 
   const [pins, setPins] = useState(pinnedThreads);
@@ -171,9 +204,9 @@ export default function ResearchLibrary() {
   const latest = !term && view === 'history' ? lists.history[0] : undefined;
   const incomplete = categories.filter(key => sources[key].status !== 'ready');
   const pending = lists.reviews.filter(item => item.status === '진행 중').length;
-  const tabContext = { projectId, full, threadId: context?.threadId, returnView: context?.returnView, savedOptions };
+  const tabContext = { projectId, full, searchKey, searchAll: false, threadId: context?.threadId, returnView: context?.returnView, savedOptions };
   const fromLibrary = (key: Category, savedReturnId?: string) => ({
-    fromLibrary: key, libraryContext: { ...context, full, savedReturnId },
+    fromLibrary: key, libraryContext: { ...context, full, savedReturnId, searchKey, searchAll, clearLocal: false },
   });
   const hasHighlight = lists[view].some(item => highlighted?.has(item.id));
 
@@ -182,18 +215,18 @@ export default function ResearchLibrary() {
       previousScroll.current = main.current?.scrollTop ?? 0;
       previousOptions.current = savedOptions;
     }
-    setLocalQuery('');
-    if (!threadId) setGlobalQuery('');
-    setSearchAll(false);
-    navigate(libraryUrl(key), { state: { projectId, full, threadId, via, returnView: context?.returnView ?? view } });
+    navigate(libraryUrl(key), { state: {
+      projectId, full, threadId, via, returnView: context?.returnView ?? view,
+      searchKey: threadId ? searchKey : undefined, clearLocal: true,
+    } });
     main.current?.scrollTo?.({ top: 0 });
     main.current?.focus({ preventScroll: true });
   }
 
   function leaveThread() {
-    setLocalQuery('');
-    setSearchAll(true);
-    navigate(libraryUrl(context?.returnView ?? 'history'), { state: { projectId, full, savedOptions: previousOptions.current } });
+    navigate(libraryUrl(context?.returnView ?? 'history'), { state: {
+      projectId, full, savedOptions: previousOptions.current, searchKey, clearLocal: true,
+    } });
     requestAnimationFrame(() => main.current?.scrollTo?.({ top: previousScroll.current }));
   }
 
@@ -402,7 +435,7 @@ export default function ResearchLibrary() {
             items={list.map(item => savedById.get(item.id)!)}
             options={savedOptions}
             onChange={value => navigate(libraryUrl('saved'), {
-              replace: true, state: { ...context, savedOptions: value },
+              replace: true, state: { ...context, savedOptions: value, searchKey, searchAll, clearLocal: false },
             })}
             reviewStatus={reviews.status} retryReviews={reviews.reload}
             reviewed={id => [...links('saved', id).reviews].some(reviewId => inScope('reviews', reviewId))}
@@ -422,8 +455,6 @@ export default function ResearchLibrary() {
 
   function selectProject(id?: string, target?: Category) {
     projects.setPicker(false);
-    setGlobalQuery('');
-    setLocalQuery('');
     const selected = projects.projects?.find(project => project.id === id);
     navigate(libraryUrl(target ?? selected?.entries[0]?.kind ?? 'history'), { state: { projectId: id, full: true } });
     setExtended(true);
@@ -485,8 +516,7 @@ export default function ResearchLibrary() {
           <div className="library-notice" role="status">{notice}</div>
           <nav aria-label="연구 자료 분류" className="ws-views">
             {categories.map(key => (
-              <Link key={key} to={libraryUrl(key)} state={tabContext} aria-current={!allResults && key === view ? 'page' : undefined}
-                onClick={() => setSearchAll(false)}>
+              <Link key={key} to={libraryUrl(key)} state={tabContext} aria-current={!allResults && key === view ? 'page' : undefined}>
                 {titles[key]} {sources[key].data && (!scoped || thread) && <span>{lists[key].length}</span>}
               </Link>
             ))}
@@ -494,7 +524,7 @@ export default function ResearchLibrary() {
           {term && (
             <div className="library-summary">
               <h2 aria-live="polite">{allResults ? '검색 결과' : titles[view]} {allResults ? total : lists[view].length}건</h2>
-              {!scoped && !allResults && <button type="button" onClick={() => setSearchAll(true)}>통합 결과 {total}건 보기</button>}
+              {!scoped && !allResults && <button type="button" onClick={() => updateFilters({ all: true })}>통합 결과 {total}건 보기</button>}
               {(scoped || allResults) && <button type="button" onClick={clearSearch}>검색 해제</button>}
             </div>
           )}

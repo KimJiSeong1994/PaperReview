@@ -6,13 +6,14 @@ import { trackLoginEvent, trackSignUpEvent } from '../analytics/events';
 import './LoginPage.css';
 
 interface LoginModalProps {
+  expired?: boolean;
   onLoginSuccess: () => void;
   onClose: () => void;
 }
 
 type Mode = 'signin' | 'signup';
 
-export default function LoginModal({ onLoginSuccess, onClose }: LoginModalProps) {
+export default function LoginModal({ onLoginSuccess, onClose, expired }: LoginModalProps) {
   const [config, setConfig] = useState<AuthConfig | null>(null);
   const [configError, setConfigError] = useState(false);
   const [configAttempt, setConfigAttempt] = useState(0);
@@ -27,7 +28,7 @@ export default function LoginModal({ onLoginSuccess, onClose }: LoginModalProps)
   // Close on Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !e.isComposing) onClose();
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
@@ -35,8 +36,9 @@ export default function LoginModal({ onLoginSuccess, onClose }: LoginModalProps)
 
   // Prevent body scroll when modal is open
   useEffect(() => {
+    const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = ''; };
+    return () => { document.body.style.overflow = previous; };
   }, []);
 
   const cardRef = useRef<HTMLDivElement>(null);
@@ -204,6 +206,10 @@ export default function LoginModal({ onLoginSuccess, onClose }: LoginModalProps)
             <p className="login-brand-tagline">AI 논문 검색·리뷰 도구</p>
           </div>
         </div>
+
+        {expired && (
+          <p className="login-provider-status" role="status">로그인이 만료됐어요. 같은 계정으로 다시 로그인해 주세요.</p>
+        )}
 
         {!config && <div className="login-provider-loading">
           {configError ? <>

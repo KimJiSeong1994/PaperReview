@@ -2,6 +2,7 @@
 
   POST /api/conversations                  create (stores the first user turn)
   POST /api/conversations/{id}/turns       run the next assistant turn (SSE)
+  POST /api/conversations/{id}/turns/{turn_id}/stop  cancel the specified answer
   GET  /api/me/conversations               caller's recent conversations
   GET  /api/conversations/{id}             conversation with turns
   POST /api/conversations/{id}/archive     hide from the list
@@ -10,11 +11,12 @@
 import asyncio
 import json
 import logging
-from typing import Any, Dict, Literal, Optional
+from dataclasses import dataclass
+from typing import Annotated, Any, Dict, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.assistant import turn_runner
 from .deps.auth import AuthenticatedPrincipal, get_authenticated_principal
@@ -29,14 +31,35 @@ router = APIRouter(prefix="/api", tags=["conversations"])
 KEEPALIVE_INTERVAL_SEC = 15.0
 _TURN_FIELDS = ("id", "seq", "role", "content", "blocks", "intent", "status", "created_at")
 
-# conversation_id → running turn task. Holds a strong reference so a turn keeps
-# running after its client disconnects, and lets a new message cancel it.
-_running_turns: Dict[str, asyncio.Task] = {}
+@dataclass
+class _RunningTurn:
+    turn_id: str
+    task: asyncio.Task
+    queue: asyncio.Queue
+    text: list[str]
+    blocks: list[dict]
+
+
+# A disconnect leaves work running. Only a request for this exact turn or a
+# superseding question may stop it, on the same process as the SSE request.
+_running_turns: Dict[str, _RunningTurn] = {}
 
 
 class ResearchRef(BaseModel):
     kind: Literal["bookmark", "review"]
     id: str = Field(min_length=1, max_length=200)
+    search_seq: Optional[Annotated[int, Field(strict=True, ge=1)]] = None
+    paper_indices: Optional[list[Annotated[int, Field(strict=True, ge=1, le=turn_runner.MAX_BLOCK_PAPERS)]]] = Field(
+        default=None, min_length=1, max_length=8,
+    )
+
+    @model_validator(mode="after")
+    def check_selection(self):
+        if (self.search_seq is None) != (self.paper_indices is None):
+            raise ValueError("비교할 논문과 검색 결과를 함께 선택해 주세요.")
+        if self.paper_indices and len(set(self.paper_indices)) != len(self.paper_indices):
+            raise ValueError("같은 논문을 여러 번 선택할 수 없습니다.")
+        return self
 
 
 class CreateConversationRequest(BaseModel):
@@ -49,19 +72,38 @@ class TurnRequest(BaseModel):
     research_ref: Optional[ResearchRef] = None
 
 
-def _resolve_research_ref(ref: ResearchRef, principal: AuthenticatedPrincipal) -> Dict[str, Any]:
+def _resolve_research_ref(
+    ref: ResearchRef, principal: AuthenticatedPrincipal, turns: Optional[list[dict]] = None,
+) -> Dict[str, Any]:
     """Resolve one explicit, owned source. Missing and foreign refs are both 404."""
     ref_id = ref.id.strip()
     if not ref_id:
         raise HTTPException(status_code=422, detail="연구 자료 ID가 비어 있습니다")
+    source = ref.model_dump(exclude_none=True)
+    source["id"] = ref_id
+    if ref.paper_indices:
+        if turns is None:
+            raise HTTPException(status_code=422, detail="대화에서 검색한 논문만 비교할 수 있습니다.")
+        latest = turn_runner._latest_search_block(turns)
+        anchor = next((turn for turn in turns if turn["seq"] == ref.search_seq), None)
+        if (not latest or not anchor or turn_runner._latest_search_block([anchor]) is not latest
+                or max(ref.paper_indices) > len(latest.get("papers") or [])):
+            raise HTTPException(status_code=409, detail="최근 검색 결과에서 비교할 논문을 다시 선택해 주세요.")
     if ref.kind == "bookmark":
         from routers.bookmarks import _get_owned
 
-        return {"kind": "bookmark", "id": ref_id, "bookmark": _get_owned(ref_id, principal)}
+        return {**source, "bookmark": _get_owned(ref_id, principal)}
     from routers.reviews import resolve_owned_completed_review
 
     review = resolve_owned_completed_review(ref_id, principal)
-    return {"kind": "review", "id": ref_id, "review": review}
+    return {**source, "review": review}
+
+
+def _source_blocks(source: Optional[dict]) -> Optional[list[dict]]:
+    if not source:
+        return None
+    # Never persist the resolved bookmark or review in the conversation.
+    return [{"type": "research_ref", **{key: source[key] for key in ResearchRef.model_fields if key in source}}]
 
 
 def _stored_research_ref(turn: Dict[str, Any]) -> Optional[ResearchRef]:
@@ -69,8 +111,8 @@ def _stored_research_ref(turn: Dict[str, Any]) -> Optional[ResearchRef]:
         if isinstance(block, dict) and block.get("type") == "research_ref":
             try:
                 return ResearchRef.model_validate(block)
-            except ValueError:
-                return None
+            except ValueError as exc:
+                raise HTTPException(status_code=409, detail="저장된 자료를 다시 선택해 주세요.") from exc
     return None
 
 
@@ -95,8 +137,7 @@ async def create_conversation(
         raise HTTPException(status_code=422, detail="메시지가 비어 있습니다")
     db = _get_conversation_db()
     resolved = _resolve_research_ref(body.research_ref, principal) if body.research_ref else None
-    blocks = ([{"type": "research_ref", "kind": resolved["kind"], "id": resolved["id"]}]
-              if resolved else None)
+    blocks = _source_blocks(resolved)
     conv = db.create_conversation(principal.username, principal.account_incarnation, message[:60].strip())
     turn = db.append_turn(conv["id"], "user", message, blocks=blocks)
     return {"id": conv["id"], "title": conv["title"], "turn_id": turn["id"]}
@@ -122,23 +163,20 @@ async def run_turn(
     # reference must leave the current work and the conversation untouched.
     if body.research_ref and not (body.message or "").strip():
         raise HTTPException(status_code=422, detail="재시도는 기존 질문의 근거를 사용합니다.")
-    resolved_body_ref = _resolve_research_ref(body.research_ref, principal) if body.research_ref else None
+    resolved_body_ref = _resolve_research_ref(body.research_ref, principal, turns) if body.research_ref else None
     # ponytail: check-then-append is race-free only because no await runs in
     # between on the single server process; move into one SQL transaction if
     # the server ever runs multiple workers.
     if body.message is not None and body.message.strip():
         last = turns[-1] if turns else None
         if last and last["role"] == "assistant" and last["status"] == "running":
-            # A new message supersedes the running answer (the client's stop
-            # button only closes its connection).
             running = _running_turns.pop(conversation_id, None)
             if running is not None:
-                running.cancel()
+                running.task.cancel()
+                running.queue.put_nowait({"error": CANCELLED_TEXT, "stopped": True})
             db.finish_turn(last["id"], CANCELLED_TEXT, [], None, "error", None, None)
             last["status"] = "error"
-        resolved = resolved_body_ref
-        blocks = ([{"type": "research_ref", "kind": resolved["kind"], "id": resolved["id"]}]
-                  if resolved else None)
+        blocks = _source_blocks(resolved_body_ref)
         turns.append(db.append_turn(conversation_id, "user", body.message.strip(), blocks=blocks))
     last_user = next((i for i in range(len(turns) - 1, -1, -1) if turns[i]["role"] == "user"), None)
     if last_user is None:
@@ -146,7 +184,9 @@ async def run_turn(
     if any(t["status"] in ("done", "running") for t in turns[last_user + 1:]):
         raise HTTPException(status_code=400, detail="이미 답변했거나 답변 중인 메시지입니다")
     stored_ref = _stored_research_ref(turns[last_user])
-    resolved_ref = resolved_body_ref or (_resolve_research_ref(stored_ref, principal) if stored_ref else None)
+    resolved_ref = resolved_body_ref
+    if not resolved_ref and stored_ref:
+        resolved_ref = _resolve_research_ref(stored_ref, principal, turns[:last_user])
     # Only completed exchanges belong to the prompt. An abandoned question
     # may otherwise steer the next reply after its failed answer is filtered.
     history = []
@@ -156,21 +196,37 @@ async def run_turn(
         if turn["role"] == "user" and history and history[-1]["role"] == "user":
             history.pop()
         history.append(turn)
-    turn_id = db.append_turn(conversation_id, "assistant", "", status="running")["id"]
-
+    assistant = db.append_turn(conversation_id, "assistant", "", status="running")
+    turn_id = assistant["id"]
     queue: asyncio.Queue = asyncio.Queue()
+    text: list[str] = []
+    blocks_so_far: list[dict] = []
+
+    def emit(event: dict):
+        if "delta" in event:
+            text.append(event["delta"])
+        if "block" in event:
+            blocks_so_far.append(event["block"])
+        queue.put_nowait(event)
+
     task = asyncio.create_task(
         turn_runner.run_turn(
-            db, conversation_id, turn_id, principal, history, queue.put_nowait,
+            db, conversation_id, turn_id, principal, history, emit,
             research_ref=resolved_ref,
         )
     )
-    _running_turns[conversation_id] = task
-    task.add_done_callback(
-        lambda t: _running_turns.pop(conversation_id, None) if _running_turns.get(conversation_id) is t else None
-    )
+    active = _RunningTurn(turn_id, task, queue, text, blocks_so_far)
+    _running_turns[conversation_id] = active
+
+    def forget(_task):
+        if _running_turns.get(conversation_id) is active:
+            _running_turns.pop(conversation_id)
+
+    task.add_done_callback(forget)
 
     async def event_stream():
+        # SSE comment keeps existing data-only readers compatible, including across origins.
+        yield f": turn {assistant['seq']} {turn_id}\n\n"
         while True:
             try:
                 event = await asyncio.wait_for(queue.get(), timeout=KEEPALIVE_INTERVAL_SEC)
@@ -192,6 +248,30 @@ async def run_turn(
     )
 
 
+@router.post("/conversations/{conversation_id}/turns/{turn_id}/stop")
+async def stop_turn(
+    conversation_id: str,
+    turn_id: str,
+    principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
+):
+    turns = _owned(conversation_id, principal)["turns"]
+    last = turns[-1] if turns else None
+    active = _running_turns.get(conversation_id)
+    if (not last or last["id"] != turn_id or last["status"] != "running"
+            or not active or active.turn_id != turn_id or active.task.done()):
+        raise HTTPException(status_code=409, detail="답변 상태가 변경됐어요. 현재 상태를 확인해 주세요.")
+
+    # Keep the cancellation sentinel used by metrics, while restoring any text
+    # already shown to the reader. Errors never enter the next answer's context.
+    partial = {"type": "_stopped_partial", "content": "".join(active.text)}
+    _get_conversation_db().finish_turn(
+        turn_id, CANCELLED_TEXT, [*active.blocks, partial], None, "error", None, None,
+    )
+    active.task.cancel()
+    active.queue.put_nowait({"error": CANCELLED_TEXT, "stopped": True})
+    return {"ok": True}
+
+
 @router.get("/me/conversations")
 async def list_my_conversations(
     limit: int = Query(default=20, ge=1, le=100),
@@ -210,6 +290,15 @@ async def list_my_conversations(
     )
 
 
+def _public_turn(turn: dict) -> dict:
+    result = {k: turn[k] for k in _TURN_FIELDS}
+    if turn["status"] == "error" and turn["content"] == CANCELLED_TEXT:
+        blocks = turn.get("blocks") or []
+        if blocks and blocks[-1].get("type") == "_stopped_partial":
+            result.update(stopped=True, content=blocks[-1]["content"], blocks=blocks[:-1])
+    return result
+
+
 @router.get("/conversations/{conversation_id}")
 async def get_conversation(
     conversation_id: str,
@@ -222,7 +311,7 @@ async def get_conversation(
         "title": conv["title"],
         "created_at": conv["created_at"],
         "updated_at": conv["updated_at"],
-        "turns": [{k: t[k] for k in _TURN_FIELDS} for t in conv["turns"]],
+        "turns": [_public_turn(t) for t in conv["turns"]],
     }
 
 

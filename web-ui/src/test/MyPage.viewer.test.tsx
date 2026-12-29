@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import MyPage from '../components/MyPage';
 import { createConversation } from '../api/conversations';
@@ -154,6 +154,22 @@ describe('MyPage view wiring', () => {
     expect(await screen.findByTestId('direct-review')).toHaveTextContent('review-only');
     expect(screen.queryByTestId('sidebar')).toBeNull();
     expect(screen.getByRole('link', { name: '딥리뷰로' })).toHaveAttribute('href', '/mypage?library=reviews');
+  });
+
+  it('offers the same collapsed list on a direct link to a saved paper', async () => {
+    const paper = { id: 'direct', title: '논문' };
+    Object.assign(bm, { bookmarks: [paper], selectedBookmark: paper });
+    bm.handleSelectBookmark.mockResolvedValue({ detail: {}, notes: '', highlights: [] });
+    try {
+      renderAt('/mypage?bookmark=direct');
+      // CSS reveals this control only at mobile widths. jsdom uses desktop media rules.
+      const toggle = await screen.findByText('저장 목록 펼치기');
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    } finally {
+      Object.assign(bm, { bookmarks: [], selectedBookmark: null });
+    }
   });
 
   it('returns a library bookmark to saved materials without storing the search query', async () => {

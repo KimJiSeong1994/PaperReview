@@ -460,7 +460,7 @@ describe('BlogPage series index', () => {
       .mockResolvedValueOnce(respond([post('partial', '01')], 1, 2))
       .mockRejectedValueOnce(new Error('page two failed'));
     renderBlog();
-    await screen.findByText('page two failed');
+    expect(await screen.findByRole('alert')).toHaveTextContent('글 목록을 불러오지 못했습니다.');
     expect(screen.queryByRole('heading', { name: 'Post partial' })).toBeNull();
     expect(fetchBlogPosts).toHaveBeenCalledTimes(2);
   });
@@ -475,7 +475,7 @@ describe('BlogPage series index', () => {
       .mockResolvedValueOnce(respond([post('partial', '01')], 1, 2))
       .mockResolvedValueOnce({ data } as PostsResponse);
     renderBlog();
-    await screen.findByText('Invalid blog pagination response.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('글 목록을 불러오지 못했습니다.');
     expect(screen.queryByRole('heading', { name: 'Post partial' })).toBeNull();
     expect(fetchBlogPosts).toHaveBeenCalledTimes(2);
   });

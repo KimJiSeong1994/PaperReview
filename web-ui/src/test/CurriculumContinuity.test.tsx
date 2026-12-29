@@ -32,9 +32,13 @@ describe('curriculum review handoff', () => {
     await act(async () => { await result.current.handleSelectCourse('origin'); });
     await act(async () => { await result.current.handleDeepReviewModule('m'); });
     expect(startDeepReview).toHaveBeenCalledWith(expect.objectContaining({ paper_ids: ['p1', 'p2'] }));
+    expect(result.current.getModuleProgress('m')).toEqual({ read: 0, total: 2 });
     await act(async () => { await result.current.handleSelectCourse('elsewhere'); });
     await tick(2000);
     expect(result.current.saveNotice?.status).toBe('failed');
+    expect(result.current.reviewFor(null)).toMatchObject({ blocked: true, savedId: undefined, saveStatus: undefined });
+    await act(async () => { await result.current.handleDeepReviewModule('m'); });
+    expect(startDeepReview).toHaveBeenCalledOnce();
     expect(saveBookmark).toHaveBeenCalledWith(expect.objectContaining({
       session_id: 'session1', curriculum_origin: { course: 'origin', module: 'm' },
       papers: [expect.objectContaining({ doi: '10.01/one' }), expect.objectContaining({ doi: '10.01/two' })],
@@ -45,6 +49,15 @@ describe('curriculum review handoff', () => {
     expect(startDeepReview).toHaveBeenCalledOnce();
     expect(saveBookmark).toHaveBeenCalledTimes(2);
     expect(vi.mocked(saveBookmark).mock.calls[0]).toEqual(vi.mocked(saveBookmark).mock.calls[1]);
+    expect(result.current.reviewFor(null).savedId).toBeUndefined();
+    await act(async () => { await result.current.handleSelectCourse('origin'); });
+    act(() => result.current.dismissReview());
+    expect(result.current.reviewFor(null).savedId).toBe('b1');
+    expect(result.current.reviewFor('p1').savedId).toBeUndefined();
+    await act(async () => { await result.current.handleDeepReviewModule('m'); });
+    expect(startDeepReview).toHaveBeenCalledOnce();
+    await act(async () => { await result.current.handleDeepReviewModule('m', true); });
+    expect(startDeepReview).toHaveBeenCalledTimes(2);
   });
 
   it('stops polling interrupted jobs without starting or saving a second analysis', async () => {
