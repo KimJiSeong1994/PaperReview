@@ -25,7 +25,7 @@ KST = dt.timezone(dt.timedelta(hours=9))
 _ENGAGED_SESSION_SQL = """
 SELECT session_id
 FROM app_analytics_events
-WHERE created_at >= :start_utc
+WHERE created_at >= :start_utc AND created_at <= :end_utc
 GROUP BY session_id
 HAVING SUM(CASE WHEN event_name = 'page_view' THEN 1 ELSE 0 END) > 1
     OR SUM(CASE WHEN event_name != 'page_view' THEN 1 ELSE 0 END) > 0
@@ -49,6 +49,18 @@ def _window_start_utc(days: int, now: dt.datetime | None = None) -> str:
         hour=0, minute=0, second=0, microsecond=0
     )
     return start_kst.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _window_bounds(days: int, now: dt.datetime | None = None) -> dict[str, str]:
+    """One shared closed event window plus the equivalent KST date window."""
+    current = (now or dt.datetime.now(dt.timezone.utc)).astimezone(dt.timezone.utc)
+    current_kst = current.astimezone(KST)
+    return {
+        "start_utc": _window_start_utc(days, current),
+        "end_utc": current.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "start_date": (current_kst.date() - dt.timedelta(days=days - 1)).isoformat(),
+        "end_date": current_kst.date().isoformat(),
+    }
 
 
 def _inclusive_day_span(start_date: str | None, end_date: str) -> int:
@@ -112,7 +124,7 @@ for _f in CURATED_FUNNELS:
 
 
 def _funnel_counts(
-    conn: sqlite3.Connection, start_utc: str, steps: list[str]
+    conn: sqlite3.Connection, start_utc: str, end_utc: str, steps: list[str]
 ) -> list[int]:
     """Distinct sessions reaching each ordered step within the window.
 
@@ -121,7 +133,7 @@ def _funnel_counts(
     ``>=`` (not ``>``) because ``created_at`` is second-precision, so adjacent
     steps can share a second; ties are counted as "in order".
     """
-    params: dict[str, Any] = {"start_utc": start_utc}
+    params: dict[str, Any] = {"start_utc": start_utc, "end_utc": end_utc}
     when_cols = []
     for i, event in enumerate(steps):
         params[f"e{i}"] = event
@@ -139,7 +151,8 @@ def _funnel_counts(
     WITH step_times AS (
       SELECT session_id, {', '.join(when_cols)}
       FROM app_analytics_events
-      WHERE created_at >= :start_utc AND event_name IN ({placeholders})
+      WHERE created_at >= :start_utc AND created_at <= :end_utc
+        AND event_name IN ({placeholders})
       GROUP BY session_id
     )
     SELECT {', '.join(count_cols)} FROM step_times
@@ -149,10 +162,10 @@ def _funnel_counts(
 
 
 def build_funnel_report(
-    conn: sqlite3.Connection, start_utc: str, funnel: dict[str, Any]
+    conn: sqlite3.Connection, start_utc: str, end_utc: str, funnel: dict[str, Any]
 ) -> dict[str, Any]:
     """One curated funnel: per-step session counts, conversion rate, drop-off."""
-    counts = _funnel_counts(conn, start_utc, funnel["steps"])
+    counts = _funnel_counts(conn, start_utc, end_utc, funnel["steps"])
     base = counts[0] or 0
     steps = [
         {
@@ -171,7 +184,9 @@ def build_funnel_report(
     }
 
 
-def build_deep_review_outcome(conn: sqlite3.Connection, start_utc: str) -> dict[str, int]:
+def build_deep_review_outcome(
+    conn: sqlite3.Connection, start_utc: str, end_utc: str
+) -> dict[str, int]:
     """Split deep-review sessions by terminal outcome: complete vs fail vs
     abandon. Answers "did it fail or did the user just leave?" — a session that
     started counts as completed if it later completed, else failed if it later
@@ -184,7 +199,7 @@ def build_deep_review_outcome(conn: sqlite3.Connection, start_utc: str) -> dict[
             MIN(CASE WHEN event_name = 'deep_review_complete' THEN created_at END) AS t_done,
             MIN(CASE WHEN event_name = 'deep_review_fail' THEN created_at END) AS t_fail
           FROM app_analytics_events
-          WHERE created_at >= :start_utc
+          WHERE created_at >= :start_utc AND created_at <= :end_utc
             AND event_name IN
               ('deep_review_start', 'deep_review_complete', 'deep_review_fail')
           GROUP BY session_id
@@ -198,7 +213,7 @@ def build_deep_review_outcome(conn: sqlite3.Connection, start_utc: str) -> dict[
                               THEN session_id END) AS failed
         FROM s
         """,
-        {"start_utc": start_utc},
+        {"start_utc": start_utc, "end_utc": end_utc},
     ).fetchone()
     started = row["started"] or 0
     completed = row["completed"] or 0
@@ -211,7 +226,9 @@ def build_deep_review_outcome(conn: sqlite3.Connection, start_utc: str) -> dict[
     }
 
 
-def build_samples_report(conn: sqlite3.Connection, start_utc: str) -> list[dict[str, Any]]:
+def build_samples_report(
+    conn: sqlite3.Connection, start_utc: str, end_utc: str
+) -> list[dict[str, Any]]:
     """Per public sample slug: /samples/<slug> page views, card views and CTA clicks.
 
     Only slugs seen in events are returned; the frontend joins titles from the
@@ -225,7 +242,7 @@ def build_samples_report(conn: sqlite3.Connection, start_utc: str) -> list[dict[
                       ELSE json_extract(payload, '$.sample_slug') END AS slug,
                  json_extract(payload, '$.source') AS source
           FROM app_analytics_events
-          WHERE created_at >= :start_utc
+          WHERE created_at >= :start_utc AND created_at <= :end_utc
             AND ((event_name = 'page_view' AND page_path LIKE '/samples/_%')
                  OR event_name IN ('sample_view', 'sample_cta_click'))
         )
@@ -240,7 +257,7 @@ def build_samples_report(conn: sqlite3.Connection, start_utc: str) -> list[dict[
         GROUP BY slug
         ORDER BY page_views + card_views DESC, slug
         """,
-        {"start_utc": start_utc},
+        {"start_utc": start_utc, "end_utc": end_utc},
     ).fetchall()
     return [dict(r) for r in rows]
 
@@ -253,23 +270,30 @@ def build_visits_report(
     now: dt.datetime | None = None,
 ) -> dict[str, Any]:
     """Aggregate the first-party event log into the admin visits report."""
-    start_utc = _window_start_utc(days, now)
-    now_kst = (now or dt.datetime.now(dt.timezone.utc)).astimezone(KST)
-    requested_start_date = (now_kst.date() - dt.timedelta(days=days - 1)).isoformat()
-    window_end_date = now_kst.date().isoformat()
+    bounds = _window_bounds(days, now)
+    start_utc, end_utc = bounds["start_utc"], bounds["end_utc"]
+    requested_start_date, window_end_date = bounds["start_date"], bounds["end_date"]
     conn = _connect(db_path)
     try:
-        params = {"start_utc": start_utc, "top_limit": top_limit}
+        params = {
+            "start_utc": start_utc,
+            "end_utc": end_utc,
+            "start_date": requested_start_date,
+            "end_date": window_end_date,
+            "top_limit": top_limit,
+        }
 
         measurement_row = conn.execute(
             """
             SELECT
               MIN(created_at) AS first_event_at,
-              MAX(received_at) AS last_event_at,
+              MAX(CASE WHEN created_at <= :end_utc THEN received_at END) AS last_event_at,
               substr(datetime(MIN(created_at), '+9 hours'), 1, 10)
                 AS first_event_date
             FROM app_analytics_events
+            WHERE created_at <= :end_utc
             """
+            , params
         ).fetchone()
 
         window_measurement_row = conn.execute(
@@ -279,7 +303,7 @@ def build_visits_report(
               COUNT(DISTINCT substr(datetime(created_at, '+9 hours'), 1, 10))
                 AS observed_days
             FROM app_analytics_events
-            WHERE created_at >= :start_utc
+            WHERE created_at >= :start_utc AND created_at <= :end_utc
             """,
             params,
         ).fetchone()
@@ -293,7 +317,7 @@ def build_visits_report(
               COUNT(DISTINCT CASE WHEN user_id IS NOT NULL THEN user_id END)
                 AS signed_in_users
             FROM app_analytics_events
-            WHERE created_at >= :start_utc
+            WHERE created_at >= :start_utc AND created_at <= :end_utc
             """,
             params,
         ).fetchone()
@@ -302,7 +326,7 @@ def build_visits_report(
             """
             SELECT COUNT(DISTINCT e.client_id) AS n
             FROM app_analytics_events e
-            WHERE e.created_at >= :start_utc
+            WHERE e.created_at >= :start_utc AND e.created_at <= :end_utc
               AND EXISTS (
                 SELECT 1 FROM app_analytics_events p
                 WHERE p.client_id = e.client_id AND p.created_at < :start_utc
@@ -322,7 +346,7 @@ def build_visits_report(
                   SUM(CASE WHEN event_name = 'page_view' THEN 1 ELSE 0 END)
                     AS page_views
                 FROM app_analytics_events
-                WHERE created_at >= :start_utc
+                WHERE created_at >= :start_utc AND created_at <= :end_utc
                 GROUP BY 1 ORDER BY 1
                 """,
                 params,
@@ -334,7 +358,8 @@ def build_visits_report(
             SELECT CAST(strftime('%H', datetime(created_at, '+9 hours')) AS INTEGER) AS h,
                    COUNT(*) AS n
             FROM app_analytics_events
-            WHERE created_at >= :start_utc AND event_name = 'page_view'
+            WHERE created_at >= :start_utc AND created_at <= :end_utc
+              AND event_name = 'page_view'
             GROUP BY 1
             """,
             params,
@@ -348,7 +373,8 @@ def build_visits_report(
             SELECT CAST(strftime('%w', datetime(created_at, '+9 hours')) AS INTEGER) AS d,
                    COUNT(*) AS n
             FROM app_analytics_events
-            WHERE created_at >= :start_utc AND event_name = 'page_view'
+            WHERE created_at >= :start_utc AND created_at <= :end_utc
+              AND event_name = 'page_view'
             GROUP BY 1
             """,
             params,
@@ -365,7 +391,8 @@ def build_visits_report(
                        COUNT(*) AS page_views,
                        COUNT(DISTINCT client_id) AS visitors
                 FROM app_analytics_events
-                WHERE created_at >= :start_utc AND event_name = 'page_view'
+                WHERE created_at >= :start_utc AND created_at <= :end_utc
+                  AND event_name = 'page_view'
                 GROUP BY 1 ORDER BY page_views DESC, visitors DESC
                 LIMIT :top_limit
                 """,
@@ -383,7 +410,8 @@ def build_visits_report(
                            PARTITION BY session_id ORDER BY created_at, id
                          ) AS rn
                   FROM app_analytics_events
-                  WHERE created_at >= :start_utc AND event_name = 'page_view'
+                  WHERE created_at >= :start_utc AND created_at <= :end_utc
+                    AND event_name = 'page_view'
                 ),
                 engaged AS ({_ENGAGED_SESSION_SQL})
                 SELECT f.page_path AS path,
@@ -408,7 +436,7 @@ def build_visits_report(
                        SUM(page_views) AS page_views,
                        SUM(sessions) AS sessions
                 FROM app_daily_blog_utm_metrics
-                WHERE event_date >= substr(datetime(:start_utc, '+9 hours'), 1, 10)
+                WHERE event_date BETWEEN :start_date AND :end_date
                   AND utm_source IS NOT NULL
                 GROUP BY 1, 2 ORDER BY page_views DESC
                 LIMIT :top_limit
@@ -423,7 +451,8 @@ def build_visits_report(
                 """
                 SELECT event_name, COUNT(*) AS n
                 FROM app_analytics_events
-                WHERE created_at >= :start_utc AND event_name != 'page_view'
+                WHERE created_at >= :start_utc AND created_at <= :end_utc
+                  AND event_name != 'page_view'
                 GROUP BY 1
                 """,
                 params,
@@ -439,7 +468,7 @@ def build_visits_report(
             SELECT COUNT(*) AS n FROM (
               SELECT session_id
               FROM app_analytics_events
-              WHERE created_at >= :start_utc
+              WHERE created_at >= :start_utc AND created_at <= :end_utc
               GROUP BY session_id
               HAVING COUNT(*) = 1
             )
@@ -447,11 +476,16 @@ def build_visits_report(
             params,
         ).fetchone()["n"]
 
-        funnels = [build_funnel_report(conn, start_utc, f) for f in CURATED_FUNNELS]
-        deep_review_outcome = build_deep_review_outcome(conn, start_utc)
-        samples = build_samples_report(conn, start_utc)
+        funnels = [
+            build_funnel_report(conn, start_utc, end_utc, funnel)
+            for funnel in CURATED_FUNNELS
+        ]
+        deep_review_outcome = build_deep_review_outcome(conn, start_utc, end_utc)
+        samples = build_samples_report(conn, start_utc, end_utc)
 
-        ga4 = _ga4_status(conn, start_utc, top_limit)
+        ga4 = _ga4_status(
+            conn, requested_start_date, window_end_date, top_limit
+        )
     finally:
         conn.close()
 
@@ -542,7 +576,12 @@ def _classify_ga4_state(last_run: dict[str, Any] | None, has_channels: bool) -> 
     return "failed"
 
 
-def _ga4_status(conn: sqlite3.Connection, start_utc: str, top_limit: int) -> dict[str, Any]:
+def _ga4_status(
+    conn: sqlite3.Connection,
+    start_date: str,
+    end_date: str,
+    top_limit: int,
+) -> dict[str, Any]:
     """GA4 sync health + channel breakdown when data exists.
 
     Degrades gracefully: always reports the last run and a UI-facing ``state``,
@@ -560,7 +599,6 @@ def _ga4_status(conn: sqlite3.Connection, start_utc: str, top_limit: int) -> dic
     if last_run and last_run.get("error"):
         last_run["error"] = str(last_run["error"]).split("\n", 1)[0][:200]
 
-    start_date = start_utc[:10]
     channels = [
         dict(r)
         for r in conn.execute(
@@ -569,11 +607,15 @@ def _ga4_status(conn: sqlite3.Connection, start_utc: str, top_limit: int) -> dic
                    SUM(total_users) AS users,
                    SUM(sessions) AS sessions
             FROM ga_daily_metrics
-            WHERE event_date >= :start_date
+            WHERE event_date BETWEEN :start_date AND :end_date
             GROUP BY 1, 2 ORDER BY users DESC
             LIMIT :top_limit
             """,
-            {"start_date": start_date, "top_limit": top_limit},
+            {
+                "start_date": start_date,
+                "end_date": end_date,
+                "top_limit": top_limit,
+            },
         )
     ]
     return {

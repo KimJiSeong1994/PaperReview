@@ -4,12 +4,13 @@ import type { AdminWindowDays, AdminUser } from '../api/client';
 import { FolderIcon, ChevronIcon } from './AdminTreeIcons';
 import { MEMORY_KIND_LABELS, useBlock } from './adminShared';
 import { AdminTabHeader, BlockBody } from './AdminUi';
+import './AdminMembers.css';
 
 const nf = new Intl.NumberFormat('ko-KR');
 const fmt = (value: number) => nf.format(value ?? 0);
-const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString() : '없음');
+const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' }) : '없음');
 // Table cells: a dash reads faster than '없음' in a column of dates.
-const cellDay = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString() : '—');
+const cellDay = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' }) : '—');
 
 interface AdminMembersReportProps {
   /** Window for the memory aggregates; the strip shows totals, so it only affects freshness. */
@@ -19,10 +20,12 @@ interface AdminMembersReportProps {
   currentUsername: string;
   onToggleRole: (username: string, currentRole: string) => void;
   onDeleteUser: (username: string) => void;
+  busyUsername?: string | null;
+  mutationsDisabled?: boolean;
 }
 
 const SORTS = {
-  username: 'username 순',
+  username: '계정명 순',
   joined: '가입 최근순',
   conversation: '최근 대화',
 } as const;
@@ -31,6 +34,9 @@ type SortKey = keyof typeof SORTS;
 const SCOPES = {
   all: '전체',
   admin: '관리자만',
+  recent: '최근 30일 대화',
+  inactive: '90일 이상 대화 없음',
+  never: '대화 기록 없음',
 } as const;
 type ScopeKey = keyof typeof SCOPES;
 
@@ -42,27 +48,36 @@ export default function AdminMembersReport({
   currentUsername,
   onToggleRole,
   onDeleteUser,
+  busyUsername = null,
+  mutationsDisabled = false,
 }: AdminMembersReportProps) {
   const [openMember, setOpenMember] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<SortKey>('username');
   const [scope, setScope] = useState<ScopeKey>('all');
+  const [now] = useState(() => Date.now());
   const panelIdBase = useId();
   const souls = useBlock(fetchAdminSoulStats, days);
 
   const visible = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    const rows = users.filter((user) =>
-      (!needle || user.username.toLowerCase().includes(needle)) &&
-      (scope !== 'admin' || user.role === 'admin'),
-    );
+    const rows = users.filter((user) => {
+      const last = Date.parse(user.last_conversation_at ?? '');
+      const since = Date.parse(user.last_conversation_at || user.created_at);
+      const inScope = scope === 'all'
+        || (scope === 'admin' && user.role === 'admin')
+        || (scope === 'recent' && last <= now && last >= now - 30 * 86_400_000)
+        || (scope === 'inactive' && since <= now - 90 * 86_400_000)
+        || (scope === 'never' && !user.last_conversation_at);
+      return (!needle || user.username.toLowerCase().includes(needle)) && inScope;
+    });
     const rank = (user: AdminUser) => Date.parse(
       (sort === 'conversation' ? user.last_conversation_at : user.created_at) ?? '',
     ) || 0;
     return [...rows].sort((a, b) =>
       (sort === 'username' ? 0 : rank(b) - rank(a)) || a.username.localeCompare(b.username),
     );
-  }, [users, search, sort, scope]);
+  }, [users, search, sort, scope, now]);
 
   const filtered = search.trim() !== '' || scope !== 'all';
 
@@ -92,7 +107,7 @@ export default function AdminMembersReport({
           {(stats) => (
             <>
               <span>메모리 보유 계정 <strong>{fmt(stats.accounts.with_memories)}</strong></span>
-              <span>프로필 <strong>{fmt(stats.profiles.total)}</strong> · 24h 지남 {fmt(stats.profiles.stale_over_24h)}</span>
+              <span>프로필 <strong>{fmt(stats.profiles.total)}</strong> · 24시간 경과 {fmt(stats.profiles.stale_over_24h)}</span>
               <span className="admin-strip-kinds">
                 종류별 메모리
                 {stats.memories.by_kind.map((k) => (
@@ -112,8 +127,8 @@ export default function AdminMembersReport({
               className="admin-filter-search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="username 검색"
-              aria-label="username 검색"
+              placeholder="계정 검색"
+              aria-label="계정 검색"
             />
             <select
               className="admin-filter-select"
@@ -143,7 +158,7 @@ export default function AdminMembersReport({
           </div>
 
           <div className="admin-members-head" aria-hidden="true">
-            <span>username</span>
+            <span>계정명</span>
             <span>가입일</span><span>대화</span><span>마지막 대화</span><span>메모리</span>
             <span>프로필 갱신</span><span>역할</span>
             <span />
@@ -160,6 +175,7 @@ export default function AdminMembersReport({
               const isOpen = openMember === account.username;
               const isLast = idx === visible.length - 1;
               const isSelf = account.username === currentUsername;
+              const isBusy = busyUsername === account.username;
               const panelId = `${panelIdBase}-member-${idx}`;
               // 디스클로저 버튼의 접근 이름은 감싼 내용에서 나오므로,
               // 행이 무엇을 담고 있는지 직접 읽어준다.
@@ -199,15 +215,15 @@ export default function AdminMembersReport({
                         className="admin-action-btn"
                         aria-label={`${account.username} ${account.role === 'admin' ? '권한 해제' : '권한 승격'}`}
                         onClick={() => onToggleRole(account.username, account.role)}
-                        disabled={isSelf}
+                        disabled={isSelf || isBusy || mutationsDisabled}
                       >
-                        {account.role === 'admin' ? '권한 해제' : '권한 승격'}
+                        {isBusy ? '처리 중…' : account.role === 'admin' ? '권한 해제' : '권한 승격'}
                       </button>
                       <button
                         className="admin-action-btn admin-action-btn--danger"
                         aria-label={`${account.username} 계정 삭제`}
                         onClick={() => onDeleteUser(account.username)}
-                        disabled={isSelf}
+                        disabled={isSelf || isBusy || mutationsDisabled}
                       >
                         삭제
                       </button>
@@ -223,6 +239,10 @@ export default function AdminMembersReport({
                       <div className="admin-member-meta">
                         대화 {fmt(account.conversation_count)}개 &middot; 최근 대화 {day(account.last_conversation_at)}
                         {' '}&middot; 메모리 {fmt(account.memory_count)}개 &middot; 연구 프로필 갱신 {day(account.profile_updated_at)}
+                      </div>
+                      <div className="admin-member-meta admin-member-assets">
+                        저장 자료 {fmt(account.bookmark_count)}개
+                        {typeof account.project_count === 'number' && <> &middot; 연구 프로젝트 {fmt(account.project_count)}개</>}
                       </div>
                     </div>
                   )}

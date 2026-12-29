@@ -317,6 +317,13 @@ class UserDB:
         with self.transaction() as tx:
             return tx.get(username)
 
+    def pending_cleanups(self):
+        """Credentials can already be gone while the cleanup reservation remains."""
+        with self.transaction() as tx:
+            return [(row["username"], row["incarnation"]) for row in tx.conn.execute(
+                "SELECT username, incarnation FROM account_lifecycles WHERE state='cleanup_pending' ORDER BY username"
+            )]
+
     def get_lifecycle(self, username):
         """Read reservations, including identities whose credentials were removed."""
         with self.transaction() as tx:

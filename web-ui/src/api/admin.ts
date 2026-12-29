@@ -167,7 +167,7 @@ export const fetchAdminVisitsReport = (days: number, signal?: AbortSignal) =>
 
 export type AdminWindowDays = 7 | 28 | 90;
 export type AdminMcpWindowDays = AdminWindowDays;
-export type AssistantIntent = 'chat' | 'clarify' | 'search' | 'answer' | 'review' | 'open_pdf' | 'highlight_pdf' | 'answer_from_bookmarks';
+export type AssistantIntent = 'chat' | 'clarify' | 'search' | 'answer' | 'review' | 'open_pdf' | 'highlight_pdf' | 'answer_from_bookmarks' | 'answer_from_review';
 export interface AdminOverview {
   window: { days: number; start: string; end: string };
   totals: { visitors: number; page_views: number; returning_visitors: number };
@@ -208,12 +208,22 @@ export interface AdminConversationStats {
     started: number;
     by_mode: { fast: number; full: number };
     mode_missing: number;
-    outcomes: { completed: number; failed: number; running: number; unknown: number };
+    outcomes: { completed: number; failed: number; interrupted: number; running: number; unknown: number };
     verification: {
-      sessions_with_claims: number; claims: number;
+      sessions_with_claims: number; claims: number; verifiable_claims: number; interpretive_claims: number;
       verified: number; partially_verified: number; unverified: number; contradicted: number;
-      verified_ratio: number | null;
+      verified_ratio: number | null; supported_ratio: number | null;
+      verification_methods: Record<string, number>;
     };
+  };
+  source_continuity: {
+    requests: number; completed_answers: number; exact_matches: number; unresolved: number;
+    exact_match_ratio: number | null;
+    by_kind: Record<'bookmark' | 'review', { requests: number; exact_matches: number }>;
+  };
+  qualified_searches: {
+    searches: number; selected_papers: number; selected_yes: number; selected_partial: number;
+    selected_no: number; followup_answers: number; selection_supported_ratio: number | null;
   };
   activation: { signups: number; first_conversation_within_24h: number };
   daily: { date: string; conversations: number; user_turns: number; active_users: number; failed: number }[];
@@ -234,6 +244,8 @@ export interface AdminSoulStats {
 }
 
 export interface AdminLlmUsage {
+  estimated_usd?: number | null;
+  by_model?: { model: string; calls: number; prompt_tokens: number; cached_tokens: number; completion_tokens: number; estimated_usd: number | null }[];
   available: boolean;
   reason?: string;
   window: AdminWindow;
@@ -253,6 +265,7 @@ export const fetchAdminLlmUsage = (days: AdminWindowDays, signal?: AbortSignal) 
   api.get<AdminLlmUsage>('/api/admin/llm-usage', { params: { days }, signal });
 
 export interface AdminMcpReport {
+  attention_jobs?: { record: number; name: string; status: string; started_at: string | null; updated_at: string }[];
   available: boolean;
   reason: string | null;
   window: { start: string; end: string; days: AdminMcpWindowDays; timezone: string };
@@ -320,11 +333,18 @@ export const fetchAdminMcpReport = (
   signal,
 });
 
+export interface PendingCleanup {
+  username: string;
+  account_version: string;
+}
+
 export interface AdminUser {
+  account_version?: string;
   username: string;
   role: string;
   created_at: string;
   bookmark_count: number;
+  project_count?: number;
   conversation_count: number;
   last_conversation_at: string | null;
   memory_count: number;
@@ -405,18 +425,20 @@ export const getAdminDashboard = async (): Promise<AdminDashboard> => {
   return response.data;
 };
 
-export const getAdminUsers = async (): Promise<{ users: AdminUser[] }> => {
-  const response = await api.get<{ users: AdminUser[] }>('/api/admin/users');
+export const getAdminUsers = async (): Promise<{ users: AdminUser[]; pending_cleanup?: PendingCleanup[] }> => {
+  const response = await api.get<{ users: AdminUser[]; pending_cleanup?: PendingCleanup[] }>('/api/admin/users');
   return response.data;
 };
 
-export const updateUserRole = async (username: string, role: string) => {
-  const response = await api.patch(`/api/admin/users/${username}/role`, { role });
+export const updateUserRole = async (username: string, role: string, expectedVersion?: string) => {
+  const response = await api.patch(`/api/admin/users/${encodeURIComponent(username)}/role`, { role, expected_version: expectedVersion });
   return response.data;
 };
 
-export const deleteUser = async (username: string) => {
-  const response = await api.delete(`/api/admin/users/${username}`);
+export const deleteUser = async (username: string, expectedVersion?: string) => {
+  const response = await api.delete(`/api/admin/users/${encodeURIComponent(username)}`, {
+    headers: expectedVersion ? { 'X-Account-Version': expectedVersion } : undefined,
+  });
   return response.data;
 };
 
@@ -456,12 +478,36 @@ export const getAdminCurricula = async (): Promise<AdminCurriculaResponse> => {
   return response.data;
 };
 
-/** Data-file states for the 시스템 tab; the endpoint's username lists are deliberately not typed or shown. */
+/** Live store diagnostics contain no account names, paths or conversation content. */
 export interface AdminDiagnostics {
-  files: Record<string, { exists: boolean; size: number }>;
+  files: Record<string, { exists: boolean; size: number; unreadable?: boolean }>;
+  checked_at?: string;
+  revision?: string;
+  account_ready?: boolean | null;
   /** -1 = file missing, -2 = table unreadable. */
   counts: Record<string, number>;
 }
 
 export const fetchAdminDiagnostics = (signal?: AbortSignal) =>
   api.get<AdminDiagnostics>('/api/admin/diagnostics', { signal });
+
+export type AdminContentKind = 'blog' | 'review' | 'course' | 'sample';
+export interface AdminContentSummary {
+  items: {
+    kind: AdminContentKind; slug: string; title: string; date: string | null;
+    count: number | null; published: boolean; views: number | null;
+    clicks?: number; selections?: number;
+  }[];
+  measured: boolean;
+  window: { start_date: string; end_date: string };
+  issues: { sample: number; blog: number; course: number };
+}
+export const fetchAdminContent = (days: AdminWindowDays, signal?: AbortSignal) =>
+  api.get<AdminContentSummary>('/api/admin/content', { params: { days }, signal });
+
+export interface ModelEvaluations {
+  runs: { model: string; cases: number; families: number; recorded_at: string; output_score: number; attribution_score: number }[];
+  excluded: number;
+}
+export const fetchModelEvaluations = (signal?: AbortSignal) =>
+  api.get<ModelEvaluations>('/api/admin/evaluations', { signal });

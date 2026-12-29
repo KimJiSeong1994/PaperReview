@@ -165,6 +165,7 @@ def stores(tmp_path, monkeypatch):
         "mcp_analytics_db": tmp_path / "mcp.db",
         "recommendations_dir": tmp_path / "recommendations",
         "recommendation_candidates_dir": tmp_path / "candidates",
+        "review_workspace_dir": tmp_path / "workspace",
     }
     with sqlite3.connect(paths["events_db"]) as conn:
         conn.execute("CREATE TABLE user_events(user_id TEXT)")
@@ -228,6 +229,115 @@ def _owned_file(root, owner):
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text("private")
     return target
+
+
+def _review_workspace(root, session, username, incarnation):
+    directory = root / session
+    (directory / "reports").mkdir(parents=True)
+    (directory / "reports" / "report.md").write_text("private")
+    (directory / "metadata.json").write_text(
+        json.dumps({
+            "username": username,
+            "account_incarnation": incarnation,
+            "status": "completed",
+        })
+    )
+    return directory
+
+
+def test_review_workspace_cleanup_is_generation_exact(stores):
+    s = stores
+    root = s.tmp / "workspace"
+    owned = _review_workspace(root, "review_20261228_120000_aaaaaaaa", "alice", s.incarnation)
+    prior = _review_workspace(root, "review_20261228_120001_bbbbbbbb", "alice", "prior-generation")
+    other = _review_workspace(root, "review_20261228_120002_cccccccc", "bob", "bob-generation")
+    legacy = _review_workspace(root, "review_20261228_120003_dddddddd", "alice", None)
+    unrelated = _review_workspace(root, "not_a_review", "alice", s.incarnation)
+    s.paths["review_workspace_dir"] = root
+    from routers.deps import storage
+    metadata = owned / "metadata.json"
+    assert storage._read_review_metadata(metadata)["username"] == "alice"
+
+    result = _delete(s)
+
+    assert result.deleted
+    assert not owned.exists()
+    assert str(metadata.resolve()) not in storage._review_metadata_cache
+    assert not storage.persist_review_session(owned.name, {
+        "workspace_path": str(owned), "username": "alice", "status": "completed",
+    })
+    assert not owned.exists()
+    assert prior.exists() and other.exists() and legacy.exists() and unrelated.exists()
+
+
+def test_review_runtime_cleanup_is_generation_exact(stores):
+    s = stores
+    sessions = s.deletion.review_sessions
+    sessions.update({
+        "owned": {"username": "alice", "account_incarnation": s.incarnation},
+        "prior": {"username": "alice", "account_incarnation": "prior-generation"},
+        "other": {"username": "bob", "account_incarnation": "bob-generation"},
+    })
+
+    active = s.deletion._stage_review_sessions_memory("alice", s.incarnation)
+
+    assert "owned" not in sessions
+    assert set(sessions) >= {"prior", "other"}
+    assert active == set()
+    sessions.clear()
+
+
+def test_running_review_keeps_cleanup_pending_until_explicit_retry(stores):
+    s = stores
+    root = s.tmp / "workspace"
+    active = _review_workspace(root, "review_20261228_120004_eeeeeeee", "alice", s.incarnation)
+    s.paths["review_workspace_dir"] = root
+    s.deletion.review_sessions[active.name] = {
+        "username": "alice", "account_incarnation": s.incarnation,
+        "status": "analyzing",
+    }
+
+    first = _delete(s)
+
+    assert not first.deleted and first.retryable
+    assert "review_sessions_disk" in first.partial_failures
+    assert active.exists()
+    s.deletion.review_sessions[active.name]["status"] = "completed"
+    retry = _delete(s, actor=s.actor)
+    assert retry.deleted
+    assert not active.exists()
+
+
+def test_missing_review_root_does_not_hide_an_active_worker(stores):
+    s = stores
+    sid = "review_20261228_120006_01234567"
+    s.paths["review_workspace_dir"] = s.tmp / "missing-workspace"
+    s.deletion.review_sessions[sid] = {
+        "username": "alice", "account_incarnation": s.incarnation,
+        "status": "processing",
+    }
+
+    result = _delete(s)
+
+    assert not result.deleted and result.retryable
+    assert "review_sessions_disk" in result.partial_failures
+    assert s.db.get_lifecycle("alice")["state"] == "cleanup_pending"
+    s.deletion.review_sessions.clear()
+
+
+def test_unreadable_review_owner_keeps_deletion_retryable(stores):
+    s = stores
+    root = s.tmp / "workspace"
+    damaged = root / "review_20261228_120005_ffffffff"
+    damaged.mkdir(parents=True)
+    (damaged / "metadata.json").write_text("{")
+    s.paths["review_workspace_dir"] = root
+
+    result = _delete(s)
+
+    assert not result.deleted and result.retryable
+    assert "review_sessions_disk" in result.partial_failures
+    assert s.db.get_lifecycle("alice")["state"] == "cleanup_pending"
 
 
 def test_success_revokes_old_jwt_cleans_only_owner_and_recreates(stores, monkeypatch):

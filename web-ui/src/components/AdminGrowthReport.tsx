@@ -4,6 +4,7 @@ import { AdminChart, AdminSection, AdminTable, BlockBody, KpiTile } from './Admi
 
 function GrowthMetrics({ stats, compact }: { stats: AdminGrowthStats; compact: boolean }) {
   const { totals, activation, retention, measurement } = stats;
+  const matureRetention = retention.filter((row) => row.eligible > 0);
   return (
     <>
       <p className="admin-note">
@@ -31,10 +32,17 @@ function GrowthMetrics({ stats, compact }: { stats: AdminGrowthStats; compact: b
           <AdminTable label="첫 이용 코호트 재방문율" headings={['재사용 시점', '관찰 완료', '재사용', '재방문율', '관찰 대기']}>
             {retention.map((row) => <tr key={row.day}>
               <th scope="row">D{row.day}</th><td>{fmt(row.eligible)}</td><td>{fmt(row.returned)}</td>
-              <td>{pct(row.rate)}</td><td>{fmt(row.pending)}</td>
+              <td>{row.eligible === 0 ? '관찰 전' : pct(row.rate)}</td><td>{fmt(row.pending)}</td>
             </tr>)}
           </AdminTable>
-          <p className="admin-note">선택 기간에 처음 이용한 계정이 정확히 다음 날(D1)·7일 뒤(D7)에 다시 메시지를 보냈는지 봅니다. 해당 KST 날짜가 끝나야 관찰 완료이며, 분모가 없으면 —로 표시합니다.</p>
+          <p className="admin-note">선택 기간에 처음 이용한 계정이 정확히 D1·D7·D30에 다시 메시지를 보냈는지 봅니다. 해당 KST 날짜가 끝나야 관찰 완료입니다.</p>
+          {matureRetention.length < retention.length && <p className="growth-observation-note" role="note">
+            {stats.window.days === 7
+              ? '첫 이용 후 7일이 지난 계정을 보려면 28일 이상, 30일이 지난 계정을 보려면 90일을 선택하세요.'
+              : stats.window.days === 28
+                ? '첫 이용 30일 후의 재사용을 확인하려면 90일을 선택하세요.'
+                : '관찰 완료 계정이 없는 구간은 비율을 계산하지 않습니다.'}
+          </p>}
         </AdminSection>
         <AdminSection title="일별 실제 이용" aside="일별 순사용자 · 기간 순사용자는 일별 합과 다름">
           <AdminChart label="일별 첫 이용·기존 이용 사용자 추이" barmode="stack" data={[

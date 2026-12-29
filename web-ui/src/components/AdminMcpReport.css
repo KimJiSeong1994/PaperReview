@@ -151,3 +151,8 @@
      페이지가 3284→4491px가 된다(측정). */
   .mcp-table tbody th { max-width: 58vw; }
 }
+
+.mcp-snapshot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; color: var(--text-muted); }
+.mcp-snapshot button, .mcp-inline-error .mcp-zero-action { border: 1px solid var(--mcp-border); border-radius: 8px; padding: 6px 12px; color: var(--indigo); background: #fff; font: inherit; font-weight: 600; min-height: 44px; cursor: pointer; }
+.mcp-inline-error .mcp-zero-action { margin: 0 0 0 12px; }
+.mcp-report .mcp-section { min-width: 0; }

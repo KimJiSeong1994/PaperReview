@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import AdminVisitsReport from '../components/AdminVisitsReport';
 import { fetchAdminVisitsReport, fetchSampleConversations, resolveEstimatedAnswerFetches } from '../api/client';
 
@@ -128,6 +129,12 @@ const REPORT = {
   },
 };
 
+const renderReport = (hash = '#visits') => render(
+  <MemoryRouter initialEntries={[`/admin?tab=growth${hash}`]}>
+    <AdminVisitsReport days={28} onDays={vi.fn()} />
+  </MemoryRouter>,
+);
+
 describe('AdminVisitsReport', () => {
   it('uses canonical nullish precedence and distinguishes missing from observed zero', () => {
     expect(resolveEstimatedAnswerFetches({ estimated_answer_fetches: 0, citation_clicks: 5 })).toEqual({
@@ -148,8 +155,8 @@ describe('AdminVisitsReport', () => {
     vi.mocked(fetchAdminVisitsReport).mockResolvedValue({
       data: { ...REPORT, ai: { ...REPORT.ai, estimated_answer_fetches: 0, citation_clicks: 5 } },
     } as unknown as Awaited<ReturnType<typeof fetchAdminVisitsReport>>);
-    render(<AdminVisitsReport days={28} onDays={vi.fn()} />);
-    await screen.findByRole('heading', { name: '방문·유입' });
+    renderReport('#external');
+    await screen.findByRole('heading', { name: '외부 유입·AI' });
     expect(screen.getAllByText('0').length).toBeGreaterThan(0);
     expect(warning).toHaveBeenCalledWith(
       expect.stringContaining('estimated_answer_fetches'),
@@ -163,10 +170,10 @@ describe('AdminVisitsReport', () => {
     vi.mocked(fetchAdminVisitsReport).mockResolvedValue({
       data: { ...REPORT, ai: withoutLegacy },
     } as unknown as Awaited<ReturnType<typeof fetchAdminVisitsReport>>);
-    render(<AdminVisitsReport days={28} onDays={vi.fn()} />);
-    await screen.findByRole('heading', { name: '방문·유입' });
+    renderReport('#external');
+    await screen.findByRole('heading', { name: '외부 유입·AI' });
     expect(screen.getAllByText('확인 불가').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/답변 fetch 확인 불가/)).toBeInTheDocument();
+    expect(screen.getByText('AI 답변용 문서 요청 (추정)').closest('.admin-stat-card')).toHaveTextContent('확인 불가');
   });
 
   it('keeps a missing referral unknown while preserving an observed zero', async () => {
@@ -176,9 +183,8 @@ describe('AdminVisitsReport', () => {
         ai: { ...REPORT.ai, ai_referral_hits: undefined },
       },
     } as unknown as Awaited<ReturnType<typeof fetchAdminVisitsReport>>);
-    const missing = render(<AdminVisitsReport days={28} onDays={vi.fn()} />);
-    await screen.findByRole('heading', { name: '방문·유입' });
-    expect(screen.getByText(/실제 유입 확인 불가/)).toBeInTheDocument();
+    const missing = renderReport('#external');
+    await screen.findByRole('heading', { name: '외부 유입·AI' });
     expect(screen.getByText('AI 클릭 유입').closest('.admin-stat-card')).toHaveTextContent('확인 불가');
     missing.unmount();
 
@@ -188,9 +194,8 @@ describe('AdminVisitsReport', () => {
         ai: { ...REPORT.ai, ai_referral_hits: 0 },
       },
     } as unknown as Awaited<ReturnType<typeof fetchAdminVisitsReport>>);
-    render(<AdminVisitsReport days={28} onDays={vi.fn()} />);
-    await screen.findByRole('heading', { name: '방문·유입' });
-    expect(screen.getByText(/실제 유입 0번/)).toBeInTheDocument();
+    renderReport('#external');
+    await screen.findByRole('heading', { name: '외부 유입·AI' });
     expect(screen.getByText('AI 클릭 유입').closest('.admin-stat-card')).toHaveTextContent('0');
   });
 
@@ -205,7 +210,7 @@ describe('AdminVisitsReport', () => {
         },
       },
     } as unknown as Awaited<ReturnType<typeof fetchAdminVisitsReport>>);
-    const first = render(<AdminVisitsReport days={28} onDays={vi.fn()} />);
+    const first = renderReport('#external');
     expect(await screen.findByText('/blog/canonical-path')).toBeInTheDocument();
     expect(screen.queryByText('/blog/legacy-path')).not.toBeInTheDocument();
     first.unmount();
@@ -222,10 +227,9 @@ describe('AdminVisitsReport', () => {
         },
       },
     } as unknown as Awaited<ReturnType<typeof fetchAdminVisitsReport>>);
-    render(<AdminVisitsReport days={28} onDays={vi.fn()} />);
+    renderReport('#external');
     expect(await screen.findByText(/nginx 로그를 읽을 수 없어/)).toHaveTextContent('PermissionError');
-    expect(screen.getByText(/답변 fetch 확인 불가 · 실제 유입 확인 불가/)).toBeInTheDocument();
-    expect(screen.queryByText(/답변 fetch 7번/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/답변용 문서 요청 7번/)).not.toBeInTheDocument();
   });
 
   it('renders traffic tiles, tables, and the AI section', async () => {
@@ -233,48 +237,28 @@ describe('AdminVisitsReport', () => {
       data: REPORT,
     } as unknown as Awaited<ReturnType<typeof fetchAdminVisitsReport>>);
 
-    render(<AdminVisitsReport days={28} onDays={vi.fn()} />);
+    renderReport('#visits');
 
     await waitFor(() => expect(fetchAdminVisitsReport).toHaveBeenCalledWith(28, expect.any(AbortSignal)));
-    expect(await screen.findByRole('heading', { name: '방문·유입' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '방문·이용' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '이번 기간을 한 문장씩 읽어보세요' })).toBeInTheDocument();
     expect(screen.getByText('12명이 30번 방문')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '도달과 이용' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'AI와 외부 유입' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '샘플에서 대화로' })).toBeInTheDocument();
     expect(await screen.findByText('방문 추이')).toBeInTheDocument();
     // Band dividers group the report.
     expect(screen.getByText('사람 방문')).toBeInTheDocument();
-    expect(screen.getByText('AI · 유입')).toBeInTheDocument();
     // At-a-glance hero repeats headline numbers, so several appear twice.
     expect(screen.getAllByText('12').length).toBeGreaterThanOrEqual(1); // visitors
     expect(screen.getAllByText('60%').length).toBeGreaterThanOrEqual(1); // engaged rate
     expect(screen.getByTitle(/퍼스트파티 이벤트 표본/)).toBeInTheDocument(); // data-source line
-    expect(screen.getByText(/동의 표본/)).toBeInTheDocument();
+    expect(screen.getAllByText(/동의 표본/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/이벤트가 기록된 날짜는 2일/)).toHaveTextContent('수집 공백');
     expect(screen.getAllByText(/30분 비활동 기준 세션이 아닙니다/).length).toBeGreaterThan(0);
     expect(screen.getByText('독자층')).toBeInTheDocument();
     expect(screen.getByText('8')).toBeInTheDocument(); // new visitors tile
-    expect(screen.getByText('GPTBot')).toBeInTheDocument();
-    expect(screen.getByText('검증된 색인 크롤')).toBeInTheDocument();
-    expect(screen.getAllByText('AI 답변 fetch (추정)').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('스캔 의심 요청')).toBeInTheDocument();
-    expect(screen.getByText('크롤러 신뢰도')).toBeInTheDocument();
-    expect(screen.getByText('미지원')).toBeInTheDocument();
-    expect(screen.getByText(/nginx 로그 15일분/)).toBeInTheDocument();
-    expect(screen.getByText(/공식 IP 확인 불가: Amazonbot/)).toBeInTheDocument();
-    expect(screen.getByText(/실제 색인 오류 0건/)).toBeInTheDocument();
-    expect(screen.getByText('검색·소셜 유입')).toBeInTheDocument();
-    expect(screen.getByText('Google')).toBeInTheDocument();
     expect(screen.getByText('즉시 이탈 많음')).toBeInTheDocument();
-    expect(screen.getByText('GA4 채널')).toBeInTheDocument();
-    expect(screen.getByText(/연동을 기다리고 있습니다/)).toBeInTheDocument();
     expect(screen.queryByText('구 검색 페이지 (/?q=)')).not.toBeInTheDocument();
-    expect(screen.queryByText('검색 → 딥리뷰 완료')).not.toBeInTheDocument();
-    expect(screen.queryByText(/딥리뷰 결과/)).not.toBeInTheDocument();
-    for (const label of ['검색', '논문 선택', '딥리뷰 시작', '딥리뷰 완료', '딥리뷰 실패', '북마크', '리포트 다운로드', '포스터 시작', '포스터 완료', '포스터 실패']) {
-      expect(screen.queryByText(label, { exact: true })).not.toBeInTheDocument();
-    }
-    expect(screen.getByText('로그인')).toBeInTheDocument();
+    expect(screen.queryByText('GPTBot')).not.toBeInTheDocument();
   }, 20_000);
 
   it('shows the sample funnel and a per-sample table joined to public titles, zero rows included', async () => {
@@ -302,7 +286,7 @@ describe('AdminVisitsReport', () => {
       },
     } as unknown as Awaited<ReturnType<typeof fetchAdminVisitsReport>>);
 
-    render(<AdminVisitsReport days={28} onDays={vi.fn()} />);
+    renderReport('#research');
 
     expect(await screen.findByText('샘플 → 대화')).toBeInTheDocument();
     expect(screen.getByText('동의 사용자만(하한값) · 퍼널은 홈 기본 노출 포함, 표는 카드 클릭+페이지만')).toBeInTheDocument();
@@ -325,7 +309,7 @@ describe('AdminVisitsReport', () => {
 
   it('surfaces the API error state', async () => {
     vi.mocked(fetchAdminVisitsReport).mockRejectedValue(new Error('boom'));
-    render(<AdminVisitsReport days={28} onDays={vi.fn()} />);
+    renderReport('#visits');
     expect(await screen.findByText(/boom/)).toBeInTheDocument();
   });
 });

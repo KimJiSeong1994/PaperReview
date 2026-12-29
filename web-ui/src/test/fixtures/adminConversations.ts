@@ -13,6 +13,7 @@ export const CONVERSATIONS: AdminConversationStats = {
     { intent: 'chat', turns: 90, failed: 1, interrupted: 0 },
     { intent: 'search', turns: 15, failed: 1, interrupted: 1 },
     { intent: 'review', turns: 2, failed: 0, interrupted: 0 },
+    { intent: 'answer_from_review', turns: 4, failed: 0, interrupted: 0 },
   ],
   latency: [
     { intent: 'chat', samples: 88, p50_ms: 2100, p95_ms: 9100 },
@@ -21,8 +22,18 @@ export const CONVERSATIONS: AdminConversationStats = {
   ],
   reviews: {
     started: 2, by_mode: { fast: 1, full: 1 }, mode_missing: 0,
-    outcomes: { completed: 1, failed: 0, running: 0, unknown: 1 },
-    verification: { sessions_with_claims: 1, claims: 4, verified: 2, partially_verified: 1, unverified: 1, contradicted: 0, verified_ratio: 0.5 },
+    outcomes: { completed: 1, failed: 0, interrupted: 0, running: 0, unknown: 1 },
+    verification: { sessions_with_claims: 1, claims: 5, verifiable_claims: 4, interpretive_claims: 1,
+      verified: 2, partially_verified: 1, unverified: 1, contradicted: 0,
+      verified_ratio: 0.5, supported_ratio: 0.75, verification_methods: { model: 3, similarity_fallback: 1 } },
+  },
+  source_continuity: {
+    requests: 5, completed_answers: 5, exact_matches: 4, unresolved: 1, exact_match_ratio: 0.8,
+    by_kind: { bookmark: { requests: 3, exact_matches: 3 }, review: { requests: 2, exact_matches: 1 } },
+  },
+  qualified_searches: {
+    searches: 3, selected_papers: 8, selected_yes: 5, selected_partial: 2,
+    selected_no: 1, followup_answers: 2, selection_supported_ratio: 0.875,
   },
   activation: { signups: 3, first_conversation_within_24h: 2 },
   daily: dates.map((date, index) => ({
@@ -43,8 +54,18 @@ export const EMPTY_CONVERSATIONS: AdminConversationStats = {
   intents: [], latency: [],
   reviews: {
     started: 0, by_mode: { fast: 0, full: 0 }, mode_missing: 0,
-    outcomes: { completed: 0, failed: 0, running: 0, unknown: 0 },
-    verification: { sessions_with_claims: 0, claims: 0, verified: 0, partially_verified: 0, unverified: 0, contradicted: 0, verified_ratio: null },
+    outcomes: { completed: 0, failed: 0, interrupted: 0, running: 0, unknown: 0 },
+    verification: { sessions_with_claims: 0, claims: 0, verifiable_claims: 0, interpretive_claims: 0,
+      verified: 0, partially_verified: 0, unverified: 0, contradicted: 0,
+      verified_ratio: null, supported_ratio: null, verification_methods: {} },
+  },
+  source_continuity: {
+    requests: 0, completed_answers: 0, exact_matches: 0, unresolved: 0, exact_match_ratio: null,
+    by_kind: { bookmark: { requests: 0, exact_matches: 0 }, review: { requests: 0, exact_matches: 0 } },
+  },
+  qualified_searches: {
+    searches: 0, selected_papers: 0, selected_yes: 0, selected_partial: 0,
+    selected_no: 0, followup_answers: 0, selection_supported_ratio: null,
   },
   activation: { signups: 0, first_conversation_within_24h: 0 },
   daily: CONVERSATIONS.daily.map(({ date }) => ({ date, conversations: 0, user_turns: 0, active_users: 0, failed: 0 })),

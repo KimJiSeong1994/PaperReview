@@ -23,7 +23,8 @@ export const INTENT_LABELS: Record<string, string> = {
   review: '리뷰 시작',
   open_pdf: 'PDF 열기',
   highlight_pdf: '하이라이트',
-  answer_from_bookmarks: '북마크 답변',
+  answer_from_bookmarks: '저장 자료 답변',
+  answer_from_review: '딥리뷰 근거 답변',
 };
 export const MEMORY_KIND_LABELS: Record<string, string> = {
   preference: '선호',
@@ -33,7 +34,10 @@ export const MEMORY_KIND_LABELS: Record<string, string> = {
   research: '연구',
   interest: '관심사',
 };
-export const STAGE_LABELS: Record<string, string> = { claim_verification: '주장 검증' };
+export const STAGE_LABELS: Record<string, string> = {
+  claim_verification: '주장 검증', assistant_stream: '대화 답변', assistant_turn: '질문 분류',
+  assistant_fit: '검색 조건 판정', fast_review: '빠른 리뷰', assistant_extract: '대화 기억 추출',
+};
 const LEDGER_REASON_LABELS: Record<string, string> = { 'ledger not found': '사용량 원장 파일이 없습니다' };
 
 export const unavailableCopy = (usage: AdminLlmUsage) => (
@@ -101,4 +105,11 @@ export function useBlock<T>(
   return current
     ? { data: snapshot.data, loading: false, error: snapshot.error, status: snapshot.status, retry }
     : { data: null, loading: true, error: null, status: null, retry };
+}
+
+export function kstTime(iso?: string | null): string {
+  if (!iso || !Number.isFinite(Date.parse(iso))) return '시각 미확인';
+  return new Date(iso).toLocaleString('ko-KR', {
+    timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+  });
 }

@@ -1,0 +1,197 @@
+.admin-growth-shell,
+.admin-growth-shell * {
+  min-width: 0;
+}
+
+.growth-selector {
+  padding-bottom: 4px;
+}
+
+.growth-views {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.growth-views button {
+  min-height: 66px;
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid var(--wov-08);
+  border-radius: 10px;
+  background: var(--bg-elev);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.growth-views button strong,
+.growth-views button span {
+  display: block;
+}
+
+.growth-views button strong {
+  color: var(--text-hi);
+  font-size: 14px;
+}
+
+.growth-views button span {
+  margin-top: 3px;
+  font-size: 12px;
+}
+
+.growth-views button[aria-pressed='true'] {
+  border-color: var(--indigo-mid);
+  background: color-mix(in srgb, var(--indigo) 8%, var(--bg-elev));
+  box-shadow: inset 3px 0 var(--indigo);
+}
+
+.growth-detail--visits [data-area]:not([data-area='visits']),
+.growth-detail--research [data-area]:not([data-area='research']),
+.growth-detail--external [data-area]:not([data-area='external']) {
+  display: none;
+}
+
+.growth-research-funnels {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.growth-funnel-card {
+  padding: 14px;
+  border: 1px solid var(--wov-08);
+  border-radius: 10px;
+  background: var(--bg-elev);
+}
+
+.growth-funnel-card h4 {
+  margin: 0 0 12px;
+  color: var(--text-hi);
+  font-size: 14px;
+}
+
+.growth-funnel-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.growth-funnel-steps span {
+  display: inline-grid;
+  grid-template-columns: auto auto;
+  gap: 2px 8px;
+  align-items: baseline;
+}
+
+.growth-funnel-steps i {
+  color: var(--text-faint);
+  font-style: normal;
+}
+
+.growth-funnel-steps b {
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.growth-funnel-steps strong {
+  color: var(--indigo);
+  font-size: 17px;
+}
+
+.growth-funnel-steps small {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.growth-review-outcome {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.growth-review-outcome div {
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--wov-03);
+}
+
+.growth-review-outcome dt {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.growth-review-outcome dd {
+  margin: 4px 0 0;
+  color: var(--text-hi);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.growth-observation-note {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--indigo-mid);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--indigo) 6%, transparent);
+  color: var(--text-soft);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.growth-coverage-note {
+  margin: 8px 0 0;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, #d97706 9%, var(--bg-elev));
+  color: var(--text-soft);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.admin-growth-shell .visits-chart-pair,
+.admin-growth-shell .visits-card-stack,
+.admin-growth-shell .visits-card,
+.admin-growth-shell .visits-table-scroll {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.admin-growth-shell .visits-table-scroll,
+.admin-growth-shell .visits-card {
+  overflow-x: auto;
+}
+
+@media (max-width: 760px) {
+  .growth-views {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .growth-views button {
+    min-height: 60px;
+  }
+
+  .growth-research-funnels,
+  .growth-review-outcome {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-growth-shell .visits-card {
+    padding: 12px;
+    overflow-x: auto;
+  }
+
+  .admin-growth-shell .visits-table th,
+  .admin-growth-shell .visits-table td {
+    overflow-wrap: anywhere;
+  }
+
+  .admin-growth-shell .infotip-pop {
+    position: fixed;
+    inset: auto 12px 72px;
+    width: auto;
+    max-width: none;
+  }
+}

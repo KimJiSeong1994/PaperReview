@@ -1,7 +1,7 @@
 # Design
 
 ## Source of truth
-Active, refreshed 2026-12-27. [Product design](docs/DESIGN.md) governs the whole site. This companion covers the research conversation in `web-ui/src/components/conversation/`, its reply composer and the shared paper list. Evidence comes from `data/samples/conversations/`, `app/assistant/turn_runner.py` (latest search and numbered references), `app/assistant/tools.py` (search blocks), and the rendered React views. The examples illustrate workflows, not usage frequencies.
+Active, refreshed 2026-12-29. [Product design](docs/DESIGN.md) governs the whole site. This companion covers the research conversation in `web-ui/src/components/conversation/`, its reply composer and the shared paper list. Evidence comes from `data/samples/conversations/`, `app/assistant/turn_runner.py` (latest search and numbered references), `app/assistant/tools.py` (search blocks), and the rendered React views. The examples illustrate workflows, not usage frequencies.
 
 ## Brand
 Use the site's calm, Korean-first academic voice. Retain the mascot, dark and light palettes, and verifiable links to papers. Avoid implying that viewing a paper changes the assistant's memory.
@@ -30,6 +30,12 @@ Reuse HomeComposer, HomeSidebar, PaperList and DetailPanel. ConversationPage own
 Use the full-height workspace for the home, conversations, public samples and the research library. The classic search route retains its existing navigation. Direct sample links open at the question. Preserve the written question across navigation and login cancellation. Local PDF previews do not upload a file. On small screens use a drawer, keep the sample sign-in action compact and reserve space for analytics consent.
 
 The research library uses the existing /mypage route with library=history, saved or reviews. A saved conversation reopens by id. Starting a new search from previous text requires an explicit send. A review link carries its session id and opens the matching bookmark or review. Pins are local to the account on this device. Tab-scoped reading positions apply only when the last question still matches.
+
+## Admin operations
+
+The existing six destinations in `web-ui/src/components/AdminPage.tsx` share a collapsible navigation rail and a compact mobile menu. Keep active navigation, the most recent successful snapshot and the selected KST window legible. Reports retain their light reading surface in both themes. At 320px the menu stays visible and only wide tables scroll sideways. Use native dialogs and explicit confirmation for account changes.
+
+Lead with research activity, data coverage and links to the exact affected section. Keep browser events, account activity, references matched by ID and live model evaluations separate. An empty denominator is unknown. A failed request needs its own retry, and earlier filters must not label an old report. The admin never needs the contents of an individual conversation or a private project to interpret these metrics.
 
 ## Paper relationships
 

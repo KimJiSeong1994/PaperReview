@@ -509,6 +509,141 @@ class ConversationDB:
         )
         return [dict(r) for r in rows]
 
+    def research_quality_since(self, since: str) -> Dict[str, Any]:
+        """Privacy-safe continuity counters from structured turn blocks.
+
+        IDs are compared inside SQLite and never leave this method. These
+        aggregates prove identity continuity, not the meaning of model prose.
+        """
+        source_rows = self._read(
+            """
+            WITH refs AS (
+              SELECT u.conversation_id, u.seq,
+                     json_extract(ref.value, '$.kind') AS kind,
+                     json_extract(ref.value, '$.id') AS ref_id,
+                     (SELECT a.id FROM turns a
+                       WHERE a.conversation_id = u.conversation_id
+                         AND a.role = 'assistant' AND a.seq > u.seq
+                         AND NOT EXISTS (
+                           SELECT 1 FROM turns n WHERE n.conversation_id = u.conversation_id
+                             AND n.role = 'user' AND n.seq > u.seq AND n.seq < a.seq
+                         )
+                       ORDER BY a.seq DESC LIMIT 1) AS assistant_id
+                FROM turns u,
+                     json_each(CASE WHEN json_valid(u.blocks_json)
+                                    THEN u.blocks_json ELSE '[]' END) ref
+               WHERE u.role = 'user' AND u.created_at >= :since
+                 AND ref.type = 'object'
+                 AND json_extract(ref.value, '$.type') = 'research_ref'
+                 AND json_extract(ref.value, '$.kind') IN ('bookmark', 'review')
+                 AND length(trim(COALESCE(json_extract(ref.value, '$.id'), ''))) > 0
+            ), checked AS (
+              SELECT r.kind, a.status,
+                     CASE WHEN r.kind = 'review' THEN EXISTS (
+                       SELECT 1 FROM json_each(CASE WHEN json_valid(a.blocks_json)
+                                                   THEN a.blocks_json ELSE '[]' END) b
+                        WHERE b.type = 'object'
+                          AND json_extract(b.value, '$.type') = 'review_ref'
+                          AND json_extract(b.value, '$.session_id') = r.ref_id
+                     ) ELSE EXISTS (
+                       SELECT 1
+                         FROM json_each(CASE WHEN json_valid(a.blocks_json)
+                                            THEN a.blocks_json ELSE '[]' END) b,
+                              json_each(CASE WHEN b.type = 'object'
+                                                  AND json_type(b.value, '$.bookmarks') = 'array'
+                                THEN json_extract(b.value, '$.bookmarks') ELSE '[]' END) bm
+                        WHERE b.type = 'object'
+                          AND bm.type = 'object'
+                          AND json_extract(b.value, '$.type') = 'bookmark_refs'
+                          AND json_extract(bm.value, '$.id') = r.ref_id
+                     ) END AS exact_match
+                FROM refs r LEFT JOIN turns a ON a.id = r.assistant_id
+            )
+            SELECT kind, COUNT(*) AS requests,
+                   SUM(status = 'done') AS completed_answers,
+                   SUM(status = 'done' AND exact_match) AS exact_matches
+              FROM checked GROUP BY kind ORDER BY kind
+            """,
+            {"since": since},
+        )
+        source = {
+            "requests": 0, "completed_answers": 0, "exact_matches": 0,
+            "by_kind": {kind: {"requests": 0, "exact_matches": 0}
+                        for kind in ("bookmark", "review")},
+        }
+        for row in source_rows:
+            kind = row["kind"]
+            requests = int(row["requests"] or 0)
+            matched = int(row["exact_matches"] or 0)
+            source["requests"] += requests
+            source["completed_answers"] += int(row["completed_answers"] or 0)
+            source["exact_matches"] += matched
+            source["by_kind"][kind] = {"requests": requests, "exact_matches": matched}
+        source["unresolved"] = source["requests"] - source["exact_matches"]
+        source["exact_match_ratio"] = (
+            round(source["exact_matches"] / source["requests"], 3)
+            if source["requests"] else None
+        )
+
+        fit = self._read(
+            """
+            WITH fit_searches AS (
+              SELECT t.conversation_id, t.seq, b.value AS block_json
+                FROM turns t,
+                     json_each(CASE WHEN json_valid(t.blocks_json)
+                                    THEN t.blocks_json ELSE '[]' END) b
+               WHERE t.role = 'assistant' AND t.status = 'done'
+                 AND t.created_at >= :since
+                 AND b.type = 'object'
+                 AND json_extract(b.value, '$.type') = 'search_results'
+                 AND json_type(b.value, '$.fit_verdicts') = 'object'
+                 AND json_type(b.value, '$.summary_paper_indices') = 'array'
+            )
+            SELECT COUNT(*) AS searches,
+                   COALESCE(SUM(json_array_length(block_json, '$.summary_paper_indices')), 0) AS selected_papers,
+                   COALESCE(SUM((SELECT COUNT(*) FROM json_each(s.block_json, '$.summary_paper_indices') chosen
+                     JOIN json_each(s.block_json, '$.fit_verdicts') verdict
+                       ON CAST(verdict.key AS INTEGER) = CAST(chosen.value AS INTEGER)
+                    WHERE verdict.value = 'yes')), 0) AS selected_yes,
+                   COALESCE(SUM((SELECT COUNT(*) FROM json_each(s.block_json, '$.summary_paper_indices') chosen
+                     JOIN json_each(s.block_json, '$.fit_verdicts') verdict
+                       ON CAST(verdict.key AS INTEGER) = CAST(chosen.value AS INTEGER)
+                    WHERE verdict.value = 'partial')), 0) AS selected_partial,
+                   COALESCE(SUM((SELECT COUNT(*) FROM json_each(s.block_json, '$.summary_paper_indices') chosen
+                     JOIN json_each(s.block_json, '$.fit_verdicts') verdict
+                       ON CAST(verdict.key AS INTEGER) = CAST(chosen.value AS INTEGER)
+                    WHERE verdict.value = 'no')), 0) AS selected_no,
+                   COALESCE(SUM(EXISTS (
+                     SELECT 1 FROM turns a WHERE a.conversation_id = s.conversation_id
+                       AND a.role = 'assistant' AND a.seq > s.seq
+                       AND a.seq = (SELECT MIN(n.seq) FROM turns n
+                         WHERE n.conversation_id = s.conversation_id
+                           AND n.role = 'assistant' AND n.seq > s.seq)
+                       AND a.status = 'done' AND a.intent = 'answer'
+                   )), 0) AS followup_answers
+              FROM fit_searches s
+            """,
+            {"since": since},
+        )[0]
+        qualified = {key: int(fit[key] or 0) for key in (
+            "searches", "selected_papers", "selected_yes", "selected_partial",
+            "selected_no", "followup_answers",
+        )}
+        supported = qualified["selected_yes"] + qualified["selected_partial"]
+        qualified["selection_supported_ratio"] = (
+            round(supported / qualified["selected_papers"], 3)
+            if qualified["selected_papers"] else None
+        )
+        return {"source_continuity": source, "qualified_searches": qualified}
+
+    def project_counts_by_owner(self) -> Dict[Tuple[str, str], int]:
+        """Current research-project count per account incarnation."""
+        rows = self._read(
+            """SELECT username, account_incarnation, COUNT(*) AS n
+                 FROM research_projects GROUP BY username, account_incarnation"""
+        )
+        return {(row["username"], row["account_incarnation"]): row["n"] for row in rows}
+
     def user_activity_days(self, until: str) -> List[Dict[str, Any]]:
         """Retained user-message activity per owner/KST day, without message text.
 

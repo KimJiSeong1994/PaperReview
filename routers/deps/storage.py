@@ -93,6 +93,11 @@ def _verification_stats_from_workspace(session_dir: Path) -> Dict[str, Any] | No
     }
 
 
+def invalidate_review_metadata(session_dir: Path) -> None:
+    with _review_metadata_cache_lock:
+        _review_metadata_cache.pop(str((session_dir / "metadata.json").resolve()), None)
+
+
 def _read_review_metadata(metadata_file: Path) -> Dict[str, Any] | None:
     """Reuse parsed metadata while the file revision is unchanged."""
     key = str(metadata_file.resolve())
@@ -173,12 +178,14 @@ def persist_review_session(session_id: str, session: Dict[str, Any]) -> bool:
     payload["session_id"] = session_id
     payload["workspace_path"] = str(session_dir)
     temporary = metadata_file.with_suffix(".json.tmp")
+    # WorkspaceManager creates the directory before dispatch. A late completion
+    # must never recreate a workspace removed by account cleanup.
+    if not session_dir.is_dir():
+        return False
     try:
-        session_dir.mkdir(parents=True, exist_ok=True)
         temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         temporary.replace(metadata_file)
-        with _review_metadata_cache_lock:
-            _review_metadata_cache.pop(str(metadata_file.resolve()), None)
+        invalidate_review_metadata(session_dir)
         return True
     except OSError:
         logger.exception("Failed to persist review session %s", session_id)
