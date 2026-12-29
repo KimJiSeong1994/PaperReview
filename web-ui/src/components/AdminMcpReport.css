@@ -156,3 +156,39 @@
 .mcp-snapshot button, .mcp-inline-error .mcp-zero-action { border: 1px solid var(--mcp-border); border-radius: 8px; padding: 6px 12px; color: var(--indigo); background: #fff; font: inherit; font-weight: 600; min-height: 44px; cursor: pointer; }
 .mcp-inline-error .mcp-zero-action { margin: 0 0 0 12px; }
 .mcp-report .mcp-section { min-width: 0; }
+
+.admin-console .admin-tabstack .mcp-report.visits-report { gap: 18px; padding: 0; }
+.mcp-report .mcp-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; }
+.mcp-report .mcp-header h2 { font-size: 19px; font-weight: 680; letter-spacing: -.032em; margin: 0; }
+.mcp-report .mcp-header p { margin: 4px 0 0; font-size: 13px; }
+.mcp-report .mcp-table-scroll { border-radius: 8px; scrollbar-width: thin; scrollbar-color: #abb5cb transparent; }
+.mcp-report .mcp-table { width: 100%; }
+.mcp-report .mcp-table th:first-child { min-width: 90px; }
+.mcp-report .mcp-table thead th { background: #f6f8fb; font-size: 13px; font-weight: 570; letter-spacing: normal; }
+.mcp-report .mcp-table tbody th { background: #fff; }
+.mcp-report .mcp-table td { padding-block: 12px; font-weight: 540; font-size: 14px; }
+.mcp-report .mcp-table tbody tr:hover > * { background: #f8f9fc; }
+.mcp-report :is(.mcp-section,.mcp-metrics,.dashboard-context-strip,.mcp-zero,.mcp-state) {
+  padding: var(--ops-pad);
+  border: 1px solid var(--ops-line);
+  border-radius: var(--ops-radius);
+  background: #fff;
+  box-shadow: var(--ops-shadow);
+}
+.mcp-report .mcp-section h2 { font-size: 17px; letter-spacing: -.03em; }
+.mcp-report .mcp-section > p { font-size: 13px; margin-block: 9px; }
+.mcp-report .mcp-snapshot { justify-content: flex-start; gap: 5px 16px; }
+.mcp-report .mcp-snapshot button { border: none; padding: 0 4px; background: transparent; min-height: 32px; }
+.mcp-report .mcp-metric > strong { color: var(--ops-ink); letter-spacing: -.04em; }
+.mcp-report .mcp-daily-head { flex-wrap: wrap; }
+.mcp-report .mcp-daily-head > span { font-size: 13px; }
+@media(max-width:640px) {
+  .mcp-report .mcp-snapshot button { min-height: 44px; padding-left: 0; }
+  .mcp-report .mcp-header { gap: 0; }
+  .mcp-report .mcp-metrics { gap: 0; }
+  .mcp-report .mcp-metric { border-left: 0; padding: 12px 0; }
+  .mcp-report .mcp-metric + .mcp-metric { border-top: 1px solid var(--ops-line); }
+  .mcp-report .mcp-metric > p { font-size: 14px; margin-bottom: 2px; }
+  .mcp-report .mcp-metric > strong { font-size: 23px; }
+  .mcp-report .mcp-two-column { grid-template-columns: minmax(0,1fr); }
+}

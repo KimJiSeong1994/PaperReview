@@ -1,21 +1,39 @@
 import { useId, useMemo, useState } from 'react';
 import { fetchAdminSoulStats } from '../api/client';
 import type { AdminWindowDays, AdminUser } from '../api/client';
-import { FolderIcon, ChevronIcon } from './AdminTreeIcons';
-import { MEMORY_KIND_LABELS, useBlock } from './adminShared';
-import { AdminTabHeader, BlockBody } from './AdminUi';
+import AdminIcon from './AdminIcon';
+import { fmt, kstDay, MEMORY_KIND_LABELS, useBlock } from './adminShared';
+import { BlockBody } from './AdminUi';
 import './AdminMembers.css';
 
-const nf = new Intl.NumberFormat('ko-KR');
-const fmt = (value: number) => nf.format(value ?? 0);
-const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' }) : '없음');
-// Table cells: a dash reads faster than '없음' in a column of dates.
-const cellDay = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' }) : '—');
+const roleLabel = (role: string) => role === 'admin' ? '관리자' : '일반 회원';
+const day = (iso?: string | null) => kstDay(iso ?? null)?.replaceAll('-', '.') ?? '—';
+
+function MemorySummary({ days }: { days: AdminWindowDays }) {
+  const souls = useBlock(fetchAdminSoulStats, days);
+  return (
+    <BlockBody block={souls} label="메모리 집계">
+      {stats => <>
+        <span>메모리 보유 <strong>{fmt(stats.accounts.with_memories)}명</strong></span>
+        <span>연구 프로필 <strong>{fmt(stats.profiles.total)}개</strong></span>
+        <details className="roster-memory">
+          <summary>메모리 상세</summary>
+          <div>
+            <span>갱신 후 24시간이 지난 프로필 <b>{fmt(stats.profiles.stale_over_24h)}개</b></span>
+            {stats.memories.by_kind.map(k =>
+              <span key={k.kind}>{MEMORY_KIND_LABELS[k.kind] ?? k.kind} <b>{fmt(k.count)}</b></span>)}
+          </div>
+        </details>
+      </>}
+    </BlockBody>
+  );
+}
 
 interface AdminMembersReportProps {
-  /** Window for the memory aggregates; the strip shows totals, so it only affects freshness. */
+  /** The memory summary uses the admin's selected observation window. */
   days?: AdminWindowDays;
   users: AdminUser[];
+  snapshot?: number;
   loading: boolean;
   currentUsername: string;
   onToggleRole: (username: string, currentRole: string) => void;
@@ -40,10 +58,10 @@ const SCOPES = {
 } as const;
 type ScopeKey = keyof typeof SCOPES;
 
-
 export default function AdminMembersReport({
   days = 7,
   users,
+  snapshot,
   loading,
   currentUsername,
   onToggleRole,
@@ -55,9 +73,9 @@ export default function AdminMembersReport({
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<SortKey>('username');
   const [scope, setScope] = useState<ScopeKey>('all');
-  const [now] = useState(() => Date.now());
+  const [mountedAt] = useState(() => Date.now());
+  const now = snapshot ?? mountedAt;
   const panelIdBase = useId();
-  const souls = useBlock(fetchAdminSoulStats, days);
 
   const visible = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -86,10 +104,6 @@ export default function AdminMembersReport({
     setScope('all');
   };
 
-  const toggleMember = (username: string, isOpen: boolean) => {
-    setOpenMember(isOpen ? null : username);
-  };
-
   if (loading) {
     return <div className="admin-loading">회원 정보를 불러오는 중...</div>;
   }
@@ -98,160 +112,99 @@ export default function AdminMembersReport({
   }
 
   return (
-    <article className="admin-dashboard visits-report dashboard-report admin-members-report admin-tabview" aria-labelledby="admin-members-title">
-      <AdminTabHeader id="admin-members-title" title="회원" range={`${fmt(users.length)}명 등록`} />
-
-      <div className="admin-strip" role="group" aria-label="회원 집계">
-        <span>회원 <strong>{fmt(users.length)}</strong></span>
-        <BlockBody block={souls} label="메모리 집계">
-          {(stats) => (
-            <>
-              <span>메모리 보유 계정 <strong>{fmt(stats.accounts.with_memories)}</strong></span>
-              <span>프로필 <strong>{fmt(stats.profiles.total)}</strong> · 24시간 경과 {fmt(stats.profiles.stale_over_24h)}</span>
-              <span className="admin-strip-kinds">
-                종류별 메모리
-                {stats.memories.by_kind.map((k) => (
-                  <span key={k.kind}>{MEMORY_KIND_LABELS[k.kind] ?? k.kind} {fmt(k.count)}</span>
-                ))}
-              </span>
-            </>
-          )}
-        </BlockBody>
+    <section className="roster" aria-label="회원 목록">
+      <div className="roster-summary" role="group" aria-label="회원 집계">
+        <span>등록 회원 <strong>{fmt(users.length)}명</strong></span>
+        <MemorySummary key={snapshot} days={days} />
       </div>
-
-      <section className="visits-section dashboard-section">
-        <div className="admin-tree-wrapper">
-          <div className="admin-tree-header admin-members-toolbar">
-            <input
-              type="search"
-              className="admin-filter-search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="계정 검색"
-              aria-label="계정 검색"
-            />
-            <select
-              className="admin-filter-select"
-              value={sort}
-              onChange={(e) => setSort(e.target.value as SortKey)}
-              aria-label="정렬 기준"
-            >
-              {Object.entries(SORTS).map(([key, label]) => (
-                <option key={key} value={key}>{label}</option>
-              ))}
-            </select>
-            <select
-              className="admin-filter-select"
-              value={scope}
-              onChange={(e) => setScope(e.target.value as ScopeKey)}
-              aria-label="목록 범위"
-            >
-              {Object.entries(SCOPES).map(([key, label]) => (
-                <option key={key} value={key}>{label}</option>
-              ))}
-            </select>
-            <span className="admin-filter-count" role="status">
-              {filtered
-                ? `${fmt(users.length)}명 중 ${fmt(visible.length)}명`
-                : `전체 ${fmt(users.length)}명`}
-            </span>
-          </div>
-
-          <div className="admin-members-head" aria-hidden="true">
-            <span>계정명</span>
-            <span>가입일</span><span>대화</span><span>마지막 대화</span><span>메모리</span>
-            <span>프로필 갱신</span><span>역할</span>
-            <span />
-          </div>
-          <div className="admin-tree">
-            {visible.length === 0 ? (
-              <div className="admin-tree-empty-result">
-                <p>조건에 맞는 회원이 없습니다.</p>
-                <button type="button" className="admin-action-btn" onClick={resetFilters}>
-                  검색·필터 초기화
-                </button>
-              </div>
-            ) : visible.map((account, idx) => {
+      <div className="roster-directory">
+        <div className="roster-toolbar">
+          <label className="roster-search">
+            <AdminIcon name="search" />
+            <input type="search" value={search} onChange={e => setSearch(e.target.value)}
+              placeholder="계정 검색" aria-label="계정 검색" />
+          </label>
+          <select value={scope} onChange={e => setScope(e.target.value as ScopeKey)} aria-label="목록 범위">
+            {Object.entries(SCOPES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+          <select value={sort} onChange={e => setSort(e.target.value as SortKey)} aria-label="정렬 기준">
+            {Object.entries(SORTS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </div>
+        <div className="roster-filtered" role="status">
+          {filtered && <>{fmt(users.length)}명 중 {fmt(visible.length)}명
+            <button type="button" onClick={resetFilters}>검색·필터 초기화</button></>}
+        </div>
+        <div className="roster-grid roster-head" aria-hidden="true">
+          <span>계정</span><span>역할</span><span>가입일</span><span>마지막 대화</span>
+          <span>대화</span><span>메모리</span><span>저장 자료</span><span />
+        </div>
+        {visible.length === 0 ? <p className="roster-empty">조건에 맞는 회원이 없습니다.</p> :
+          <ul>
+            {visible.map((account, idx) => {
               const isOpen = openMember === account.username;
-              const isLast = idx === visible.length - 1;
               const isSelf = account.username === currentUsername;
               const isBusy = busyUsername === account.username;
               const panelId = `${panelIdBase}-member-${idx}`;
-              // 디스클로저 버튼의 접근 이름은 감싼 내용에서 나오므로,
-              // 행이 무엇을 담고 있는지 직접 읽어준다.
               const rowLabel = [
                 account.username,
-                `권한 ${account.role}`,
-                (account.conversation_count ?? 0) > 0 ? `대화 ${account.conversation_count}` : null,
-                (account.memory_count ?? 0) > 0 ? `메모리 ${account.memory_count}` : null,
+                `권한 ${roleLabel(account.role)}`,
+                account.conversation_count > 0 ? `대화 ${fmt(account.conversation_count)}` : null,
+                account.memory_count > 0 ? `메모리 ${fmt(account.memory_count)}` : null,
               ].filter(Boolean).join(', ');
               return (
-                <div key={account.username} className={`admin-tree-folder ${isLast ? 'last' : ''}`}>
-                  <div className={`admin-tree-folder-row ${isOpen ? 'open' : ''}`}>
-                    <button
-                      type="button"
-                      className="admin-tree-folder-toggle"
-                      aria-expanded={isOpen}
-                      aria-controls={panelId}
-                      aria-label={rowLabel}
-                      onClick={() => toggleMember(account.username, isOpen)}
-                    >
-                      <ChevronIcon />
-                      <FolderIcon open={isOpen} />
-                      <span className="admin-tree-folder-name">{account.username}</span>
-                      <span className="admin-member-cells">
-                        <span>{cellDay(account.created_at)}</span>
-                        <span>{fmt(account.conversation_count)}</span>
-                        <span>{cellDay(account.last_conversation_at)}</span>
-                        <span>{fmt(account.memory_count)}</span>
-                        <span>{cellDay(account.profile_updated_at)}</span>
-                        <span>
-                          <span className={`admin-role-badge admin-role-badge--${account.role}`}>{account.role}</span>
+                <li key={account.username}>
+                  <button type="button" className="roster-grid roster-row" aria-expanded={isOpen}
+                    aria-controls={isOpen ? panelId : undefined} aria-label={rowLabel}
+                    onClick={() => setOpenMember(isOpen ? null : account.username)}>
+                    <span className="roster-identity">
+                      <span className="roster-avatar" data-tone={account.username.charCodeAt(0) % 5} aria-hidden="true">
+                        {account.username.charAt(0).toUpperCase()}
+                      </span>
+                      <span className="roster-primary">
+                        <span className="roster-name">
+                          <strong title={account.username}>{account.username}</strong>
+                          {isSelf && <small>나</small>}
+                        </span>
+                        <span className="roster-mobile-summary">
+                          {account.last_conversation_at ? `최근 대화 ${day(account.last_conversation_at)}` : '대화 기록 없음'}
                         </span>
                       </span>
-                    </button>
-                    <div className="admin-member-actions">
-                      <button
-                        className="admin-action-btn"
-                        aria-label={`${account.username} ${account.role === 'admin' ? '권한 해제' : '권한 승격'}`}
+                    </span>
+                    <span className="roster-role" data-admin={account.role === 'admin'}>{roleLabel(account.role)}</span>
+                    <span className="roster-joined">{day(account.created_at)}</span>
+                    <span className="roster-last">{day(account.last_conversation_at)}</span>
+                    <span className="roster-value">{fmt(account.conversation_count)}</span>
+                    <span className="roster-value">{fmt(account.memory_count)}</span>
+                    <span className="roster-value">{fmt(account.bookmark_count)}</span>
+                    <svg className="roster-chevron" aria-hidden="true" viewBox="0 0 16 16" width="17" height="17">
+                      <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+                    </svg>
+                  </button>
+                  {isOpen && <section className="roster-expanded" id={panelId} aria-label={account.username + ' 회원 상세'}>
+                    <div className="roster-info">
+                      <strong>{account.username}</strong>
+                      <p>대화 {fmt(account.conversation_count)}개 · 메모리 {fmt(account.memory_count)}개 · 저장 자료 {fmt(account.bookmark_count)}개
+                        {account.project_count != null && <> · 연구 프로젝트 {fmt(account.project_count)}개</>}</p>
+                      <p>가입 {day(account.created_at)} · 최근 대화 {day(account.last_conversation_at)} · 연구 프로필 갱신 {day(account.profile_updated_at)}</p>
+                      {isSelf && <p>내 계정의 권한 변경과 삭제는 제한됩니다.</p>}
+                    </div>
+                    <div className="roster-actions">
+                      <button type="button" aria-label={`${account.username} ${account.role === 'admin' ? '권한 해제' : '권한 승격'}`}
                         onClick={() => onToggleRole(account.username, account.role)}
-                        disabled={isSelf || isBusy || mutationsDisabled}
-                      >
-                        {isBusy ? '처리 중…' : account.role === 'admin' ? '권한 해제' : '권한 승격'}
+                        disabled={isSelf || isBusy || mutationsDisabled}>
+                        {isBusy ? '처리 중…' : account.role === 'admin' ? '관리자 권한 해제' : '관리자로 승격'}
                       </button>
-                      <button
-                        className="admin-action-btn admin-action-btn--danger"
-                        aria-label={`${account.username} 계정 삭제`}
+                      <button type="button" className="roster-delete" aria-label={account.username + ' 계정 삭제'}
                         onClick={() => onDeleteUser(account.username)}
-                        disabled={isSelf || isBusy || mutationsDisabled}
-                      >
-                        삭제
-                      </button>
+                        disabled={isSelf || isBusy || mutationsDisabled}>계정 삭제</button>
                     </div>
-                  </div>
-
-                  {isOpen && (
-                    <div className="admin-tree-children" id={panelId}>
-                      <div className="admin-member-subhead">계정</div>
-                      <div className="admin-member-meta">
-                        역할 {account.role} &middot; 가입 {day(account.created_at)}
-                      </div>
-                      <div className="admin-member-meta">
-                        대화 {fmt(account.conversation_count)}개 &middot; 최근 대화 {day(account.last_conversation_at)}
-                        {' '}&middot; 메모리 {fmt(account.memory_count)}개 &middot; 연구 프로필 갱신 {day(account.profile_updated_at)}
-                      </div>
-                      <div className="admin-member-meta admin-member-assets">
-                        저장 자료 {fmt(account.bookmark_count)}개
-                        {typeof account.project_count === 'number' && <> &middot; 연구 프로젝트 {fmt(account.project_count)}개</>}
-                      </div>
-                    </div>
-                  )}
-                </div>
+                  </section>}
+                </li>
               );
             })}
-          </div>
-        </div>
-      </section>
-    </article>
+          </ul>}
+      </div>
+    </section>
   );
 }

@@ -87,7 +87,7 @@ function Trend({ stats }: { stats: AdminConversationStats }) {
         <button type="button" aria-pressed={messages} onClick={() => setMetric('messages')}>메시지</button>
         <button type="button" aria-pressed={!messages} onClick={() => setMetric('issues')}>실패·중단</button>
       </div>
-      <span className="conversation-partial">{today?.slice(5)} 집계 중</span>
+      <span className="conversation-partial">{today?.slice(5).replace('-', '.')} 집계 중</span>
     </div>
     <AdminChart
       label={messages ? '일별 메시지 추이' : '일별 실패·중단 추이'}
@@ -101,6 +101,7 @@ function Trend({ stats }: { stats: AdminConversationStats }) {
         marker: { color: stats.daily.map((day) => day.date === today
           ? (messages ? '#b3adf8' : '#efb2bc')
           : (messages ? COLORS.bar : COLORS.fail)) },
+        textposition: 'none',
         text: stats.daily.map((day) => day.date === today ? ' · 집계 중' : ''),
         hovertemplate: `%{x}%{text}<br>${label} %{y:,}건<extra></extra>`,
       }]}
@@ -245,7 +246,7 @@ export default function AdminConversationsTab({ days, onDays }: { days: AdminWin
   const win = conversations.data?.window;
   return <article className="admin-dashboard visits-report admin-tabview admin-conversations" aria-labelledby="admin-conversations-title" aria-busy={conversations.loading}>
     <AdminTabHeader id="admin-conversations-title" title="대화"
-      range={win ? `${kstDay(win.start)} — ${kstDay(win.end)} · KST` : null}
+      range={win ? `${kstDay(win.start)} — ${kstDay(win.end)} · 한국 시간` : null}
       days={days} onDays={onDays} />
     <BlockBody block={conversations} label="대화 통계">{(stats) => <Body key={days} stats={stats} />}</BlockBody>
   </article>;

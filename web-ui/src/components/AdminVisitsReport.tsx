@@ -1,4 +1,4 @@
-import { Component, createContext, lazy, Suspense, useContext, useEffect, useId, useState } from 'react';
+import { Component, lazy, Suspense, useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -19,9 +19,9 @@ const Plot = lazy(() => import('../PlotlyChart'));
 // Report-local violet palette: the Visitors surface intentionally stays light
 // and editorial even when the surrounding admin shell uses the dark theme.
 const SERIES = {
-  visitors: '#4f46e5',
-  sessions: '#9b5cff',
-  bar: '#5b4df5',
+  visitors: '#534bd3',
+  sessions: '#128478',
+  bar: '#534bd3',
 };
 
 const DOW_LABELS = ['일', '월', '화', '수', '목', '금', '토'];
@@ -45,8 +45,7 @@ const EVENT_LABELS: Record<string, string> = {
 };
 const SAMPLE_FUNNEL_ID = 'sample_to_conversation';
 type GrowthView = 'accounts' | 'research' | 'visits' | 'external';
-type DetailFocus = Exclude<GrowthView, 'accounts'> | 'all';
-const GrowthFocus = createContext<DetailFocus>('all');
+type DetailFocus = Exclude<GrowthView, 'accounts'>;
 
 const GA4_STATE_COPY: Record<VisitsReportData['ga4']['state'], string> = {
   connected: '동기화는 정상이며 선택 기간의 채널 데이터를 표시합니다.',
@@ -73,7 +72,7 @@ class ChartErrorBoundary extends Component<{ children: ReactNode }, { failed: bo
 const BASE_LAYOUT = {
   paper_bgcolor: 'transparent',
   plot_bgcolor: 'transparent',
-  font: { color: '#706d7d', size: 11, family: 'Pretendard, sans-serif' },
+  font: { color: '#626c81', size: 12, family: 'Pretendard, sans-serif' },
 } as const;
 
 const nf = new Intl.NumberFormat('ko-KR');
@@ -127,46 +126,6 @@ function InfoTip({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function InsightCard({
-  eyebrow,
-  headline,
-  body,
-}: {
-  eyebrow: string;
-  headline: ReactNode;
-  body: ReactNode;
-}) {
-  return (
-    <article className="visits-insight-card">
-      <p className="visits-insight-eyebrow">{eyebrow}</p>
-      <h3 className="visits-insight-headline">{headline}</h3>
-      <p className="visits-insight-body">{body}</p>
-    </article>
-  );
-}
-
-function Band({
-  area,
-  label,
-  title,
-  description,
-}: {
-  area: GrowthView;
-  label: string;
-  title: string;
-  description: string;
-}) {
-  const focus = useContext(GrowthFocus);
-  if (focus !== 'all' && focus !== area) return null;
-  return (
-    <header className="visits-band" aria-label={label} data-area={area}>
-      <span className="visits-band-eyebrow">{label}</span>
-      <h2>{title}</h2>
-      <p>{description}</p>
-    </header>
-  );
-}
-
 function StatTile({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) {
   return (
     <div className="admin-stat-card">
@@ -178,22 +137,18 @@ function StatTile({ label, value, hint }: { label: string; value: ReactNode; hin
 }
 
 function Section({
-  area,
   title,
   tip,
   note,
   children,
 }: {
-  area: GrowthView;
   title: string;
   tip?: string;
   note?: string;
   children: ReactNode;
 }) {
-  const focus = useContext(GrowthFocus);
-  if (focus !== 'all' && focus !== area) return null;
   return (
-    <section className="visits-section" data-area={area}>
+    <section className="visits-section">
       <h3 className="visits-section-title">
         <span>{title}</span>
         {tip && <InfoTip label={`${title} 설명`}>{tip}</InfoTip>}
@@ -204,7 +159,7 @@ function Section({
   );
 }
 
-/** Chart/table container matching the app's card tone (.admin-stat-card). */
+/** Keep wide tables scrollable within a single report section. */
 function Card({ children }: { children: ReactNode }) {
   return <div className="visits-card">{children}</div>;
 }
@@ -233,12 +188,13 @@ function VisitsDetails({ days, focus }: { days: AdminWindowDays; focus: DetailFo
   const [sampleList, setSampleList] = useState<SampleSummary[]>([]);
 
   useEffect(() => {
+    if (focus !== 'research') return;
     const controller = new AbortController();
     fetchSampleConversations(controller.signal)
       .then((list) => { if (!controller.signal.aborted) setSampleList(list); })
       .catch(() => {});
     return () => controller.abort();
-  }, []);
+  }, [focus]);
 
   if (visits.error) return <BlockError block={visits} label="방문 리포트" />;
   if (!report) return <div className="admin-loading">방문 리포트 로딩 중...</div>;
@@ -303,63 +259,24 @@ function VisitsDetails({ days, focus }: { days: AdminWindowDays; focus: DetailFo
   const researchFunnels = allFunnels.filter((funnel) => [
     'search_to_review', 'search_to_engagement', 'review_to_bookmark',
   ].includes(funnel.id));
-  const detailTitle = focus === 'research' ? '연구 전환' : focus === 'external' ? '외부 유입·AI' : focus === 'all' ? '방문·유입' : '방문·이용';
-
+  const detailTitle = GROWTH_VIEWS.find(item => item.id === focus)?.label;
   return (
-    <GrowthFocus.Provider value={focus}>
-    <div className={`admin-dashboard visits-report growth-detail growth-detail--${focus}`}>
-      <AdminTabHeader
-        id="admin-visits-title"
-        title={detailTitle}
-        range={`${report.window.start} — ${report.window.end} · KST · 오늘 집계 중${windowLimited ? ` · 보관 이력 ${coveredDays}일` : ''}`}
-      />
+    <div className="admin-dashboard visits-report growth-detail">
+      <h2 className="admin-sr-only">{detailTitle}</h2>
+      <div className="growth-range">
+        <span>{report.window.start} — {report.window.end} · 한국 시간</span>
+        <span>{focus === 'external' ? '접근 로그 · GA4 · 블로그 유입' : '분석 동의 표본'} · 오늘 집계 중</span>
+      </div>
 
-      {(focus === 'all' || focus === 'visits') && <section className="visits-summary" aria-labelledby="visits-summary-title" data-area="visits">
-        <span className="visits-summary-kicker">핵심 요약</span>
-        <h2 id="visits-summary-title">이번 기간을 한 문장씩 읽어보세요</h2>
-        <p className="visits-summary-copy">세부 지표보다 먼저 방문, 참여, 외부 연결의 규모를 보여줍니다.</p>
-        <div className="visits-insight-grid">
-          <InsightCard
-            eyebrow={`최근 ${days}일 방문`}
-            headline={<>{fmt(totals.visitors)}명이 {fmt(totals.sessions)}번 방문</>}
-            body={`한 사람당 평균 ${totals.visitors ? (totals.sessions / totals.visitors).toFixed(1) : '0'}회 방문했습니다.`}
-          />
-          <InsightCard
-            eyebrow={`최근 ${days}일 참여`}
-            headline={<>{fmt(totals.engaged_sessions)}개 세션이 의미 있게 참여</>}
-            body={`전체 세션의 ${pct(totals.engaged_rate)}가 두 페이지 이상 보거나 핵심 행동을 남겼습니다.`}
-          />
-          <InsightCard
-            eyebrow={`최근 ${days}일 AI 연결`}
-            headline={<>답변용 문서 요청 {answerFetchHeadline} · 실제 유입 {referralHitsHeadline}</>}
-            body="AI가 콘텐츠를 가져간 횟수와 답변 링크를 통해 실제로 들어온 방문을 나눠 봅니다."
-          />
-        </div>
-      </section>}
-
-      {(focus === 'all' || focus === 'visits') && <p
-        data-area="visits"
-        className="visits-method-line"
-        title={`방문·세션·페이지뷰는 분석에 동의한 브라우저의 퍼스트파티 이벤트 표본입니다. 방문자는 브라우저 식별자, 세션은 같은 브라우저 탭이 유지되는 동안의 이벤트 묶음이므로 전체 트래픽이나 GA식 30분 세션과 동일하지 않습니다. 사람 지표는 KST 달력일, AI·외부 유입은 nginx 로그의 최근 시간 범위로 집계합니다. 선택 기간 이벤트는 ${fmt(measurement.event_count)}건입니다.`}
-      >
-        측정 기준: 동의 표본 · 이벤트 기록일 {measurement.observed_days}일 · 이벤트 {fmt(measurement.event_count)}건 · 마지막 {lastEventLabel} · 30분 비활동 기준 세션이 아닙니다
-      </p>}
-      {(focus === 'all' || focus === 'visits') && windowLimited && <p className="growth-coverage-note" role="note">
+      {focus !== 'external' && windowLimited && <p className="growth-coverage-note" role="note">
         선택한 {days}일 중 보관된 측정 이력은 {coveredDays}일입니다. 이력 시작 전 날짜는 방문이 0이었다고 판단하지 않습니다.
       </p>}
-      {(focus === 'all' || focus === 'visits') && coveredDays > 0 && measurement.observed_days < coveredDays && <p className="growth-coverage-note" role="note">
+      {focus !== 'external' && coveredDays > 0 && measurement.observed_days < coveredDays && <p className="growth-coverage-note" role="note">
         이력 범위 안에서 이벤트가 기록된 날짜는 {measurement.observed_days}일입니다. 이벤트가 없는 날은 실제 무활동과 수집 공백을 현재 데이터만으로 구분할 수 없습니다.
       </p>}
 
-      <Band
-        area="visits"
-        label="사람 방문"
-        title="도달과 이용"
-        description="얼마나 발견됐고, 어떤 경로와 시점에 들어왔으며, 다시 찾아왔는지 봅니다."
-      />
-
+      {focus === 'visits' && <>
       <Section
-        area="visits"
         title="방문 추이"
         tip="방문자는 동의 브라우저 식별자의 기간 순사용자 수입니다. 세션은 같은 브라우저 탭의 수명 동안 유지되는 이벤트 묶음이며, 30분 비활동 기준 세션이 아닙니다."
       >
@@ -369,10 +286,11 @@ function VisitsDetails({ days, focus }: { days: AdminWindowDays; focus: DetailFo
             value={fmt(totals.visitors)}
             hint={`일 평균 ${totals.avg_daily_visitors}`}
           />
-          <StatTile label="세션" value={fmt(totals.sessions)} />
+          <StatTile label="세션" value={fmt(totals.sessions)}
+            hint={totals.visitors ? `브라우저당 평균 ${(totals.sessions / totals.visitors).toFixed(1)}회` : undefined} />
           <StatTile label="페이지뷰" value={fmt(totals.page_views)} />
-          <StatTile label="페이지 / 세션" value={totals.pages_per_session} />
-          <StatTile label="참여율" value={pct(totals.engaged_rate)} />
+          <StatTile label="세션당 페이지" value={totals.sessions ? totals.pages_per_session : '—'} />
+          <StatTile label="참여율" value={totals.sessions ? pct(totals.engaged_rate) : '—'} hint={`참여 세션 ${fmt(totals.engaged_sessions)}건`} />
         </div>
         {daily.length > 1 && (
           <Card>
@@ -422,11 +340,11 @@ function VisitsDetails({ days, focus }: { days: AdminWindowDays; focus: DetailFo
                       family: 'Pretendard, sans-serif',
                     },
                   },
-                  legend: { orientation: 'h', y: 1.12, font: { color: 'var(--text-muted)' } },
-                  xaxis: { gridcolor: 'rgba(128,128,128,0.08)', color: 'var(--text-faint)', zeroline: false },
+                  legend: { orientation: 'h', y: 1.12, font: { color: '#526079' } },
+                  xaxis: { gridcolor: 'rgba(128,128,128,0.08)', color: '#687389', zeroline: false },
                   yaxis: {
                     gridcolor: 'rgba(128,128,128,0.10)',
-                    color: 'var(--text-faint)',
+                    color: '#687389',
                     rangemode: 'tozero',
                     zeroline: false,
                   },
@@ -436,9 +354,9 @@ function VisitsDetails({ days, focus }: { days: AdminWindowDays; focus: DetailFo
               />
             </Suspense>
           </ChartErrorBoundary>
-          <p className="visits-caption">마지막 날짜는 아직 집계 중이라 낮게 보일 수 있습니다.</p>
-          {/* The chart's text alternative: read by screen readers, not drawn. */}
-          <div className="admin-sr-only">
+          <p className="visits-caption">오늘 수치는 집계 중입니다. 참여는 두 페이지 이상 보거나 핵심 행동을 남긴 세션입니다.</p>
+          <details className="growth-explainer">
+            <summary>일별 상세 · {fmt(daily.length)}일</summary>
             <table className="visits-table" aria-label="일별 방문 표">
               <thead>
                 <tr>
@@ -459,13 +377,17 @@ function VisitsDetails({ days, focus }: { days: AdminWindowDays; focus: DetailFo
                 ))}
               </tbody>
             </table>
-          </div>
+          </details>
           </Card>
         )}
+        <details className="growth-explainer">
+          <summary>AI 답변 경유 방문</summary>
+          <p>답변용 문서 요청 {answerFetchHeadline} · 실제 유입 {referralHitsHeadline}</p>
+          <p>AI가 콘텐츠를 가져간 횟수와 답변 링크에서 실제로 방문한 횟수는 별도로 집계합니다.</p>
+        </details>
       </Section>
 
       <Section
-        area="visits"
         title="독자층"
         tip="신규는 이 기간에 처음 방문한 브라우저, 재방문은 이전에도 온 적 있는 브라우저입니다. 표본이 작을 때는 참고용으로만 보세요."
       >
@@ -478,7 +400,7 @@ function VisitsDetails({ days, focus }: { days: AdminWindowDays; focus: DetailFo
           />
           <StatTile
             label="이탈률"
-            value={pct(totals.bounce_rate)}
+            value={totals.sessions ? pct(totals.bounce_rate) : '—'}
             hint="한 페이지만 보고 떠난 세션"
           />
           <StatTile label="로그인 사용자" value={fmt(totals.signed_in_users)} />
@@ -486,13 +408,12 @@ function VisitsDetails({ days, focus }: { days: AdminWindowDays; focus: DetailFo
       </Section>
 
       <Section
-        area="visits"
         title={
           timing.peak_hour !== null && timing.peak_day_of_week !== null
             ? `언제 들어오나 — 피크 ${timing.peak_hour}시 · ${DOW_LABELS[timing.peak_day_of_week]}요일`
             : '언제 들어오나'
         }
-        tip="방문이 아니라 페이지뷰를 시간대(KST)·요일로 나눈 분포입니다. 가장 진한 막대가 피크이며 발행·공지 발송 시점을 잡는 데 씁니다."
+        tip="페이지뷰를 시간대(한국 시간)·요일로 나눈 분포입니다. 가장 진한 막대가 피크이며 발행·공지 발송 시점을 잡는 데 씁니다."
       >
         <div className="visits-chart-pair">
           <Card>
@@ -513,9 +434,9 @@ function VisitsDetails({ days, focus }: { days: AdminWindowDays; focus: DetailFo
                   height: 200,
                   bargap: 0.35,
                   margin: { t: 24, b: 30, l: 30, r: 6 },
-                  title: { text: '시간대 (KST) · 세로축=페이지뷰', font: { size: 12, color: 'var(--text-muted)' } },
-                  xaxis: { color: 'var(--text-faint)', dtick: 2 },
-                  yaxis: { gridcolor: 'rgba(128,128,128,0.12)', color: 'var(--text-faint)' },
+                  title: { text: '시간대 (KST) · 세로축=페이지뷰', font: { size: 12, color: '#526079' } },
+                  xaxis: { color: '#687389', dtick: 2 },
+                  yaxis: { gridcolor: 'rgba(128,128,128,0.12)', color: '#687389' },
                 }}
                 config={{ displayModeBar: false, responsive: true }}
                 style={{ width: '100%' }}
@@ -541,9 +462,9 @@ function VisitsDetails({ days, focus }: { days: AdminWindowDays; focus: DetailFo
                   height: 200,
                   bargap: 0.35,
                   margin: { t: 24, b: 30, l: 30, r: 6 },
-                  title: { text: '요일 · 세로축=페이지뷰', font: { size: 12, color: 'var(--text-muted)' } },
-                  xaxis: { color: 'var(--text-faint)' },
-                  yaxis: { gridcolor: 'rgba(128,128,128,0.12)', color: 'var(--text-faint)' },
+                  title: { text: '요일 · 세로축=페이지뷰', font: { size: 12, color: '#526079' } },
+                  xaxis: { color: '#687389' },
+                  yaxis: { gridcolor: 'rgba(128,128,128,0.12)', color: '#687389' },
                 }}
                 config={{ displayModeBar: false, responsive: true }}
                 style={{ width: '100%' }}
@@ -554,10 +475,10 @@ function VisitsDetails({ days, focus }: { days: AdminWindowDays; focus: DetailFo
         </div>
       </Section>
 
+      <div className="growth-table-pair">
       <Section
-        area="visits"
         title="인기 페이지"
-        tip="동의 방문자 기준 페이지뷰 순입니다. 봇은 제외되며 크롤러 트래픽은 아래 AI 섹션에서 봅니다."
+        tip="동의 방문자 기준 페이지뷰 순입니다. 봇은 제외하며 크롤러 활동은 외부 유입·AI에서 확인할 수 있습니다."
       >
         {report.top_pages.length === 0 ? (
           <EmptyState>이 기간에 집계된 페이지뷰가 없습니다.</EmptyState>
@@ -586,8 +507,7 @@ function VisitsDetails({ days, focus }: { days: AdminWindowDays; focus: DetailFo
       </Section>
 
       <Section
-        area="visits"
-        title="어디로 들어와서 남는가"
+        title="첫 방문 페이지별 참여"
         tip="세션이 처음 도착한 페이지(랜딩)별 참여율입니다. 참여율 = 2페이지 이상 봤거나 제품 이벤트를 남긴 세션의 비율. 낮으면 유입은 되지만 읽히지 않는다는 뜻이고, '즉시 이탈 많음'은 세션 5건 이상에서 참여율 30% 미만인 랜딩에 붙습니다."
       >
         {report.landing.length === 0 ? (
@@ -621,15 +541,12 @@ function VisitsDetails({ days, focus }: { days: AdminWindowDays; focus: DetailFo
         )}
       </Section>
 
-      <Band
-        area="external"
-        label="AI · 유입"
-        title="AI와 외부 유입"
-        description="검색·소셜·AI 답변이 콘텐츠 발견과 실제 방문으로 이어지는 흐름을 봅니다."
-      />
+      </div>
+      </>}
+
+      {focus === 'external' && <>
 
       <Section
-        area="external"
         title="AI 크롤러·인용 유입"
         tip="이 섹션만 nginx 접근 로그에서 집계하며 사람 방문 지표와 겹치지 않습니다."
         note="검증된 색인 크롤 → 성공한 답변용 문서 요청 → 클릭 유입 3단계로 봅니다."
@@ -786,8 +703,8 @@ function VisitsDetails({ days, focus }: { days: AdminWindowDays; focus: DetailFo
         )}
       </Section>
 
+      <div className="growth-table-pair">
       <Section
-        area="external"
         title="검색·소셜 유입"
         tip="nginx referrer 기준 실제 외부 유입 채널입니다. 퍼스트파티 payload는 개인정보 보호를 위해 referrer를 지우므로 이 채널 구분은 로그에서만 볼 수 있습니다."
       >
@@ -816,7 +733,6 @@ function VisitsDetails({ days, focus }: { days: AdminWindowDays; focus: DetailFo
       </Section>
 
       <Section
-        area="external"
         title="블로그 유입 경로 (UTM)"
         tip="현재 UTM 집계는 /blog/ 경로의 페이지뷰만 포함하며 서비스 전체 캠페인 성과가 아닙니다."
       >
@@ -852,8 +768,8 @@ function VisitsDetails({ days, focus }: { days: AdminWindowDays; focus: DetailFo
         )}
       </Section>
 
+      </div>
       <Section
-        area="external"
         title="GA4 채널"
         tip="GA4가 집계한 소스/매체별 채널입니다. 사용자 값은 일별 total_users 합계여서 선택 기간의 순사용자 수가 아닐 수 있습니다."
       >
@@ -890,50 +806,46 @@ function VisitsDetails({ days, focus }: { days: AdminWindowDays; focus: DetailFo
         )}
       </Section>
 
-      <Band
-        area="research"
-        label="전환"
-        title="연구 활동과 전환"
-        description="분석에 동의한 브라우저에서 검색·딥리뷰·저장이 어떻게 이어졌는지 확인합니다. 실제 계정의 이용은 사용자 성장에서 확인하세요."
-      />
+      </>}
+
+      {focus === 'research' && <>
 
       <Section
-        area="research"
-        title="질문에서 후속 연구까지"
+        title="연구 단계별 전환"
         tip="분석에 동의한 브라우저 세션 안에서 발생한 이벤트 순서를 봅니다. 같은 사용자의 장기 연구 여정이나 전체 회원을 뜻하지 않습니다."
-        note="동의 표본의 세션 이벤트 기준 · 각 전환은 해당 퍼널의 첫 단계 대비"
+        note="같은 세션에서 첫 단계에 도달한 수를 기준으로 계산합니다."
       >
-        <div className="growth-research-funnels">
-          {researchFunnels.map((funnel) => (
-            <article key={funnel.id} className="growth-funnel-card">
+        {researchFunnels.length ? <div className="growth-research-funnels">
+          {researchFunnels.map(funnel => {
+            const baseline = funnel.steps[0]?.count;
+            return <article key={funnel.id} className="growth-funnel-card">
               <h4>{funnel.label}</h4>
-              <div className="growth-funnel-steps">
-                {funnel.steps.map((step, index) => (
-                  <span key={step.event}>
-                    {index > 0 && <i aria-hidden="true">→</i>}
-                    <b>{EVENT_LABELS[step.event] ?? step.event}</b>
-                    <strong>{fmt(step.count)}</strong>
-                    {index > 0 && <small>{funnel.steps[0].count ? pct(step.rate) : '—'}</small>}
-                  </span>
-                ))}
-              </div>
-            </article>
-          ))}
-        </div>
+              <ol className="growth-funnel-steps" aria-label={funnel.label + ' 단계별 전환'}>
+                {funnel.steps.map(step => <li key={step.event}>
+                  <span>{EVENT_LABELS[step.event] ?? step.event}</span>
+                  <strong>{fmt(step.count)}</strong>
+                  <small>{baseline ? pct(step.rate) : '—'}</small>
+                  <div className="growth-track" aria-hidden="true">
+                    <span style={{ width: baseline ? `${step.rate * 100}%` : '0%' }} />
+                  </div>
+                </li>)}
+              </ol>
+            </article>;
+          })}
+        </div> : <EmptyState>연구 전환 기록이 없습니다.</EmptyState>}
+        <h4 className="growth-review-title">딥리뷰 진행 결과</h4>
         <dl className="growth-review-outcome">
           <div><dt>딥리뷰 시작</dt><dd>{fmt(report.deep_review_outcome.started)}</dd></div>
           <div><dt>완료</dt><dd>{fmt(report.deep_review_outcome.completed)}</dd></div>
           <div><dt>실패</dt><dd>{fmt(report.deep_review_outcome.failed)}</dd></div>
           <div><dt>종료 이벤트 없음</dt><dd>{fmt(report.deep_review_outcome.abandoned)}</dd></div>
         </dl>
-        <p className="visits-note">이 화면은 브라우저 이벤트의 도달 여부를 보여 줍니다. 검색 의미 정확도, 답변 품질, 저장 자료의 장기 재사용률은 별도 품질 지표로 확인해야 합니다.</p>
       </Section>
 
       <Section
-        area="research"
         title="샘플 → 대화"
         tip="비로그인 샘플이 대화로 이어지는지 봅니다. 샘플 노출 → 이어서 묻기 클릭 → 대화 시작 순서의 세션 퍼널이며, 로그인 단계는 넣지 않습니다. 분석 동의 사용자만 집계해 하한값입니다. 퍼널 첫 단계에는 홈이 기본으로 보여 주는 첫 샘플 노출이 포함되고, 표의 조회·클릭률은 카드 클릭과 샘플 페이지만 셉니다."
-        note="동의 사용자만(하한값) · 퍼널은 홈 기본 노출 포함, 표는 카드 클릭+페이지만"
+        note="전환 단계에는 홈 기본 노출도 포함합니다. 표의 조회 수는 카드 클릭과 샘플 페이지 방문만 셉니다."
       >
         <Card>
           {sampleFunnel && (
@@ -982,7 +894,6 @@ function VisitsDetails({ days, focus }: { days: AdminWindowDays; focus: DetailFo
       </Section>
 
       <Section
-        area="research"
         title="제품 이벤트"
         tip="방문자가 남긴 핵심 행동(로그인·가입·샘플 조회·대화 생성 등)의 발생 횟수로, 트래픽이 실제 제품 사용으로 이어졌는지 봅니다."
       >
@@ -997,16 +908,24 @@ function VisitsDetails({ days, focus }: { days: AdminWindowDays; focus: DetailFo
         )}
       </Section>
 
+      </>}
+
+      <details className="growth-explainer growth-criteria">
+        <summary>측정 범위와 집계 기준</summary>
+        <p>방문·세션·페이지뷰는 분석에 동의한 브라우저의 자체 수집 기록입니다. 방문자는 브라우저 식별자로 중복을 제외합니다. 세션은 브라우저 탭이 유지되는 동안의 기록이며 30분 비활동 기준 세션이 아닙니다.</p>
+        <p>방문과 연구 전환은 한국 시간의 달력 날짜, AI와 외부 유입은 최근 {days}일의 접근 로그를 기준으로 합니다. GA4는 일별 채널 집계입니다.</p>
+        <p>브라우저 이벤트 기록일 {measurement.observed_days}일 · 이벤트 {fmt(measurement.event_count)}건 · 마지막 기록 {lastEventLabel}</p>
+        {focus === 'research' && <p>전환은 같은 브라우저 세션에서 순서대로 기록된 행동입니다. 검색 의미 정확도, 답변 품질, 저장 자료의 장기 재사용률은 별도 품질 지표로 확인해야 합니다.</p>}
+      </details>
     </div>
-    </GrowthFocus.Provider>
   );
 }
 
-const GROWTH_VIEWS: { id: GrowthView; label: string; description: string }[] = [
-  { id: 'accounts', label: '사용자 성장', description: '가입, 첫 연구, 재방문' },
-  { id: 'research', label: '연구 전환', description: '검색, 저장, 딥리뷰' },
-  { id: 'visits', label: '방문·이용', description: '방문자, 페이지, 참여' },
-  { id: 'external', label: '외부 유입·AI', description: '검색, GA4, AI 크롤러' },
+const GROWTH_VIEWS: { id: GrowthView; label: string }[] = [
+  { id: 'accounts', label: '사용자 성장' },
+  { id: 'research', label: '연구 전환' },
+  { id: 'visits', label: '방문·이용' },
+  { id: 'external', label: '외부 유입·AI' },
 ];
 
 function viewFromLocation(search: string, hash: string): GrowthView {
@@ -1022,20 +941,20 @@ export default function AdminVisitsReport({ days, onDays }: { days: AdminWindowD
   const select = (next: GrowthView) => {
     navigate({ pathname: location.pathname, search: location.search, hash: `#${next}` });
   };
-  const detailFocus: Exclude<GrowthView, 'accounts'> | null = view === 'accounts' ? null : view;
+  const detailFocus: DetailFocus | null = view === 'accounts' ? null : view;
   return <div className="admin-tabstack admin-growth-shell">
     <article className="admin-dashboard visits-report admin-tabview growth-selector" aria-labelledby="admin-growth-title">
       <AdminTabHeader id="admin-growth-title" title="성장" days={days} onDays={onDays} />
-      <nav className="growth-views" aria-label="성장 분석 영역">
+      <nav className="growth-views ops-choice" aria-label="성장 분석 영역">
         {GROWTH_VIEWS.map((item) => <button type="button" key={item.id}
           aria-pressed={view === item.id} onClick={() => select(item.id)}>
-          <strong>{item.label}</strong><span>{item.description}</span>
+          {item.label}
         </button>)}
       </nav>
     </article>
-    {view === 'accounts' ? <article className="admin-dashboard visits-report admin-tabview">
+    {view === 'accounts' && <div className="visits-report">
       <AdminGrowthReport days={days} />
-    </article> : null}
+    </div>}
     {detailFocus && <VisitsDetails days={days} focus={detailFocus} />}
   </div>;
 }

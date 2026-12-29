@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import AdminVisitsReport from '../components/AdminVisitsReport';
 import { fetchAdminVisitsReport, fetchSampleConversations, resolveEstimatedAnswerFetches } from '../api/client';
@@ -232,7 +232,7 @@ describe('AdminVisitsReport', () => {
     expect(screen.queryByText(/답변용 문서 요청 7번/)).not.toBeInTheDocument();
   });
 
-  it('renders traffic tiles, tables, and the AI section', async () => {
+  it('keeps measurements in context, with more precise definitions expandable', async () => {
     vi.mocked(fetchAdminVisitsReport).mockResolvedValue({
       data: REPORT,
     } as unknown as Awaited<ReturnType<typeof fetchAdminVisitsReport>>);
@@ -241,16 +241,13 @@ describe('AdminVisitsReport', () => {
 
     await waitFor(() => expect(fetchAdminVisitsReport).toHaveBeenCalledWith(28, expect.any(AbortSignal)));
     expect(await screen.findByRole('heading', { name: '방문·이용' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '이번 기간을 한 문장씩 읽어보세요' })).toBeInTheDocument();
-    expect(screen.getByText('12명이 30번 방문')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '도달과 이용' })).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(await screen.findByText('방문 추이')).toBeInTheDocument();
-    // Band dividers group the report.
-    expect(screen.getByText('사람 방문')).toBeInTheDocument();
-    // At-a-glance hero repeats headline numbers, so several appear twice.
-    expect(screen.getAllByText('12').length).toBeGreaterThanOrEqual(1); // visitors
-    expect(screen.getAllByText('60%').length).toBeGreaterThanOrEqual(1); // engaged rate
-    expect(screen.getByTitle(/퍼스트파티 이벤트 표본/)).toBeInTheDocument(); // data-source line
+    expect(screen.getByText('방문자', { selector: '.admin-stat-label' }).closest('.admin-stat-card')).toHaveTextContent('12');
+    expect(screen.getByText('세션', { selector: '.admin-stat-label' }).closest('.admin-stat-card')).toHaveTextContent('30');
+    expect(screen.getByText('참여율', { selector: '.admin-stat-label' }).closest('.admin-stat-card')).toHaveTextContent('60%참여 세션 18건');
+    expect(screen.getByText('측정 범위와 집계 기준').closest('details')).not.toHaveAttribute('open');
+    expect(screen.getByText(/분석에 동의한 브라우저의 자체 수집 기록/)).toBeInTheDocument();
     expect(screen.getAllByText(/동의 표본/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/이벤트가 기록된 날짜는 2일/)).toHaveTextContent('수집 공백');
     expect(screen.getAllByText(/30분 비활동 기준 세션이 아닙니다/).length).toBeGreaterThan(0);
@@ -289,7 +286,10 @@ describe('AdminVisitsReport', () => {
     renderReport('#research');
 
     expect(await screen.findByText('샘플 → 대화')).toBeInTheDocument();
-    expect(screen.getByText('동의 사용자만(하한값) · 퍼널은 홈 기본 노출 포함, 표는 카드 클릭+페이지만')).toBeInTheDocument();
+    expect(screen.getByText(/전환 단계에는 홈 기본 노출도 포함합니다/)).toBeInTheDocument();
+    expect(screen.getByText('연구 단계별 전환')).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.queryByText('방문 추이')).not.toBeInTheDocument();
     // The funnel is one inline line: count per step, rate from step 2 on.
     const funnel = screen.getByLabelText('샘플 → CTA → 첫 대화');
     expect(funnel).toHaveTextContent('샘플 노출 (홈 기본 포함) 20→이어서 묻기 클릭 525%→대화 생성 210%');
@@ -305,6 +305,25 @@ describe('AdminVisitsReport', () => {
     expect(within(seen).getAllByRole('cell').map((c) => c.textContent)).toEqual(['GraphRAG 비교', '40', '25', '6', '24%']);
     const unseen = screen.getByText('장기 기억 논문').closest('tr') as HTMLElement;
     expect(within(unseen).getAllByRole('cell').map((c) => c.textContent)).toEqual(['장기 기억 논문', '0', '0', '0', '—']);
+  });
+
+  it('shows missing conversion denominators as unknown on the legacy visit route and research view', async () => {
+    vi.mocked(fetchAdminVisitsReport).mockResolvedValue({
+      data: { ...REPORT,
+        traffic: { ...REPORT.traffic, totals: { ...REPORT.traffic.totals, sessions: 0, engaged_sessions: 0 } },
+        funnels: [{ ...REPORT.funnels[0], steps: REPORT.funnels[0].steps.map(step => ({ ...step, count: 0, rate: 0 })) }],
+      },
+    } as unknown as Awaited<ReturnType<typeof fetchAdminVisitsReport>>);
+    render(<MemoryRouter initialEntries={['/admin?tab=visits']}>
+      <AdminVisitsReport days={28} onDays={vi.fn()} />
+    </MemoryRouter>);
+    expect(screen.getByRole('button', { name: '방문·이용' })).toHaveAttribute('aria-pressed', 'true');
+    expect((await screen.findByText('참여율', { selector: '.admin-stat-label' })).closest('.admin-stat-card')).toHaveTextContent('—');
+    fireEvent.click(screen.getByRole('button', { name: '연구 전환' }));
+    const funnel = await screen.findByRole('list', { name: '검색 → 딥리뷰 완료 단계별 전환' });
+    expect(within(funnel).getAllByText('—')).toHaveLength(3);
+    expect(within(funnel).queryByText('0%')).not.toBeInTheDocument();
+    expect(screen.queryByText('방문 추이')).not.toBeInTheDocument();
   });
 
   it('surfaces the API error state', async () => {

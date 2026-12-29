@@ -8,6 +8,7 @@ import {
   type AdminWindowDays,
 } from '../api/client';
 import AdminMembersReport from './AdminMembersReport';
+import AdminIcon from './AdminIcon';
 import './AdminMembers.css';
 
 type ConfirmAction =
@@ -170,13 +171,18 @@ export default function AdminMembersWorkspace({ days }: { days: AdminWindowDays 
     ? `대화 ${owned.conversation_count}개, 메모리 ${owned.memory_count}개, 저장 자료 ${owned.bookmark_count}개, 프로젝트 ${owned.project_count ?? 0}개`
     : '';
 
-  return <div className="admin-members-workspace">
-    <div className="admin-members-refresh">
-      <span>{confirmedAt ? `마지막 확인 ${time(confirmedAt)} KST` : '아직 확인한 회원 목록이 없습니다.'}</span>
-      <button type="button" onClick={() => void load()} disabled={refreshing || busyUsername !== null}>
-        {refreshing ? '확인 중…' : '회원 새로고침'}
-      </button>
-    </div>
+  return <article className="visits-report admin-tabview admin-members-workspace" aria-labelledby="admin-members-title">
+    <header className="admin-tab-head roster-heading" aria-busy={refreshing}>
+      <h1 id="admin-members-title">회원</h1>
+      <span className="admin-tab-range">{confirmedAt ? `마지막 확인 ${time(confirmedAt)} · 한국 시간` : '회원 목록 확인 전'}</span>
+      <div className="admin-tools">
+        <button type="button" className="ops-refresh" aria-label="회원 새로고침"
+          title={refreshing ? '확인 중…' : '회원 새로고침'} onClick={() => void load()}
+          disabled={refreshing || busyUsername !== null}>
+          <AdminIcon name="refresh" size={17} />
+        </button>
+      </div>
+    </header>
     {error && <div className="admin-members-load-error" role="alert">
       <div><strong>{users ? '새 회원 목록을 불러오지 못했습니다.' : '회원 목록을 불러오지 못했습니다.'}</strong>
         <p>{error}{users && confirmedAt ? ` · ${time(confirmedAt)} KST에 확인한 목록을 표시합니다.` : ''}</p></div>
@@ -201,7 +207,7 @@ export default function AdminMembersWorkspace({ days }: { days: AdminWindowDays 
     </section>}
 
     {users === null && refreshing ? <div className="admin-loading">회원 정보를 불러오는 중...</div>
-      : users === null ? null : <AdminMembersReport days={days} users={users} loading={false}
+      : users === null ? null : <AdminMembersReport days={days} users={users} loading={false} snapshot={confirmedAt?.getTime()}
         currentUsername={currentUsername} busyUsername={busyUsername} mutationsDisabled={Boolean(error || busyUsername || refreshing)}
         onToggleRole={(username, role) => {
           const user = users.find(item => item.username === username);
@@ -231,5 +237,5 @@ export default function AdminMembersWorkspace({ days }: { days: AdminWindowDays 
         </button>
       </div>
     </dialog>}
-  </div>;
+  </article>;
 }
