@@ -425,7 +425,7 @@ export default function AdminMcpReport({ days: sharedDays }: { days?: AdminMcpWi
                       height: 320,
                       paper_bgcolor: 'transparent',
                       plot_bgcolor: 'transparent',
-                      font: { color: '#706d7d', size: 11, family: 'Pretendard, sans-serif' },
+                      font: { color: '#706d7d', size: 11, family: 'Pretendard Variable, Pretendard, sans-serif' },
                       margin: { t: 20, b: 68, l: 40, r: 12 },
                       hovermode: 'x unified',
                       hoverlabel: { bgcolor: 'rgba(255,255,255,0.98)', bordercolor: 'rgba(15,23,42,0.10)', font: { color: '#1e293b', size: 12 } },

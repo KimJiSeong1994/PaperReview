@@ -82,7 +82,7 @@ export function KpiTile({ label, value, hint, title }: { label: string; value: R
 const CHART_LAYOUT = {
   paper_bgcolor: 'transparent', plot_bgcolor: 'transparent',
   margin: { t: 16, b: 32, l: 40, r: 20 },
-  font: { color: COLORS.font, size: 12, family: 'Pretendard, sans-serif' },
+  font: { color: COLORS.font, size: 12, family: 'Pretendard Variable, Pretendard, sans-serif' },
   xaxis: { gridcolor: 'transparent', color: COLORS.axis, fixedrange: true, tickformat: '%-m.%-d', nticks: 6 },
   yaxis: { gridcolor: COLORS.grid, griddash: 'dot' as const, color: COLORS.axis, zeroline: false, fixedrange: true, rangemode: 'tozero' as const },
   legend: { orientation: 'h' as const, x: 1, xanchor: 'right' as const, y: 1.03, yanchor: 'bottom' as const },

@@ -1,4 +1,6 @@
-@import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css');
+/* Self-hosted and split by unicode-range: the static CDN build shipped every
+   weight whole (~750KB each) and held back the largest paint on mobile. */
+@import '@fontsource-variable/pretendard/dynamic-subset.css';
 
 * {
   margin: 0;
@@ -7,7 +9,7 @@
 }
 
 body {
-  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
   background: var(--bg);
   color: var(--text);
 }
@@ -68,7 +70,7 @@ body {
   font-weight: 600;
   color: var(--text-hi);
   letter-spacing: -0.5px;
-  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 .header-actions {
@@ -959,7 +961,7 @@ body {
   color: var(--text-muted);
   background: transparent;
   border-bottom: 1px solid var(--wov-06);
-  font-family: 'Pretendard', sans-serif;
+  font-family: 'Pretendard Variable', 'Pretendard', sans-serif;
   display: flex;
   align-items: center;
 }
@@ -1102,7 +1104,7 @@ body {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  font-family: 'Pretendard', sans-serif;
+  font-family: 'Pretendard Variable', 'Pretendard', sans-serif;
   letter-spacing: 0.2px;
   white-space: nowrap;
   backdrop-filter: blur(8px);
@@ -1179,7 +1181,7 @@ body {
   align-items: center;
   justify-content: flex-start;
   gap: 12px;
-  font-family: 'Pretendard', sans-serif;
+  font-family: 'Pretendard Variable', 'Pretendard', sans-serif;
   letter-spacing: 0.2px;
   text-align: left;
 }

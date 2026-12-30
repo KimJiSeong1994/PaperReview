@@ -857,7 +857,7 @@ function GraphView({ graphData, selectedPaper, highlightedPapers, papers, onNode
       },
       plot_bgcolor: 'rgba(0, 0, 0, 0)',
       paper_bgcolor: 'rgba(0, 0, 0, 0)',
-      font: { color: isLight ? '#1f2937' : '#ececec', family: 'Pretendard, sans-serif' },
+      font: { color: isLight ? '#1f2937' : '#ececec', family: 'Pretendard Variable, Pretendard, sans-serif' },
       autosize: true,
       dragmode: 'pan', // Enable pan mode for dragging
       shapes: communityShapes,

@@ -39,6 +39,7 @@ from .blog import (
     _posts_lock,
     _sort_posts_by_publication,
     valid_post_videos,
+    figure_sizes,
 )
 from .geo_comparisons import load_geo_comparisons
 
@@ -85,8 +86,14 @@ def _absolute_url(url: str | None) -> str:
 
 SITE_URL = "https://jiphyeonjeon.kr"
 OG_DEFAULT_IMAGE = f"{SITE_URL}/og-default.jpg"
-BLOG_TITLE = "Jiphyeonjeon Blog - Paper Research Notes"
-BLOG_DESCRIPTION = "Research writeups, experiments, and product notes from Jiphyeonjeon."
+# Mirrored in web-ui/src/seo/structuredData.ts; tests/test_seo.py compares them.
+BLOG_TITLE = "AI 논문 리뷰 블로그 | 집현전"
+BLOG_DESCRIPTION = (
+    "GraphRAG, GNN, LLM 에이전트 등 AI 논문을 쉬운 읽기와 상세 읽기로 풀어 쓴 "
+    "한국어 논문 리뷰와 집현전 개발 기록입니다."
+)
+TAGS_TITLE = "태그별 논문 리뷰 | 집현전"
+TAGS_DESCRIPTION = "집현전 블로그의 모든 태그를 한곳에서 모아봅니다. 관심 있는 주제를 골라 관련 글을 찾아보세요."
 LLMS_DESCRIPTION = (
     "AI-powered academic paper search and multi-agent deep-review tool for "
     "researchers (Korean/English). Search arXiv, Google Scholar, OpenAlex and "
@@ -510,15 +517,21 @@ def _series_membership(slug: str) -> tuple[str, int] | None:
     return None
 
 
+# Search-facing <title> per category hub; the on-page labels stay as designed.
+CATEGORY_TITLES: dict[str, str] = {
+    "paper-review": "AI 논문 리뷰 모음 | 집현전",
+    "engineering": "AI 연구 도구 개발 기록 | 집현전",
+}
+
 # Indexable blog category hubs: value -> (display label, hub description).
 BLOG_CATEGORIES: dict[str, tuple[str, str]] = {
     "paper-review": (
         "Paper Reviews",
-        "Deep multi-agent reviews of individual academic papers from Jiphyeonjeon.",
+        "AI 논문을 한 편씩 읽고 방법, 실험 결과, 한계를 한국어로 정리한 집현전의 논문 리뷰입니다.",
     ),
     "engineering": (
         "Engineering",
-        "Product and engineering notes from building Jiphyeonjeon.",
+        "논문 검색, 추천, 에이전트 기능을 만들며 남긴 집현전의 개발 기록입니다.",
     ),
 }
 
@@ -761,8 +774,8 @@ def _get_assets() -> tuple[str, str]:
     return css, scripts
 
 
-def _series_stylesheets() -> str:
-    """Load the lazy series entry's CSS without requiring JavaScript execution."""
+def _series_stylesheets(entry: str = "src/components/SeriesPage.tsx") -> str:
+    """Load a lazy route entry's CSS without requiring JavaScript execution."""
     if not DIST_INDEX.is_file():
         return ""
     try:
@@ -776,6 +789,7 @@ def _series_stylesheets() -> str:
     visited: set[str] = set()
     styles: list[str] = []
     invalid = False
+    linked = _get_assets()[0]  # every SSR document already carries these
 
     def collect(key: str) -> None:
         nonlocal invalid
@@ -811,10 +825,12 @@ def _series_stylesheets() -> str:
         else:
             invalid = True
 
-    collect("src/components/SeriesPage.tsx")
+    collect(entry)
     if invalid or not styles:
         logger.warning("series_stylesheets_invalid_built_manifest")
-    return "".join(f'<link rel="stylesheet" href="/{asset}">' for asset in styles)
+    return "".join(
+        f'<link rel="stylesheet" href="/{asset}">' for asset in styles if f'"/{asset}"' not in linked
+    )
 
 
 # ── Date helpers ──────────────────────────────────────────────────────
@@ -1557,6 +1573,29 @@ def _build_document(
     )
 
 
+_IMG_TAG_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
+_IMG_SRC_RE = re.compile(r"""\ssrc=["']([^"']+)["']""", re.IGNORECASE)
+_IMG_SIZED_RE = re.compile(r"\s(?:width|height)=", re.IGNORECASE)
+
+
+def _size_figures(rendered: str, sizes: dict[str, tuple[int, int]]) -> str:
+    """Add pixel dimensions to local figures so loading them moves no text.
+
+    Mirrors ``rehypeFigureSizes`` in the frontend. An author's own ``width`` or
+    ``height`` wins.
+    """
+
+    def _with_size(match: re.Match[str]) -> str:
+        tag = match.group(0)
+        src = _IMG_SRC_RE.search(tag)
+        size = sizes.get(html.unescape(src.group(1))) if src else None
+        if size is None or _IMG_SIZED_RE.search(tag):
+            return tag
+        return f'<img width="{size[0]}" height="{size[1]}"{tag[4:]}'
+
+    return _IMG_TAG_RE.sub(_with_size, rendered)
+
+
 def _render_article(
     post: dict,
     related: list[dict] | None = None,
@@ -1610,7 +1649,10 @@ def _render_article(
         for t in post.get("tags", [])
     )
     # Drop the duplicate leading H1 so the title <h1> is the page's only H1.
-    rendered_html = _md.render(_normalize_blog_markdown(post.get("content", ""), ssr_math_fallback=True))
+    rendered_html = _size_figures(
+        _md.render(_normalize_blog_markdown(post.get("content", ""), ssr_math_fallback=True)),
+        figure_sizes(post.get("content")),
+    )
 
     # Series banner: anchors every member post to its pillar page and to the
     # previous/next post in reading order (crawlable cluster signal). Reading
@@ -1684,8 +1726,15 @@ def _render_article(
     )
 
     return (
-        '<div class="blog-container"><div class="blog-content">'
-        '<div class="blog-detail">'
+        # Same header, layout wrapper and back link as BlogPage.tsx, so the client
+        # render replaces this without pushing the article down.
+        '<div class="blog-container">'
+        '<div class="blog-app-header"><div class="blog-header-nav">'
+        '<a class="blog-logo" href="/" style="text-decoration:none"><img src="/Jiphyeonjeon_llama.webp" alt="" '
+        'class="blog-logo-icon" width="128" height="128">'
+        '<span class="blog-brand-name">Jiphyeonjeon</span></a></div></div>'
+        '<div class="blog-content"><div class="blog-detail-layout"><div class="blog-detail">'
+        '<a class="blog-detail-back" href="/blog" style="text-decoration:none">Back to Blog</a>'
         f'<h1 class="blog-detail-title">{title}</h1>'
         f"{dek_html}"
         f"{lead_html}"
@@ -1702,7 +1751,7 @@ def _render_article(
         f"{series_next_html}"
         f"{related_html}"
         f"{prevnext_html}"
-        "</div></div></div>"
+        "</div></div></div></div>"
     )
 
 
@@ -1806,7 +1855,7 @@ async def blog_tags_ssr() -> HTMLResponse:
     items = "".join(
         _tag_item(tag) for tag, _ in tags
     )
-    description = "집현전의 모든 글을 태그로 찾아볼 수 있습니다."
+    description = TAGS_DESCRIPTION
     body = (
         '<div class="blog-container"><div class="blog-content">'
         '<nav aria-label="breadcrumb"><a href="/blog">Blog</a></nav>'
@@ -1816,7 +1865,7 @@ async def blog_tags_ssr() -> HTMLResponse:
         "</div></div>"
     )
     document = _build_document(
-        title="Tags | Jiphyeonjeon Blog",
+        title=TAGS_TITLE,
         description=description,
         canonical=f"{SITE_URL}/blog/tags",
         og_type="website",
@@ -1824,6 +1873,8 @@ async def blog_tags_ssr() -> HTMLResponse:
         json_ld=None,
         article_html=body,
         noindex=not tags,
+        lang="ko",
+        locale="ko_KR",
     )
     return HTMLResponse(content=document, status_code=200)
 
@@ -1937,6 +1988,9 @@ async def blog_post_ssr(
         published_time=post.get("created_at") or None,
         modified_time=post.get("updated_at") or post.get("created_at") or None,
         blog_post=post,
+        # Without the article CSS the server HTML paints unstyled and jumps
+        # when the lazy chunk brings it.
+        stylesheets=_series_stylesheets("src/components/BlogPage.tsx"),
     )
     return HTMLResponse(
         content=document,
@@ -2009,6 +2063,8 @@ async def blog_index_ssr() -> HTMLResponse:
         image=OG_DEFAULT_IMAGE,
         json_ld=_blog_index_graph(published),
         article_html=body,
+        lang="ko",
+        locale="ko_KR",
     )
     return HTMLResponse(content=document, status_code=200)
 
@@ -2141,7 +2197,7 @@ async def blog_category_ssr(category: str) -> HTMLResponse:
         "</div></div>"
     )
     document = _build_document(
-        title=f"{label} | Jiphyeonjeon Blog",
+        title=CATEGORY_TITLES[category],
         description=description,
         canonical=f"{SITE_URL}/blog/category/{category}",
         og_type="website",
@@ -2149,6 +2205,8 @@ async def blog_category_ssr(category: str) -> HTMLResponse:
         json_ld=_category_graph(category, label, description, published),
         article_html=body,
         noindex=not published,
+        lang="ko",
+        locale="ko_KR",
     )
     return HTMLResponse(content=document, status_code=200)
 
