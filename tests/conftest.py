@@ -31,6 +31,7 @@ os.environ["PROFILE_DB_PATH"] = str(Path(_TEST_DATA_ROOT.name) / "profile.db")
 os.environ["FEATURE_FLAGS_DB_PATH"] = str(
     Path(_TEST_DATA_ROOT.name) / "feature_flags.db"
 )
+os.environ["SEARCH_RUN_LEDGER"] = str(Path(_TEST_DATA_ROOT.name) / "search_runs.jsonl")
 os.environ["RECOMMENDATIONS_ARTIFACTS_DIR"] = str(
     Path(_TEST_DATA_ROOT.name) / "recommendations"
 )

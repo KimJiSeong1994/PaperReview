@@ -39,6 +39,7 @@ export const MEMORY_KIND_LABELS: Record<string, string> = {
 export const STAGE_LABELS: Record<string, string> = {
   claim_verification: '주장 검증', assistant_stream: '대화 답변', assistant_turn: '질문 분류',
   assistant_fit: '검색 조건 판정', fast_review: '빠른 리뷰', assistant_extract: '대화 기억 추출',
+  search_analysis: '검색어 분석', search_expected: '검색 의도 해석', search_hyde: '검색 문맥 확장',
 };
 const LEDGER_REASON_LABELS: Record<string, string> = { 'ledger not found': '사용량 원장 파일이 없습니다' };
 
