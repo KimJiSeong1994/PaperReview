@@ -2062,3 +2062,56 @@ def test_article_document_links_its_stylesheet(client: TestClient, monkeypatch, 
     body = client.get(f"/blog/{PUBLISHED_SLUG}").text
     assert body.count("/assets/blog.css") == 1
     assert body.count("/assets/index.css") == 1
+
+
+def test_hubs_link_the_list_stylesheet(client: TestClient, monkeypatch) -> None:
+    from routers import seo
+
+    monkeypatch.setattr(seo, "_series_stylesheets", lambda entry: f"<!--css:{entry}-->")
+    for path in ("/blog", "/blog/category/paper-review", "/blog/category/unknown"):
+        assert client.get(path).text.count("<!--css:src/components/BlogPage.tsx-->") == 1
+
+
+def test_hero_preload_matches_the_image_the_client_requests() -> None:
+    from routers import seo
+
+    post = {"content": "![f](/api/blog/figures/a.png)"}
+    assert seo._hero_preload([post, {}, {}]) == (
+        '<link rel="preload" as="image" href="/api/blog/figures/a.png?w=640">'
+    )
+    # The client shows no hero below three posts, and resizes only blog figures.
+    assert seo._hero_preload([post, {}]) == ""
+    assert seo._hero_preload([{"thumbnail_url": "https://example.com/a.png"}, {}, {}]) == ""
+    assert seo._hero_preload([{"content": "text"}, {}, {}]) == ""
+    source = (Path(seo.__file__).parent.parent / "web-ui/src/components/BlogPage.tsx").read_text(encoding="utf-8")
+    assert "src={figureSrc(post.thumbnail_url, 640)}" in source
+
+
+def test_hubs_preload_their_newest_posts_figure(client: TestClient, monkeypatch) -> None:
+    posts = [
+        {
+            "id": f"{category}-{day}",
+            "slug": f"{category}-{day}",
+            "title": "t",
+            "excerpt": "e",
+            "author": "a",
+            "tags": ["RAG"],
+            "category": category,
+            "content": f"![f](/api/blog/figures/{category}-{day}.png)",
+            "created_at": f"2026-01-{day}T00:00:00+00:00",
+            "published": True,
+        }
+        # Newest neither first nor last, so the stored order cannot pass for sorted.
+        for category, days in (("paper-review", (11, 20, 12)), ("engineering", (13, 19, 14)))
+        for day in days
+    ]
+    monkeypatch.setattr("routers.seo._load_posts", lambda: posts)
+    for path, figure in (
+        ("/blog", "paper-review-20"),
+        ("/blog/category/paper-review", "paper-review-20"),
+        ("/blog/category/engineering", "engineering-19"),
+    ):
+        preloads = re.findall(r'<link rel="preload" as="image" href="([^"]+)">', client.get(path).text)
+        assert preloads == [f"/api/blog/figures/{figure}.png?w=640"]
+        # ?tag= narrows the client's list, so the hero may be another post.
+        assert 'as="image"' not in client.get(f"{path}?tag=RAG").text

@@ -106,7 +106,7 @@ describe('BlogPage list rows', () => {
     expect(within(list()).getAllByRole('link')).toHaveLength(5);
   });
 
-  it('lazy-loads every image at a sized figure URL with explicit dimensions', async () => {
+  it('sizes every image and lazy-loads all but the first hero slide', async () => {
     renderBlog();
     await screen.findByRole('region', { name: '전체 아티클' });
 
@@ -121,8 +121,11 @@ describe('BlogPage list rows', () => {
       expect(img.getAttribute('src')).toContain('?w=456');
     }
 
-    const heroImage = document.querySelector<HTMLImageElement>('.blog-hero-media img');
-    expect(heroImage).toHaveAttribute('loading', 'lazy');
+    const [heroImage, ...laterSlides] = document.querySelectorAll<HTMLImageElement>('.blog-hero-media img');
+    expect(heroImage).toHaveAttribute('loading', 'eager');
+    expect(heroImage).toHaveAttribute('fetchpriority', 'high');
+    expect(laterSlides.length).toBeGreaterThan(0);
+    for (const img of laterSlides) expect(img).toHaveAttribute('loading', 'lazy');
     expect(heroImage).toHaveAttribute('decoding', 'async');
     expect(heroImage).toHaveAttribute('width', '520');
     expect(heroImage).toHaveAttribute('height', '280');

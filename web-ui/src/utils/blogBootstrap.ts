@@ -145,7 +145,13 @@ export async function prepareBlogBootstrap(
   preload: () => Promise<unknown>,
 ): Promise<'ready' | 'preserve-ssr'> {
   const bootstrap = readBlogBootstrap(document);
-  if (!bootstrap || pathname !== `/blog/${encodeURIComponent(bootstrap.route.slug)}`) return 'ready';
+  const isSeededArticle = bootstrap && pathname === `/blog/${encodeURIComponent(bootstrap.route.slug)}`;
+  // The hubs carry no seed, but their server-rendered list is worth keeping
+  // too: swapping it for the one-line route fallback pulls the footer into
+  // view, and the page then pushes it back down when the chunk arrives.
+  const isRenderedHub = /^\/blog(\/category\/[^/]+)?\/?$/.test(pathname)
+    && document.querySelector('#root .blog-container') !== null;
+  if (!isSeededArticle && !isRenderedHub) return 'ready';
   try {
     await preload();
     return 'ready';
