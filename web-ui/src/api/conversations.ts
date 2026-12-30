@@ -26,6 +26,8 @@ export interface TurnStreamHandlers {
   onFit?: (event: Pick<SearchResultsBlock, 'query_hash' | 'summary_paper_indices' | 'fit_requirements' | 'fit_verdicts'>) => void;
   onDelta: (text: string) => void;
   onDone: (event: TurnDoneEvent) => void;
+  /** The conversation's source is no longer on the server; `onError` follows with the reason. */
+  onSourceGone?: () => void;
   /**
    * `saved` is false when the request failed before the server took the turn
    * (network, HTTP error): a message sent with it was never stored.
@@ -36,7 +38,7 @@ export interface TurnStreamHandlers {
 // Never infer a selection from the title. Only the server resolves the owned id.
 function turnBody(message: string | null, reference?: ResearchRef) {
   if (message === null) return {};
-  return reference ? { message, research_ref: { kind: reference.kind, id: reference.id } } : { message };
+  return reference ? { message, research_ref: { kind: reference.kind, id: reference.id, ...(reference.search && { search: true }) } } : { message };
 }
 
 export const createConversation = async (message: string, reference?: ResearchRef): Promise<CreatedConversation> => {
@@ -116,13 +118,15 @@ export const streamTurn = async (
       localStorage.removeItem('user_role');
       window.dispatchEvent(new Event('auth:logout'));
     }
-    // FastAPI explains 400s (already answered, turn still running) in `detail`; prefer it.
-    const detail = response.status === 400 || (reference && [403, 404, 409, 410].includes(response.status))
+    // FastAPI explains 400s (already answered, turn still running) and lost sources in `detail`;
+    // a bare retry runs with the source its question was saved with, so it can lose one too.
+    const detail = [400, 403, 404, 409, 410].includes(response.status)
       ? await response.json().then(
         (body: { detail?: unknown }) => (typeof body?.detail === 'string' ? body.detail : null),
         () => null,
       )
       : null;
+    if (response.status === 404) handlers.onSourceGone?.();
     fail(detail || HTTP_ERROR[response.status] || `응답을 받지 못했어요 (HTTP ${response.status}).`, false);
     return;
   }

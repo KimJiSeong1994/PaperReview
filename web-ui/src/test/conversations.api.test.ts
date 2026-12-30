@@ -82,6 +82,26 @@ describe('streamTurn', () => {
     expect(onFit).toHaveBeenCalledWith(expect.objectContaining({ summary_paper_indices: [10] }));
   });
 
+  it('marks the related-paper search of a PDF, and only that', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => sseResponse(['data: {"done":{"turn_id":"a"}}\n\n']));
+    vi.stubGlobal('fetch', fetchMock);
+    const ref = { kind: 'document' as const, id: 'd1', title: '내 원고' };
+    await streamTurn('c1', '핵심은?', handlers(), undefined, ref);
+    await streamTurn('c1', '관련 논문', handlers(), undefined, { ...ref, search: true });
+    expect(fetchMock.mock.calls.map(call => JSON.parse(call[1].body).research_ref))
+      .toEqual([{ kind: 'document', id: 'd1' }, { kind: 'document', id: 'd1', search: true }]);
+  });
+
+  it('says why a bare retry lost its PDF', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ...sseResponse([], 404), json: async () => ({ detail: '30일이 지나 삭제된 PDF예요.' }),
+    }));
+    const h = { ...handlers(), onSourceGone: vi.fn() };
+    await streamTurn('c1', null, h);
+    expect(h.onError.mock.calls[0][0]).toBe('30일이 지나 삭제된 PDF예요.');
+    expect(h.onSourceGone).toHaveBeenCalledOnce();
+  });
+
   it('ends on an error event and fires no second terminal callback', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(sseResponse([
       'data: {"delta": "부분"}\n\ndata: {"error": "검색에 실패했어요"}\n\n',

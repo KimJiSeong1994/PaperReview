@@ -153,6 +153,7 @@ function HomeWorkspace({
       onQueryChange={onQueryChange}
       autoFocus={resetKey > 0}
       guest={!isAuthenticated}
+      onSignIn={() => setShowLoginModal(true)}
       placeholder={!isAuthenticated && data.samples[0] ? `예) ${data.samples[0].question}` : undefined}
     />
   );

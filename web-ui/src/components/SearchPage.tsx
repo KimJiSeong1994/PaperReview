@@ -735,10 +735,11 @@ function SearchPage({ header }: { header?: ReactNode }) {
       const created = reference ? await createConversation(trimmed, reference) : await createConversation(trimmed);
       trackConversationStart('home');
       navigate(`/c/${created.id}`, { state: { run: true } });
-    } catch {
+    } catch (error) {
       if (reference) {
+        const detail = reference.kind === 'document' && (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
         setGuidanceSticky(true);
-        setGuidanceMessage('선택한 자료로 대화를 시작하지 못했어요. 자료를 다시 확인해 주세요.');
+        setGuidanceMessage(typeof detail === 'string' ? detail : '선택한 자료로 대화를 시작하지 못했어요. 자료를 다시 확인해 주세요.');
         return;
       }
       // ponytail: any create failure falls back to the classic results page, so the home never dead-ends.

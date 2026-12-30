@@ -11,6 +11,8 @@ export interface ViewTurn extends ConversationTurn {
   /** The question this failed run sent but the server never stored; retry re-sends it. */
   retryMessage?: string;
   retryRef?: ResearchRef;
+  /** The source of this question was deleted or expired, so a retry would fail the same way. */
+  sourceGone?: boolean;
   /** Live only: a status event arrived, so the turn shows a status line. */
   statusSeen?: boolean;
   /** Live only: length of the lead, the text streamed before the first status or block (frozen then). */
@@ -102,6 +104,7 @@ export function useConversation(id: string, runOnLoad: boolean): ConversationSta
         patchLive(turn => ({ ...turn, id: done.turn_id || `done-${turn.seq}`, intent: done.intent, status: 'done' }));
         settle();
       },
+      onSourceGone: () => patchLive(turn => ({ ...turn, sourceGone: true })),
       onError: (text, saved) => {
         const retryMessage = !saved && message !== null ? message : undefined;
         patchLive(turn => ({ ...turn, id: `error-${turn.seq}`, status: 'error', error: text, retryMessage, retryRef: reference }));
@@ -154,9 +157,12 @@ export function useConversation(id: string, runOnLoad: boolean): ConversationSta
   // request that failed before the server took it re-sends its question instead.
   const retry = useCallback(() => {
     if (streamRef.current) return;
-    const retryMessage = turns.at(-1)?.retryMessage;
+    const last = turns.at(-1);
+    const retryMessage = last?.retryMessage;
     if (retryMessage === undefined) {
-      run(null);
+      // The server uses the stored source; ours only names what is gone if that fails.
+      const document = last?.blocks.find(block => block.type === 'document_ref');
+      run(null, last?.retryRef ?? (document && { kind: 'document', id: document.id }));
       return;
     }
     // Drop the unsaved question and its error; run() adds the question back.

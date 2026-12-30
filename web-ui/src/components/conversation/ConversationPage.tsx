@@ -38,6 +38,8 @@ import ReviewBlock, { type CompletedReview } from './ReviewBlock';
 import SearchResultsBlock from './SearchResultsBlock';
 import {
   BOOKMARK_CITE_PREFIX,
+  PAGE_CITE_PREFIX,
+  documentRefOf,
   canAutoOpenArtifact,
   watchPanelLayout,
   bookmarkRefsOf,
@@ -86,6 +88,8 @@ function CitationAnchor({ href, children }: { href?: string; children?: ReactNod
 const MARKDOWN_PLUGINS = [remarkGfm];
 const MARKDOWN_COMPONENTS = {
   a: CitationAnchor,
+  // Answers quote untrusted papers and PDFs; an image address could carry private text out by itself.
+  img: ({ alt }: { alt?: string }) => <>{alt}</>,
   table: ({ children }: { children?: ReactNode }) => (
     <div className="conv-table" role="region" aria-label="답변 표" tabIndex={0}>
       <table>{children}</table>
@@ -131,6 +135,23 @@ function ConversationPage({ id }: ConversationPageProps) {
   const replyRef = useRef<ReplyComposerHandle>(null);
   const { conversation, turns, loadError, streaming, liveStatus, send, stop, retry, reload } = useConversation(id, runOnLoad);
 
+  // A PDF stays attached while the latest answer came from it, also after leaving the
+  // home page or reloading: an unattached follow-up would become an external search.
+  const lastAnswer = turns.filter(turn => turn.role === 'assistant').at(-1);
+  const lastDocument = lastAnswer ? documentRefOf(lastAnswer) : null;
+  // An answer still running or cut off names no source yet; the question it answers does.
+  const lastQuestion = turns.filter(turn => turn.role === 'user').at(-1);
+  const askedDocument = lastQuestion?.blocks.find(
+    (block): block is Extract<typeof block, { type: 'research_ref' }> => (
+      block.type === 'research_ref' && block.kind === 'document' && !block.search));
+  const pinnedId = lastDocument?.id ?? (lastAnswer?.sourceGone ? undefined : askedDocument?.id);
+  const pinnedDocument = pinnedId && lastQuestion ? {
+    key: lastQuestion.seq, id: pinnedId,
+    title: turns.map(documentRefOf).find(ref => ref?.id === pinnedId)?.title ?? '',
+  } : undefined;
+  const goneRef = lastAnswer?.sourceGone ? lastAnswer.retryRef ?? askedDocument : undefined;
+  const goneDocument = goneRef?.kind === 'document' ? goneRef.id : undefined;
+
   // Navigation handoff is one-shot. Keep this render's snapshot, then clear
   // history state so reload/back cannot re-run a turn or reapply a library draft.
   useEffect(() => {
@@ -159,6 +180,8 @@ function ConversationPage({ id }: ConversationPageProps) {
           replyPapers={resultsOf(turns).at(-1)?.search.papers}
           initialQuery={navState.libraryDraft ?? ''}
           initialReference={navState.researchRef}
+          pinnedDocument={pinnedDocument}
+          goneDocument={goneDocument}
           onSearch={send}
           guidanceMessage={null}
           guidanceSticky={false}
@@ -418,6 +441,11 @@ export function ConversationView({
       });
       return citationGroup(markers);
     }
+    if (href?.startsWith(PAGE_CITE_PREFIX)) {
+      return citationGroup(citedNumbers(href, PAGE_CITE_PREFIX).map(n => (
+        <span key={n} className="conv-cite is-page" aria-label={`PDF ${n}쪽`}>{n}쪽</span>
+      )));
+    }
     if (!href?.startsWith(CITE_PREFIX)) {
       return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
     }
@@ -470,6 +498,7 @@ export function ConversationView({
     const reviewSource = turn.blocks.find(block => block.type === 'review_ref');
     const pdf = pdfBlockOf(turn);
     const bookmarkRefs = bookmarkRefsOf(turn);
+    const documentRef = documentRefOf(turn);
     const summary = turnSummary(turn);
     const source = citations.get(turn.id);
     const ranks = source ? citationOrder(turn.content).filter(n => n > 0 && n <= source.search.papers.length) : [];
@@ -485,7 +514,7 @@ export function ConversationView({
       <CitationRenderer.Provider value={(href, children) => renderCitation(turn, href, children)}>
         <div className="conv-markdown">
           <ReactMarkdown remarkPlugins={MARKDOWN_PLUGINS} components={MARKDOWN_COMPONENTS}>
-            {linkCitations(normalizeEmphasis(text)).replace(/\[R1\](?!\()/g, '[R1](#review-ref-1)')}
+            {linkCitations(normalizeEmphasis(text), Boolean(documentRef)).replace(/\[R1\](?!\()/g, '[R1](#review-ref-1)')}
           </ReactMarkdown>
         </div>
       </CitationRenderer.Provider>
@@ -525,7 +554,7 @@ export function ConversationView({
               {degradedLabels(search.degraded ?? []).map(label => <li key={label}>{label}</li>)}
             </ul>
           </details>
-        ) : summary && (review || pdf || bookmarkRefs) && !(live && turn.status === 'running') ? (
+        ) : summary && (review || pdf || bookmarkRefs || documentRef) && !(live && turn.status === 'running') ? (
           <p className="conv-status">{summary}</p>
         ) : null}
 
@@ -610,7 +639,7 @@ export function ConversationView({
         {turn.status === 'error' && !serverCancelled && (
           <div className="conv-error" role="alert">
             <span>{turn.error ?? '답변을 만들지 못했어요.'}</span>
-            {isLast && !streaming && <button type="button" onClick={retry}>다시 시도</button>}
+            {isLast && !streaming && !turn.sourceGone && <button type="button" onClick={retry}>다시 시도</button>}
           </div>
         )}
       </li>

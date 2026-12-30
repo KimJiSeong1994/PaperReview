@@ -356,6 +356,8 @@
   outline-offset: 1px;
 }
 
+.conv-cite.is-page { cursor: default; white-space: nowrap; }
+
 .conv-cite.is-missing {
   color: var(--text-muted);
   cursor: default;
@@ -1353,10 +1355,8 @@
 .home-shell .home-send:disabled { opacity: .72; }
 .conv-shell .conv-context { font-size: 12px; min-height: 31px; }
 .conv-feedback { position: absolute; top: 14px; z-index: 5; padding: 9px 16px; left: 50%; transform: translateX(-50%); color: white; background: #192137; border-radius: 10px; font-size: 14px; }
-.ws-report, .home-shell .home-pdf-preview, .home-shell .home-paper-picker {
-  position: fixed; inset: 0; margin: auto; overscroll-behavior: contain;
-}
 .ws-report {
+  position: fixed; inset: 0; margin: auto; overscroll-behavior: contain;
   width: min(470px, calc(100% - 24px)); max-height: 85dvh; border-radius: 18px; padding: 20px;
   border: var(--home-line); background: var(--ws-paper); color: var(--ws-ink); font-size: 14px;
 }

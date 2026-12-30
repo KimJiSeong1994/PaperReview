@@ -4,6 +4,7 @@ import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
 import { resolvePdfUrl, batchResolvePdfUrls, getS2ReaderUrl, generatePdfHighlights, explainMathFormula } from '../../api/client';
 import { getBookmarkDetail, updateBookmarkNotes } from '../../api/bookmarks';
+import { extractPageTexts } from '../../utils/pdfText';
 import { buildPdfSrc } from '../../utils/pdfSource';
 import type { HighlightItem, MathExplanation } from '../../api/client';
 import './PaperViewerPanel.css';
@@ -539,56 +540,12 @@ function PaperViewerPanelContent({
     }
   }, [autoSelectFirst, papers.length, resolveAndSelect]);
 
-  // PDF text extraction helper — uses position info to restore line breaks and spacing (up to 40 pages)
-  const extractPdfText = useCallback(async (pdfDoc: any): Promise<string> => {
-    const pages: string[] = [];
-    const maxPages = Math.min(pdfDoc.numPages, 40);
-    for (let i = 1; i <= maxPages; i++) {
-      const page = await pdfDoc.getPage(i);
-      const content = await page.getTextContent();
-      const items = content.items as any[];
-
-      // Use position info to reconstruct line breaks and word spacing
-      let pageText = '';
-      let lastY: number | null = null;
-      let lastRight = 0;
-
-      for (const item of items) {
-        if (!item.str) continue;
-        const [, , , , tx, ty] = item.transform; // transform matrix [a,b,c,d,tx,ty]
-        const fontSize = Math.abs(item.transform[0]) || 12;
-
-        if (lastY !== null) {
-          const yDiff = Math.abs(ty - lastY);
-          if (yDiff > fontSize * 0.5) {
-            // Line break
-            pageText += '\n';
-            lastRight = 0;
-          } else {
-            // Same line — insert space based on gap
-            const gap = tx - lastRight;
-            if (gap > fontSize * 0.3) {
-              pageText += ' ';
-            }
-          }
-        }
-
-        pageText += item.str;
-        lastY = ty;
-        lastRight = tx + (item.width || item.str.length * fontSize * 0.5);
-      }
-
-      pages.push(pageText);
-    }
-    return pages.join('\n\n');
-  }, []);
-
   // PDF overlay highlight handler — extract text from PDF and call LLM
   const handleAutoHighlightPdf = useCallback(async () => {
     if (!pdfDocRef.current) return;
     setHighlightingPdf(true);
     try {
-      const text = await extractPdfText(pdfDocRef.current);
+      const text = (await extractPageTexts(pdfDocRef.current, { maxPages: 40 })).join('\n\n');
       const title = selectedPaper?.title || '';
       const result = await generatePdfHighlights(text, title);
       setPdfHighlights(result.highlights);
@@ -599,7 +556,7 @@ function PaperViewerPanelContent({
     } finally {
       setHighlightingPdf(false);
     }
-  }, [selectedPaper, extractPdfText]);
+  }, [selectedPaper]);
 
   const persistPdfHighlights = useCallback(async () => {
     if (!bookmarkId || !pdfHighlights.length || highlightSaveState === 'saving') return;

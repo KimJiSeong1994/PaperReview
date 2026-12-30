@@ -184,6 +184,12 @@
   background: var(--ws-paper);
 }
 
+.home-pdf-preview,
+.home-paper-picker {
+  margin: auto; /* App.css resets the dialog centering */
+  overscroll-behavior: contain;
+}
+
 .home-pdf-preview {
   width: min(960px, calc(100% - 28px));
   height: min(90dvh, 900px);
@@ -281,10 +287,49 @@
   font-size: 24px;
 }
 
+.home-pdf-preview[open] {
+  display: flex;
+  flex-direction: column;
+}
+
 .home-pdf-preview iframe {
   width: 100%;
-  height: calc(100% - 56px);
+  flex: 1;
+  min-height: 0;
   border: 0;
+}
+
+.home-pdf-preview footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px 10px 20px;
+  border-top: 1px solid var(--ws-line);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.home-pdf-preview footer p {
+  flex: 1;
+  color: var(--ws-muted);
+}
+
+.home-pdf-preview footer p[role='alert'] {
+  color: var(--ws-ink);
+}
+
+.home-shell .home-composer .home-pdf-preview footer button {
+  flex: none;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  background: var(--ws-brand);
+  color: white;
+  font-weight: 650;
+}
+
+.home-shell .home-composer .home-pdf-preview footer button:disabled {
+  opacity: .72;
 }
 
 @media (max-width: 860px) {
@@ -295,6 +340,38 @@
 }
 
 @media (max-width: 600px) {
+  .home-pdf-preview footer {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 10px 14px;
+  }
+
+  .home-pdf-preview footer p {
+    flex: none;
+  }
+
+  .home-composer .research-source {
+    flex-wrap: wrap;
+  }
+
+  .home-composer .research-source span {
+    flex-basis: 50%;
+  }
+
+  /* A PDF has a third button: title on one row, buttons on the next. */
+  .home-composer .research-source:has(button:nth-of-type(3)) {
+    gap: 0 8px;
+    padding-top: 8px;
+  }
+
+  .home-composer .research-source:has(button:nth-of-type(3)) span {
+    flex-basis: calc(100% - 110px);
+  }
+
+  .home-composer .research-source button:first-of-type:nth-last-of-type(3) {
+    margin-left: auto;
+  }
+
   .research-home-inner {
     padding-top: 22px;
   }
@@ -366,5 +443,8 @@
   width: 100%; text-align: left; border-top: var(--home-line); font-size: 15px;
   color: var(--ws-ink); overflow-wrap: anywhere; line-height: 1.6;
 }
+.source-row { display: flex; align-items: center; border-top: var(--home-line); }
+.home-composer .source-picker .source-row .source-option { flex: 1; min-width: 0; border-top: 0; }
+.source-row > button:last-child { flex: none; }
 .source-picker .source-option span { display: block; font-size: 13px; color: var(--ws-muted); }
 .home-composer .source-picker button:hover { background: var(--ws-wash); }
