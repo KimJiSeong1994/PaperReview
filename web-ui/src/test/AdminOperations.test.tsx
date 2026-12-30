@@ -6,11 +6,12 @@ import AdminSystemTab from '../components/AdminSystemTab';
 import { CONVERSATIONS, EMPTY_CONVERSATIONS } from './fixtures/adminConversations';
 import { GROWTH } from './fixtures/adminGrowth';
 import { OVERVIEW } from './fixtures/adminOverview';
-import { fetchAdminConversationStats, fetchAdminGrowthStats, fetchAdminLlmUsage, fetchAdminOverview, fetchAdminDiagnostics, fetchModelEvaluations } from '../api/client';
+import { fetchAdminSearchRuns, fetchAdminConversationStats, fetchAdminGrowthStats, fetchAdminLlmUsage, fetchAdminOverview, fetchAdminDiagnostics, fetchModelEvaluations } from '../api/client';
 
 vi.mock('../api/client', () => ({
   fetchAdminGrowthStats: vi.fn(), fetchAdminOverview: vi.fn(), fetchAdminDiagnostics: vi.fn(),
   fetchAdminConversationStats: vi.fn(), fetchAdminLlmUsage: vi.fn(), fetchModelEvaluations: vi.fn(),
+  fetchAdminSearchRuns: vi.fn(),
 }));
 vi.mock('../PlotlyChart', () => ({ default: () => <div /> }));
 
@@ -90,5 +91,42 @@ describe('operations overview', () => {
     fireEvent.click(screen.getByRole('link', { name: '진단·배포' }));
     expect(await screen.findByText(/aaaaaaaa/)).toHaveAttribute('href', 'https://github.com/KimJiSeong1994/PaperReview/commit/' + 'a'.repeat(40));
     expect(fetchAdminLlmUsage).toHaveBeenCalledOnce();
+  });
+
+  const searchView = (runs: unknown) => {
+    vi.mocked(fetchAdminSearchRuns).mockResolvedValue(reply(runs) as Awaited<ReturnType<typeof fetchAdminSearchRuns>>);
+    render(<MemoryRouter initialEntries={['/admin?tab=system#search']}><AdminSystemTab days={7} onDays={vi.fn()} /></MemoryRouter>);
+  };
+  const clicks = { impressions: 0, ctr_at_1: 0, ctr_at_5: 0, mrr_at_10: 0 };
+
+  it('shows how often searches read, confirmed and placed what the query names', async () => {
+    searchView({
+      available: true, malformed_lines: 0, outcomes: { ok: 40, failed: 2, busy: 5 }, channels: { web: 30, conversation: 12 },
+      searches: { total: 40, cached: 10, empty: 1, degraded: 3, source_missing: 30 }, elapsed_ms: { p50: 10300, p95: 21000 },
+      reading: { run: 30, failed: 3 },
+      lookup: { run: 16, failed: 4, titles: 20, confirmed: 15, authors: 0, authors_found: 0, pinned: 14, led: 14 },
+      problems: [{ marker: 'connected_papers:error', searches: 30 }, { marker: 'arxiv:partial_timeout', searches: 2 }, { marker: 'search_named_mode:provider_error', searches: 3 }],
+      clicks: { named: { ...clicks, impressions: 8, ctr_at_1: 0.5, mrr_at_10: 0.625 }, other: clicks },
+    });
+    const row = async (name: RegExp) => within(await screen.findByRole('row', { name }));
+    expect((await row(/^검색 의도 해석/)).getByText('90.0%')).toBeTruthy();
+    expect((await row(/^제안한 논문의 실재 확인/)).getByText('75.0%')).toBeTruthy();
+    expect((await row(/^확인한 논문의 상위 배치/)).getByText('100.0%')).toBeTruthy();
+    expect((await row(/^지목한 저자의 논문 확보/)).getByText('—')).toBeTruthy(); // nobody named an author: not 0%
+    expect((await row(/^확인한 논문을 앞에 둔 검색/)).getByText('0.625')).toBeTruthy();
+    expect((await row(/^그 외 검색/)).getAllByText('—')).toHaveLength(3);
+    expect((await row(/^논문·저자 확인 실패/)).getByText('search_named_mode:provider_error')).toBeTruthy();
+    expect((await row(/^Connected Papers 응답 없음/)).getByText('30')).toBeTruthy();
+    expect((await row(/^arXiv 일부만 응답/)).getByText('2')).toBeTruthy();
+    const summary = within(screen.getByRole('group', { name: '검색 실행 지표' }));
+    expect(summary.getByText('7')).toBeTruthy(); // crashed or turned away
+    expect(summary.getByText(/혼잡으로 거절 5/)).toBeTruthy();
+    expect(summary.getByText('10.0%')).toBeTruthy(); // 3 of the 30 that were not cached, apart from a source that is always down
+  });
+
+  it('says nothing is recorded yet instead of showing zeros', async () => {
+    searchView({ available: false, clicks: null });
+    expect(await screen.findByText(/아직 검색 실행 기록이 없습니다/)).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
   });
 });

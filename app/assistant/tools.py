@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 from urllib.parse import quote, urlencode, urljoin
 
-from starlette.concurrency import run_in_threadpool
+from anyio import to_thread
 
 from app.assistant import turn_runner as tr
 from app.assistant.dialogue import user_excerpts
@@ -459,7 +459,8 @@ async def extract_pdf_text(pdf_url: str) -> str:
     is no SSRF path. Raises on download or parse failure.
     """
     text = await asyncio.wait_for(
-        run_in_threadpool(lambda: pdf_bytes_to_text(_download_pdf(pdf_url))), PDF_TEXT_TIMEOUT_SEC
+        to_thread.run_sync(lambda: pdf_bytes_to_text(_download_pdf(pdf_url)), abandon_on_cancel=True),
+        PDF_TEXT_TIMEOUT_SEC,
     )
     return text
 
@@ -473,7 +474,11 @@ async def generate_highlights(text: str, title: str) -> List[Dict[str, Any]]:
     from routers.paper_reviews import build_pdf_highlights, generate_pdf_highlights_llm
 
     raw = await asyncio.wait_for(
-        run_in_threadpool(generate_pdf_highlights_llm, text[:HIGHLIGHT_LLM_CHARS], title, tr.get_openai_client()),
+        # Without abandon_on_cancel, anyio 4.17+ holds the turn until the thread ends.
+        to_thread.run_sync(
+            generate_pdf_highlights_llm, text[:HIGHLIGHT_LLM_CHARS], title, tr.get_openai_client(),
+            abandon_on_cancel=True,
+        ),
         HIGHLIGHT_LLM_TIMEOUT_SEC,
     )
     return build_pdf_highlights(raw, text)[:MAX_HIGHLIGHTS]

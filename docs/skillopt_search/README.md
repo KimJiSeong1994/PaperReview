@@ -357,7 +357,8 @@ nothing, so treat the numbers as a sample rather than a census.
 
 `--by-variant` groups impressions by `ranking_variant` (the cross-encoder RRF
 weight `ce_w=<value>`, with a JEV fingerprint appended only when live JEV
-scoring completed), which is how
+scoring completed, and `named=1;` in front when the search led with a paper it
+confirmed the query names), which is how
 `CROSS_ENCODER_RRF_WEIGHT` should be settled: change it, let both variants
 accumulate impressions, compare MRR@10. Cache hits are excluded from that split
 because a cached body retains the exact ranking variant and outcome from when it

@@ -16,7 +16,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-ENDPOINTS = ("/api/admin/conversations/stats", "/api/admin/souls/stats", "/api/admin/llm-usage")
+ENDPOINTS = ("/api/admin/conversations/stats", "/api/admin/souls/stats", "/api/admin/llm-usage", "/api/admin/search-runs")
 NOW = datetime.now(timezone.utc)
 SECRET = "SECRET-7f3a"
 
@@ -464,6 +464,98 @@ def test_llm_usage_aggregates_window_and_skips_malformed(client, auth_headers, t
     assert body["coverage"]["unrecorded_stages"] == ["claim_verification"]
     assert all(row["stage"] != "future" for row in body["by_stage"])
     assert datetime.fromisoformat(body["ledger"]["last_at"]) < NOW + timedelta(minutes=1)
+
+
+# ── Search runs ──────────────────────────────────────────────────────
+
+
+def _run(**fields):
+    return {"ts": NOW.timestamp(), "channel": "web", "status": "ok", "cache_hit": False, "elapsed_ms": 1000,
+            "results": 5, "analysis": "unified_llm", "reading": "ok", "titles": 0, "author_searched": False, "lookup": "skipped", "confirmed": 0,
+            "author_papers": 0, "ranks": [], "degraded": [], "failed_sources": {}, **fields}
+
+
+def test_search_runs_without_records_are_unavailable_not_zero(client, auth_headers, tmp_path, monkeypatch):
+    from src.utils import search_runs
+
+    monkeypatch.setattr(search_runs, "LEDGER_PATH", tmp_path / "none.jsonl")
+    monkeypatch.setenv("ANALYTICS_DB_PATH", str(tmp_path / "none.db"))
+    body = _stats(client, auth_headers, "/api/admin/search-runs")
+    assert body["available"] is False and body["clicks"] is None and "searches" not in body
+
+
+def test_search_runs_count_what_was_confirmed_and_placed(client, auth_headers, tmp_path, monkeypatch):
+    from src.analytics.first_party import AppAnalyticsEvent, record_app_analytics_event
+    from src.utils import search_runs
+
+    rows = [
+        _run(titles=2, lookup="ok", confirmed=2, ranks=[2, 1], elapsed_ms=3000),
+        _run(titles=2, lookup="ok", confirmed=2, ranks=[1, 7], elapsed_ms=2000),
+        _run(titles=1, lookup="ok", confirmed=1, ranks=[None], channel="mcp"),
+        _run(titles=1, author_searched=True, lookup="provider_error", degraded=["search_named_mode:provider_error"]),
+        _run(titles=1, author_searched=True, lookup="ok", author_papers=3),
+        _run(analysis="low_confidence_original_query",
+             degraded=["query_analysis_mode:original_query_fallback_returned"]),
+        _run(reading="fallback_TimeoutError", results=0, degraded=["search_expected_mode:fallback_TimeoutError"]),
+        _run(cache_hit=True, reading="skipped", elapsed_ms=1, degraded=["source_incomplete"]),
+        _run(degraded=["source_incomplete"], failed_sources={"connected_papers": "error"}),
+        _run(status="failed", degraded=["never shown"]),
+        _run(ts=(NOW - timedelta(days=40)).timestamp()),
+    ]
+    ledger = tmp_path / "runs.jsonl"
+    ledger.write_text("\n".join(json.dumps(row) for row in rows) + "\n{not json\n")
+    monkeypatch.setattr(search_runs, "LEDGER_PATH", ledger)
+    analytics = tmp_path / "analytics.db"
+    monkeypatch.setenv("ANALYTICS_DB_PATH", str(analytics))
+    for name, payload in (
+        # As long as production's: analytics cuts the value at 128 characters.
+        ("search", {"search_id": "s1", "ranking_variant": "named=1;ce_w=0.0;jev=" + "x" * 120}),
+        ("paper_select", {"search_id": "s1", "rank": 1}),
+        ("search", {"search_id": "s2", "ranking_variant": "ce_w=0.0"}),
+        ("paper_select", {"search_id": "s2", "rank": 9}),
+        ("paper_select", {"search_id": "s2", "rank": 4}),
+        ("search", {"search_id": "s3", "ranking_variant": "ce_w=0.0"}),
+        ("search", {"search_id": "s4"}),  # failed or not academic: nothing was ranked
+        ("paper_select", {"search_id": "gone", "rank": 1}),
+    ):
+        record_app_analytics_event(analytics, AppAnalyticsEvent(None, "client_1234", "session_1234", name, "/", payload))
+
+    body = _stats(client, auth_headers, "/api/admin/search-runs")
+
+    assert body["malformed_lines"] == 1
+    assert body["outcomes"] == {"ok": 9, "failed": 1} and body["channels"] == {"web": 9, "mcp": 1}
+    assert body["searches"] == {"total": 9, "cached": 1, "empty": 1, "degraded": 2, "source_missing": 1}
+    assert body["elapsed_ms"] == {"p50": 1000, "p95": 3000}  # a cached answer says nothing about speed
+    assert body["reading"] == {"run": 8, "failed": 1}
+    assert body["lookup"] == {
+        "run": 5, "failed": 1, "titles": 6, "confirmed": 5, "authors": 1, "authors_found": 1, "pinned": 5, "led": 3,
+    }
+    assert {item["marker"] for item in body["problems"]} == {
+        "search_named_mode:provider_error", "search_expected_mode:fallback_TimeoutError", "connected_papers:error",
+    }
+    assert body["clicks"] == {
+        "named": {"impressions": 1, "ctr_at_1": 1.0, "ctr_at_5": 1.0, "mrr_at_10": 1.0},
+        "other": {"impressions": 2, "ctr_at_1": 0.0, "ctr_at_5": 0.5, "mrr_at_10": 0.125},
+    }
+
+
+def test_search_runs_of_a_single_search_are_numbers(client, auth_headers, tmp_path, monkeypatch):
+    from src.analytics.first_party import AppAnalyticsEvent, record_app_analytics_event
+    from src.utils import search_runs
+
+    analytics = tmp_path / "analytics.db"
+    monkeypatch.setenv("ANALYTICS_DB_PATH", str(analytics))
+    record_app_analytics_event(  # a search that failed: nothing was ranked, so nothing could be clicked
+        analytics, AppAnalyticsEvent(None, "client_1234", "session_1234", "search", "/", {"search_id": "s1"})
+    )
+
+    ledger = tmp_path / "runs.jsonl"
+    ledger.write_text(json.dumps(_run(lookup="ok")) + "\n")
+    monkeypatch.setattr(search_runs, "LEDGER_PATH", ledger)
+    body = _stats(client, auth_headers, "/api/admin/search-runs")
+    counts = [*body["searches"].values(), *body["reading"].values(), *body["lookup"].values()]
+    assert all(type(count) is int for count in counts)
+    assert body["clicks"]["other"]["impressions"] == 0
 
 
 def test_project_counts_are_scoped_to_account_incarnation(conv_db):

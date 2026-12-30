@@ -264,6 +264,26 @@ export const fetchAdminSoulStats = (days: AdminWindowDays, signal?: AbortSignal)
 export const fetchAdminLlmUsage = (days: AdminWindowDays, signal?: AbortSignal) =>
   api.get<AdminLlmUsage>('/api/admin/llm-usage', { params: { days }, signal });
 
+interface SearchClicks { impressions: number; ctr_at_1: number; ctr_at_5: number; mrr_at_10: number }
+export type AdminSearchRuns = { window: AdminWindow; clicks: { named: SearchClicks; other: SearchClicks } | null } & (
+  | { available: false }
+  | {
+    available: true;
+    malformed_lines: number;
+    outcomes: Record<string, number>;
+    channels: Record<string, number>;
+    /** Of the searches not answered from cache: `degraded`, a step broke; `source_missing`, a provider failed. */
+    searches: { total: number; cached: number; empty: number; degraded: number; source_missing: number };
+    elapsed_ms: { p50: number | null; p95: number | null };
+    reading: { run: number; failed: number };
+    /** `pinned`: confirmed papers that belong in front; `led`: those the answer did show there. */
+    lookup: { run: number; failed: number; titles: number; confirmed: number; authors: number; authors_found: number; pinned: number; led: number };
+    problems: { marker: string; searches: number }[];
+  }
+);
+export const fetchAdminSearchRuns = (days: AdminWindowDays, signal?: AbortSignal) =>
+  api.get<AdminSearchRuns>('/api/admin/search-runs', { params: { days }, signal });
+
 export interface AdminMcpReport {
   attention_jobs?: { record: number; name: string; status: string; started_at: string | null; updated_at: string }[];
   available: boolean;

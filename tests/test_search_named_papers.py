@@ -1,10 +1,11 @@
 """A search that names a paper or an author finds it, even when the typed words would not."""
 
+import asyncio
 import json
 import threading
 import time
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import requests
@@ -15,6 +16,7 @@ from routers import search as rs
 from src.collector.paper.deduplicator import PaperDeduplicator
 from src.collector.paper.openalex_searcher import OpenAlexSearcher
 from src.collector.paper.rate_limiter import RateLimiter
+from src.utils import search_runs
 
 RESNET = {
     "title": "Deep Residual Learning for Image Recognition",
@@ -118,7 +120,7 @@ def test_refused_search_is_reported_not_mistaken_for_no_match(monkeypatch):
     monkeypatch.setattr(rs, "search_agent", SimpleNamespace(openalex_searcher=searcher))
     found = rs._named_papers({"titles": [RESNET["title"]]}, 10, time.monotonic() + 30, threading.Event())
 
-    assert found == {"titles": [], "author": [], "failed": True}
+    assert found == {"titles": [], "author": [], "author_searched": False, "failed": True}
 
 
 def _work_lookup(monkeypatch, reply=None, error=None):
@@ -178,10 +180,11 @@ def test_openalex_key_travels_in_a_header_not_the_url(monkeypatch):
 @pytest.fixture
 def web(monkeypatch):
     """The standard path the web search box takes, with providers and models replaced."""
-    state = SimpleNamespace(expected={}, source_queries=None, analysis_queries={})
+    state = SimpleNamespace(expected={}, source_queries=None, analysis_queries={}, analysis={}, source_modes={})
 
     async def provider_search(query, filters):
         state.source_queries = filters.get("source_queries")
+        filters["_metadata"]["modes"] = state.source_modes
         return {"openalex": [dict(SKIP), dict(NAMESAKE), dict(ENSEMBLE)], "arxiv": []}
 
     async def no_rerank(query, papers, **kwargs):
@@ -199,7 +202,7 @@ def web(monkeypatch):
     analyzer.analyze_and_prepare = lambda query, **kwargs: {
         "is_academic": True, "intent": "paper_search", "keywords": [], "improved_query": query,
         "search_filters": {}, "confidence": 0.9, "original_query": query,
-        "source_queries": state.analysis_queries,
+        "source_queries": state.analysis_queries, **state.analysis,
     }
     state.read = MagicMock(side_effect=read)
     ranker = MagicMock()
@@ -372,6 +375,155 @@ async def test_stand_in_analyzer_is_never_asked_to_read(web, monkeypatch):
 
     assert ranked == USUAL
     web.read.assert_not_called()
+
+
+# --- the run ledger ---------------------------------------------------------
+
+
+@pytest.fixture
+def runs(web, tmp_path, monkeypatch):
+    path = tmp_path / "logs" / "runs.jsonl"
+    monkeypatch.setattr(search_runs, "LEDGER_PATH", path)
+    web.expected = {"titles": [RESNET["title"]], "author": None, "topic": "residual networks"}
+    return SimpleNamespace(path=path, rows=lambda: [json.loads(line) for line in path.read_text().splitlines()])
+
+
+@pytest.mark.asyncio
+async def test_each_search_leaves_what_was_read_confirmed_and_placed(web, runs):
+    response, _ = await _search("resnet paper")
+
+    [row] = runs.rows()
+    assert (row["channel"], row["status"], row["cache_hit"], row["results"]) == ("conversation", "ok", False, 4)
+    assert (row["reading"], row["titles"], row["author"], row["topic_used"]) == ("ok", 1, False, False)
+    assert (row["lookup"], row["confirmed"], row["author_papers"], row["ranks"]) == ("ok", 1, 0, [1])
+    assert (row["analysis"], row["intent"], row["confidence"]) == ("unified_llm", "paper_search", 0.9)
+    assert row["variant"] == response.stage_modes["ranking_variant"] and row["variant"].startswith("named=1;")
+    assert row["degraded"] == (response.degraded or []) and row["failed_sources"] == {}
+
+
+@pytest.mark.asyncio
+async def test_ledger_never_holds_what_was_searched_for(web, runs):
+    web.expected = {"titles": [RESNET["title"]], "author": "Hinton", "topic": "capsule networks"}
+    # Without the strict policy the analyzer passes on whatever the model wrote.
+    web.analysis = {"intent": "find Hinton capsule papers"}
+    await rs.search_papers(
+        rs.SearchRequest(query="Hinton 잔차 연결", criteria=["skip connection"], sources=["openalex"]), "alice"
+    )
+
+    [row] = runs.rows()
+    assert row["author"] is True and row["author_papers"] == 1 and row["topic_used"] is True
+    assert row["intent"] is None
+    written = runs.path.read_text().casefold()
+    for private in ("hinton", "잔차", "residual", "capsule", "skip connection", "alice"):
+        assert private not in written
+
+
+@pytest.mark.asyncio
+async def test_ledger_tells_a_failed_step_from_a_query_that_names_nothing(web, runs):
+    await _search("resnet paper", fast_mode=True)
+    web.expected = {"titles": [], "arxiv": {}, "author": None, "topic": "residual networks"}
+    await _search("residual networks")
+    web.expected = TimeoutError()
+    await _search("resnet paper")
+    web.expected = {"titles": [RESNET["title"]], "author": None, "topic": None}
+    web.searcher.search_by_title.side_effect = lambda title, limit, *, attempts, **budget: (
+        attempts.append({"status": "error"}) or []
+    )
+    await _search("resnet paper")
+
+    rows = runs.rows()
+    assert [row["reading"] for row in rows] == ["skipped", "ok", "fallback_TimeoutError", "ok"]
+    assert [row["lookup"] for row in rows] == ["skipped", "skipped", "skipped", "provider_error"]
+    assert all(row["ranks"] == [] and "named=1" not in row["variant"] for row in rows)
+    assert "search_expected_mode:fallback_TimeoutError" in rows[2]["degraded"]
+    assert "search_named_mode:provider_error" in rows[3]["degraded"]
+
+
+@pytest.mark.asyncio
+async def test_confirmed_paper_missing_from_the_answer_has_no_rank(web, runs):
+    rs._hybrid_ranker.rank_papers.side_effect = lambda **kwargs: [
+        paper for paper in kwargs["papers"] if paper["title"] != RESNET["title"]
+    ]
+    await _search("resnet paper")
+
+    [row] = runs.rows()
+    assert row["confirmed"] == 1 and row["ranks"] == [None]
+    assert "named=1" not in row["variant"]  # nothing was moved
+
+
+@pytest.mark.asyncio
+async def test_confirmed_paper_left_behind_by_a_failed_ranking_is_counted(web, runs):
+    rs._hybrid_ranker.rank_papers.side_effect = TimeoutError()
+    web.expected = {"titles": [CAPSULES["title"]], "author": None, "topic": None}
+    web.searcher.search_by_title.return_value = [dict(CAPSULES, year=2017)]
+    rs.search_agent.async_search_with_filters = AsyncMock(
+        return_value={"arxiv": [dict(CAPSULES, doi="10.1/other", authors=["Someone"], year=2026, citations=1), dict(SKIP)],
+                      "openalex": []}
+    )
+    await _search("capsules paper")
+
+    [row] = runs.rows()
+    assert row["ranking"] == "fallback_TimeoutError" and row["confirmed"] == 1
+    assert row["ranks"] == [3]  # behind the arXiv papers, one of them a namesake
+
+
+@pytest.mark.asyncio
+async def test_author_papers_the_filters_drop_do_not_mark_the_order(web, runs):
+    web.expected = {"titles": [], "author": "Hinton", "topic": "capsule networks"}
+    await _search("Hinton capsule networks", year_start=2020)  # the only author paper is from 2016
+
+    [row] = runs.rows()
+    assert row["author_searched"] is True and row["author_papers"] == 1
+    assert "named=1" not in row["variant"]
+
+
+@pytest.mark.asyncio
+async def test_source_that_answered_is_not_recorded_as_failed(web, runs):
+    web.source_modes = {"openalex": "identity_rejected", "arxiv": "partial_error", "dblp": "searched"}
+    web.analysis = {"analysis_status": "low_confidence_original_query", "confidence": 0.6}
+    await _search("something vague")
+
+    [row] = runs.rows()
+    assert row["failed_sources"] == {"arxiv": "partial_error"}
+    assert row["analysis"] == "low_confidence_original_query"  # not the same as an analyzer that is down
+
+
+@pytest.mark.asyncio
+async def test_ledger_separates_callers_and_ways_to_end(web, runs, monkeypatch):
+    http = SimpleNamespace(state=SimpleNamespace(), is_disconnected=AsyncMock(return_value=False))
+    request = rs.SearchRequest(query="resnet paper", sources=["openalex"], save_papers=False)
+    await rs.search_papers(request, None, http)
+    monkeypatch.setattr(rs, "capture_context", lambda: {"source": "ua_claim"})
+    await rs.search_papers(request, None, http)
+    http.is_disconnected.return_value = True
+    await rs.search_papers(request, None, http)
+
+    for error, raised in (
+        (rs.HTTPException(status_code=422), rs.HTTPException),
+        (rs.SearchCapacityExceeded("search_sources"), rs.HTTPException),
+        (asyncio.CancelledError(), asyncio.CancelledError),
+        (RuntimeError("crashed"), RuntimeError),
+    ):
+        monkeypatch.setattr(rs, "_resolve_search_constraints", MagicMock(side_effect=error))
+        with pytest.raises(raised):
+            await rs.search_papers(request, None)
+
+    assert [(row["channel"], row["status"]) for row in runs.rows()] == [
+        ("web", "ok"), ("mcp", "ok"), ("mcp", "abandoned"),
+        ("conversation", "invalid"), ("conversation", "busy"),
+        ("conversation", "abandoned"), ("conversation", "failed"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_search_answers_even_when_its_run_cannot_be_recorded(web, runs, monkeypatch):
+    runs.path.parent.write_text("a file where the directory should be")
+    _, ranked = await _search("resnet paper")
+    assert ranked[0] == "10.1/resnet"
+
+    monkeypatch.setattr(rs, "record_search_run", MagicMock(side_effect=RuntimeError("bug")))
+    _, ranked = await _search("resnet paper")
+    assert ranked[0] == "10.1/resnet"
 
 
 # --- reading the request ----------------------------------------------------

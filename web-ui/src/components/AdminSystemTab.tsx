@@ -3,14 +3,16 @@ import {
   fetchAdminDiagnostics,
   fetchModelEvaluations,
   fetchAdminLlmUsage,
+  fetchAdminSearchRuns,
   type AdminDiagnostics,
   type AdminLlmUsage,
+  type AdminSearchRuns,
   type AdminWindowDays,
 } from '../api/client';
 import { Link, useLocation } from 'react-router-dom';
 import './AdminSystemTab.css';
 import AdminIcon from './AdminIcon';
-import { COLORS, STAGE_LABELS, fmt, kstDay, kstTime, pct, unavailableCopy, useBlock } from './adminShared';
+import { COLORS, STAGE_LABELS, fmt, kstDay, kstTime, pct, ratio, seconds, unavailableCopy, useBlock } from './adminShared';
 import { AdminChart, AdminSection, AdminTable, AdminTabHeader, BlockBody, KpiTile } from './AdminUi';
 
 const repository = 'https://github.com/KimJiSeong1994/PaperReview';
@@ -175,18 +177,90 @@ function Evaluation() {
   </AdminSection>;
 }
 
-const views = { usage: '모델 사용량', evaluations: '모델 평가', mcp: 'MCP 작업', diagnostics: '진단·배포' };
+const PROBLEM_LABELS: Record<string, string> = {
+  search_expected_mode: '의도 해석 실패', search_named_mode: '논문·저자 확인 실패', query_analysis_mode: '검색어 분석 실패',
+  source_search_mode: '출처 검색 시간 초과', ranking_mode: '순위 계산 실패', jev_mode: '재정렬 실패',
+  graphrag_mode: '관련 논문 확장 실패', ranker_unavailable: '순위 계산기 미작동',
+};
+const SOURCE_LABELS: Record<string, string> = {
+  arxiv: 'arXiv', connected_papers: 'Connected Papers', google_scholar: 'Google Scholar',
+  openalex: 'OpenAlex', dblp: 'DBLP', openalex_korean: '국내 논문',
+};
+const problemLabel = (marker: string) => {
+  const [step, mode = ''] = marker.split(':');
+  if (SOURCE_LABELS[step]) return `${SOURCE_LABELS[step]} ${mode.startsWith('partial') ? '일부만 응답' : '응답 없음'}`;
+  return PROBLEM_LABELS[step] ?? marker;
+};
+
+function SearchRuns({ runs }: { runs: AdminSearchRuns }) {
+  const clicks = runs.clicks && <AdminSection title="실제 클릭" aside="사용 통계에 동의한 방문자만">
+    <AdminTable label="검색 유형별 클릭" headings={['검색 유형', '검색', '1위 클릭률', '5위 이내 클릭률', 'MRR@10']}>
+      {([['named', '확인한 논문을 앞에 둔 검색'], ['other', '그 외 검색']] as const).map(([key, label]) => {
+        const group = runs.clicks![key];
+        const rate = (value: number) => pct(group.impressions ? value : null);
+        return <tr key={key}><th scope="row">{label}</th><td data-label="검색">{fmt(group.impressions)}</td>
+          <td data-label="1위 클릭률">{rate(group.ctr_at_1)}</td><td data-label="5위 이내 클릭률">{rate(group.ctr_at_5)}</td>
+          <td data-label="MRR@10">{group.impressions ? group.mrr_at_10.toFixed(3) : '—'}</td></tr>;
+      })}
+    </AdminTable>
+  </AdminSection>;
+  if (!runs.available) return <><p className="admin-empty">아직 검색 실행 기록이 없습니다. 첫 검색부터 쌓입니다.</p>{clicks}</>;
+  const { searches, reading, lookup, outcomes, elapsed_ms: elapsed } = runs;
+  const fresh = searches.total - searches.cached;
+  const steps: [string, number, number, string][] = [
+    ['검색 의도 해석', reading.run - reading.failed, reading.run, '실패하면 입력한 검색어만으로 찾습니다'],
+    ['논문·저자 확인', lookup.run - lookup.failed, lookup.run, '출처가 요청을 거절하면 실패로 셉니다'],
+    ['제안한 논문의 실재 확인', lookup.confirmed, lookup.titles, '출처가 응답한 검색 중 제목이 정확히 같은 논문을 찾은 비율'],
+    ['지목한 저자의 논문 확보', lookup.authors_found, lookup.authors, '출처가 응답한 저자 검색 중 논문을 찾은 비율'],
+    ['확인한 논문의 상위 배치', lookup.led, lookup.pinned, '확인한 논문이 결과 맨 앞에 놓인 비율'],
+  ];
+  return <>
+    <div className="admin-kpis admin-kpis--4" role="group" aria-label="검색 실행 지표">
+      <KpiTile label="완료한 검색" value={fmt(searches.total)} hint={`캐시 응답 ${fmt(searches.cached)} · 결과 없음 ${fmt(searches.empty)}`} />
+      <KpiTile label="실패" value={fmt((outcomes.failed ?? 0) + (outcomes.busy ?? 0))} hint={`혼잡으로 거절 ${fmt(outcomes.busy ?? 0)} · 이용자 중단 ${fmt(outcomes.abandoned ?? 0)} · 잘못된 요청 ${fmt(outcomes.invalid ?? 0)}`} />
+      <KpiTile label="단계 실패" value={pct(ratio(searches.degraded, fresh))} hint={`출처 오류 ${pct(ratio(searches.source_missing, fresh))}`} title="해석·확인·확장·순위 단계가 하나라도 실패한 검색의 비율. 캐시로 응답한 검색은 제외" />
+      <KpiTile label="응답 시간 중앙값" value={seconds(elapsed.p50)} hint={`95%는 ${seconds(elapsed.p95)} 이내`} title="캐시로 응답한 검색은 제외" />
+    </div>
+    <AdminSection title="의도 해석과 확인" aside="단계별 성공 비율">
+      <AdminTable label="검색 단계별 성공 비율" headings={['단계', '성공', '대상', '비율', '설명']}>
+        {steps.map(([label, done, total, note]) => <tr key={label}><th scope="row">{label}</th>
+          <td data-label="성공">{fmt(done)}</td><td data-label="대상">{fmt(total)}</td>
+          <td data-label="비율">{pct(ratio(done, total))}</td><td data-label="설명">{note}</td></tr>)}
+      </AdminTable>
+    </AdminSection>
+    {clicks}
+    {runs.problems.length > 0 && <AdminSection title="실패 원인" aside="검색 한 건에 여러 원인이 있을 수 있음">
+      <AdminTable label="실패 원인별 검색 수" headings={['원인', '상태값', '검색']}>
+        {runs.problems.map(({ marker, searches: count }) => <tr key={marker}><th scope="row">{problemLabel(marker)}</th>
+          <td data-label="상태값"><code>{marker}</code></td><td data-label="검색">{fmt(count)}</td></tr>)}
+      </AdminTable>
+    </AdminSection>}
+    <p className="admin-note">
+      {`웹 ${fmt(runs.channels.web ?? 0)} · 대화 ${fmt(runs.channels.conversation ?? 0)} · MCP ${fmt(runs.channels.mcp ?? 0)}`}
+      {runs.malformed_lines > 0 && ` · 읽지 못한 줄 ${fmt(runs.malformed_lines)}개 제외`}
+      {' · 검색어, 논문 제목, 사용자는 기록하지 않습니다. 해석이 의도에 맞았는지는 클릭으로만 간접 확인할 수 있습니다.'}
+    </p>
+  </>;
+}
+
+function Searches({ days }: { days: AdminWindowDays }) {
+  const runs = useBlock(fetchAdminSearchRuns, days);
+  return <BlockBody block={runs} label="검색 품질">{data => <SearchRuns runs={data} />}</BlockBody>;
+}
+
+const views = { usage: '모델 사용량', search: '검색 품질', evaluations: '모델 평가', mcp: 'MCP 작업', diagnostics: '진단·배포' };
 export default function AdminSystemTab({ days, onDays }: { days: AdminWindowDays; onDays: (days: AdminWindowDays) => void }) {
   const location = useLocation();
   const current = location.hash.slice(1) || (new URLSearchParams(location.search).get('tab') === 'mcp' ? 'mcp' : 'usage');
   const view = Object.hasOwn(views, current) ? current : 'usage';
-  const ranged = view === 'usage' || view === 'mcp';
+  const ranged = view === 'usage' || view === 'search' || view === 'mcp';
   return <div className="admin-tabstack">
     <article className="admin-dashboard visits-report admin-tabview ops-system" aria-labelledby="admin-system-title">
       <AdminTabHeader id="admin-system-title" title="시스템" days={ranged ? days : undefined} onDays={onDays} />
       <nav className="ops-choice" aria-label="시스템 보기">{Object.entries(views).map(([key, label]) =>
         <Link to={'/admin?tab=system#' + key} aria-current={view === key ? 'page' : undefined} key={key}>{label}</Link>)}</nav>
       {view === 'usage' && <Usage days={days} />}
+      {view === 'search' && <Searches days={days} />}
       {view === 'diagnostics' && <Stores />}
       {view === 'evaluations' && <Evaluation />}
     </article>
