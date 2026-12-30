@@ -8,6 +8,7 @@ import rehypeRaw from 'rehype-raw';
 import rehypeSlug from 'rehype-slug';
 import rehypeKatex from 'rehype-katex';
 import rehypeKoreanStrong from '../utils/rehypeKoreanStrong';
+import rehypeFigureSizes from '../utils/rehypeFigureSizes';
 import './BlogPage.css';
 import SEOHead from './SEOHead';
 import BlogTableOfContents from './BlogTableOfContents';
@@ -16,6 +17,9 @@ import ThemeToggle from './ThemeToggle';
 import { useOptionalAuth } from '../contexts/AuthContext';
 import {
   SITE_URL,
+  BLOG_TITLE,
+  BLOG_DESCRIPTION,
+  CATEGORY_SEO,
   blogCanonical,
   blogReadingCanonical,
   blogPostingGraph,
@@ -257,9 +261,6 @@ function CategoryBadge({ category }: { category?: string }) {
 // renderMarkdown replaced by ReactMarkdown component (XSS-safe)
 
 // ── Helpers ───────────────────────────────────────────────────────────
-
-const BLOG_TITLE = 'Jiphyeonjeon Blog - Paper Research Notes';
-const BLOG_DESCRIPTION = 'Research writeups, experiments, and product notes from Jiphyeonjeon.';
 
 function formatDate(isoString: string): string {
   try {
@@ -1779,7 +1780,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
         <div className="blog-detail-content">
           <ReactMarkdown
             remarkPlugins={BLOG_REMARK_PLUGINS}
-            rehypePlugins={[rehypeRaw, rehypeKoreanStrong, rehypeSlug, rehypeKatex]}
+            rehypePlugins={[rehypeRaw, [rehypeFigureSizes, selectedPost.figure_sizes], rehypeKoreanStrong, rehypeSlug, rehypeKatex]}
           >
             {normalizeBlogMarkdown(displayedPost.content)}
           </ReactMarkdown>
@@ -1995,9 +1996,11 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   const seoTitle = seoMeta
     ? seoMeta.title + readingLabel
     : initialCategory
-      ? `${CATEGORY_META[initialCategory].label} | Jiphyeonjeon Blog`
+      ? CATEGORY_SEO[initialCategory].title
       : BLOG_TITLE;
-  const seoDescription = seoMeta ? seoMeta.description : BLOG_DESCRIPTION;
+  const seoDescription = seoMeta
+    ? seoMeta.description
+    : initialCategory ? CATEGORY_SEO[initialCategory].description : BLOG_DESCRIPTION;
   const hasSlugError = Boolean(slug && view === 'detail' && !loading && !seoPost && postNotFound);
   const seoRobots = hasSlugError || seoPost?.published === false || (categoryView && (query || tagFilter))
     ? 'noindex,nofollow'
@@ -2014,7 +2017,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
       : listCanonical;
   const seoLocale = seoPost
     ? localeFor(detectLang(`${seoPost.title} ${seoPost.content || seoPost.excerpt || ''}`))
-    : undefined;
+    : 'ko_KR';
 
   // Preserve the server-rendered head until a requested article is resolved.
   // A pending/failed API call cannot determine a detailed URL's canonical.

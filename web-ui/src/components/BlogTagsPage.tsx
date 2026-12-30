@@ -13,7 +13,7 @@ interface TagCount {
 }
 
 const PAGE_SIZE = 60;
-const TAGS_TITLE = 'Tags | Jiphyeonjeon Blog';
+const TAGS_TITLE = '태그별 논문 리뷰 | 집현전';
 const TAGS_DESCRIPTION = '집현전 블로그의 모든 태그를 한곳에서 모아봅니다. 관심 있는 주제를 골라 관련 글을 찾아보세요.';
 
 function BlogTagsPage() {
@@ -72,7 +72,7 @@ function BlogTagsPage() {
 
   return (
     <div className="blog-container">
-      <SEOHead title={TAGS_TITLE} description={TAGS_DESCRIPTION} canonical={canonical} />
+      <SEOHead title={TAGS_TITLE} description={TAGS_DESCRIPTION} canonical={canonical} locale="ko_KR" />
 
       <BlogAppHeader />
 

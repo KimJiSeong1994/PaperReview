@@ -17,6 +17,7 @@ import unicodedata
 import uuid
 from collections import Counter
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal, Optional
 
@@ -58,6 +59,8 @@ BLOG_DIR = Path(os.environ.get("BLOG_CONTENT_DIR") or "data/blog")
 PLACEHOLDER_THUMBNAIL = "/og-default.jpg"
 # First inline figure in the markdown body, used as the fallback cover.
 _FIGURE_URL_RE = re.compile(r"/api/blog/figures/[^)\s\"']+")
+# The same URL as an <img src> may spell it, site host included.
+_FIGURE_SRC_RE = re.compile(r"(?:https://jiphyeonjeon\.kr)?" + _FIGURE_URL_RE.pattern)
 # Widths the figure endpoint will resize to. 456 is the 2x asset for a 228px box.
 _FIGURE_WIDTHS = frozenset({228, 456, 640})
 
@@ -72,6 +75,42 @@ _posts_lock = FileLock(str(POSTS_FILE) + ".lock")
 def _ensure_blog_dir() -> None:
     """Create data/blog/ directory if it does not exist."""
     BLOG_DIR.mkdir(parents=True, exist_ok=True)
+
+
+@lru_cache(maxsize=4096)
+def _read_figure_size(path: str, mtime_ns: int) -> Optional[tuple[int, int]]:
+    """Read pixel dimensions from an image header. ``mtime_ns`` keys the cache."""
+    try:
+        from PIL import Image
+
+        with Image.open(path) as img:
+            return img.size
+    except Exception:
+        logger.warning("figure size unreadable: %s", path, exc_info=True)
+        return None
+
+
+def figure_sizes(*bodies: Optional[str]) -> dict[str, tuple[int, int]]:
+    """Map each local figure URL used in ``bodies`` to its ``(width, height)``.
+
+    Both renderers put these on ``<img>`` so the browser reserves the space
+    before the file arrives. Missing or unreadable figures are left out.
+    """
+    root = BLOG_DIR / "figures"
+    sizes: dict[str, tuple[int, int]] = {}
+    for url in {u for body in bodies for u in _FIGURE_SRC_RE.findall(body or "")}:
+        name = url.split("/figures/", 1)[1].split("?", 1)[0]
+        # Same one-segment rule as get_figure: never stat outside figures/.
+        if "/" in name or "\\" in name or ".." in name:
+            continue
+        path = root / name
+        try:
+            size = _read_figure_size(str(path), path.stat().st_mtime_ns)
+        except (OSError, ValueError):  # ValueError: NUL in the name
+            continue
+        if size:
+            sizes[url] = size
+    return sizes
 
 
 def _effective_thumbnail(post: dict) -> Optional[str]:
@@ -446,6 +485,8 @@ class PostDetail(PostSummary):
     deep_content: Optional[str] = None
     deep_reading_time_min: Optional[int] = None
     videos: Optional[list[PostVideo]] = None
+    # Derived from the stored bodies, never accepted from them.
+    figure_sizes: dict[str, tuple[int, int]] = Field(default_factory=dict)
 
     @model_serializer(mode="wrap")
     def _omit_absent_videos(self, handler: SerializerFunctionWrapHandler):  # noqa: ANN202
@@ -462,6 +503,8 @@ class PostDetail(PostSummary):
         data: dict[str, Any] = handler(self)
         if data.get("videos") is None:
             data.pop("videos", None)
+        if not data.get("figure_sizes"):
+            data.pop("figure_sizes", None)
         return data
 
     @field_validator("videos", mode="before")
@@ -484,6 +527,7 @@ class PostDetail(PostSummary):
         self.deep_reading_time_min = (
             _estimate_reading_time(deep_content) if deep_content else None
         )
+        self.figure_sizes = figure_sizes(self.content, self.deep_content)
         return self
 
 

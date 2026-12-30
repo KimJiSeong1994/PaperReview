@@ -72,7 +72,7 @@ class ChartErrorBoundary extends Component<{ children: ReactNode }, { failed: bo
 const BASE_LAYOUT = {
   paper_bgcolor: 'transparent',
   plot_bgcolor: 'transparent',
-  font: { color: '#626c81', size: 12, family: 'Pretendard, sans-serif' },
+  font: { color: '#626c81', size: 12, family: 'Pretendard Variable, Pretendard, sans-serif' },
 } as const;
 
 const nf = new Intl.NumberFormat('ko-KR');
@@ -337,7 +337,7 @@ function VisitsDetails({ days, focus }: { days: AdminWindowDays; focus: DetailFo
                     font: {
                       color: '#1e293b',
                       size: 12,
-                      family: 'Pretendard, sans-serif',
+                      family: 'Pretendard Variable, Pretendard, sans-serif',
                     },
                   },
                   legend: { orientation: 'h', y: 1.12, font: { color: '#526079' } },
