@@ -262,3 +262,17 @@ def test_sol_routes_both_decisions_and_streaming_through_responses():
     chunks = list(create_chat_completion(client, **params, stream=True, stream_options={"include_usage": True}))
     assert chunks[0].choices[0].delta.content == "선택 근거"
     assert not client.chat.completions.create.called
+
+
+def test_marked_text_reaches_other_models_as_a_plain_string():
+    """Only gpt-6 on the Responses API takes the cache mark; elsewhere it could fail the request."""
+    marked = [{"role": "user", "content": [
+        {"type": "input_text", "text": "본문", "prompt_cache_breakpoint": {"mode": "explicit"}}]}]
+    for model, expected in (("gpt-6.1-sol", marked), ("gpt-5.5", [{"role": "user", "content": "본문"}])):
+        client = SimpleNamespace(responses=SimpleNamespace(create=MagicMock()), chat=MagicMock())
+        create_chat_completion(client, model=model, messages=marked)
+        assert client.responses.create.call_args.kwargs["input"] == expected
+    for model in ("gpt-4.1", "gpt-6-unknown"):
+        client = SimpleNamespace(responses=SimpleNamespace(create=MagicMock()), chat=MagicMock())
+        create_chat_completion(client, model=model, messages=marked)
+        assert client.chat.completions.create.call_args.kwargs["messages"] == [{"role": "user", "content": "본문"}]

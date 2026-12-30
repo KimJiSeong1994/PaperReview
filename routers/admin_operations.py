@@ -27,7 +27,7 @@ def diagnostics(request: Request):
     stores = {
         "users.db": ("users",),
         "bookmarks.db": ("bookmarks",),
-        "conversations.db": ("conversations", "turns", "research_projects"),
+        "conversations.db": ("conversations", "turns", "research_projects", "documents"),
         "souls.db": ("souls", "research_profiles"),
         "papers.db": ("papers",),
     }

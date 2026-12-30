@@ -8,7 +8,7 @@ import json
 import logging
 import sqlite3
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
@@ -48,11 +48,27 @@ CREATE TABLE IF NOT EXISTS turns (
     latency_ms      INTEGER,
     created_at      TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS documents (
+    id                  TEXT PRIMARY KEY,
+    username            TEXT NOT NULL,
+    account_incarnation TEXT NOT NULL,
+    title               TEXT NOT NULL,
+    pages_json          TEXT NOT NULL,
+    page_count          INTEGER NOT NULL,
+    char_count          INTEGER NOT NULL,
+    created_at          TEXT NOT NULL,
+    last_used_at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_documents_owner
+    ON documents (username, account_incarnation, last_used_at DESC);
 CREATE INDEX IF NOT EXISTS idx_conversations_owner
     ON conversations (username, account_incarnation, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_turns_conversation ON turns (conversation_id, seq);
 CREATE INDEX IF NOT EXISTS idx_turns_created ON turns (created_at);
 """
+
+# The text of a user's own PDF is kept this long after its last use (promised in the UI).
+DOCUMENT_TTL = timedelta(days=30)
 
 # Content of an assistant turn superseded by a new user message (routers/conversations.py);
 # the admin stats tell a cancel apart from a failure by this text.
@@ -70,6 +86,11 @@ _OUTCOME_SQL = """CASE WHEN t.status = 'running' THEN 'running'
 def _now() -> str:
     """Return the current UTC time as an ISO-8601 string."""
     return datetime.now(timezone.utc).isoformat()
+
+
+def _document_cutoff() -> str:
+    """Documents last used before this are expired."""
+    return (datetime.now(timezone.utc) - DOCUMENT_TTL).isoformat()
 
 
 def _turn_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
@@ -100,6 +121,7 @@ class ConversationDB:
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA busy_timeout = 10000")
         conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("PRAGMA secure_delete = ON")  # deleted PDF text must not linger in free pages
         conn.row_factory = sqlite3.Row
         return conn
 
@@ -733,12 +755,95 @@ class ConversationDB:
             finally:
                 conn.close()
 
+    # ── Documents: page texts of a user's own PDF ──
+
+    def add_document(
+        self, username: str, incarnation: str, title: str, pages: List[str], page_count: int,
+        *, max_documents: int,
+    ) -> Optional[Dict[str, Any]]:
+        """Store the page texts; None when the account already keeps *max_documents*."""
+        self.purge_documents()
+        now = _now()
+        doc = {
+            "id": uuid4().hex, "title": title, "page_count": page_count,
+            "char_count": sum(map(len, pages)), "created_at": now, "last_used_at": now,
+        }
+        with self._lock:
+            conn = self._connect()
+            try:
+                stored = conn.execute(
+                    "SELECT COUNT(*) FROM documents WHERE username = ? AND account_incarnation = ?",
+                    (username, incarnation),
+                ).fetchone()[0]
+                if stored >= max_documents:
+                    return None
+                conn.execute(
+                    "INSERT INTO documents (id, username, account_incarnation, title, pages_json, page_count,"
+                    " char_count, created_at, last_used_at) VALUES (:id, :username, :incarnation, :title,"
+                    " :pages, :page_count, :char_count, :created_at, :last_used_at)",
+                    {**doc, "username": username, "incarnation": incarnation,
+                     "pages": json.dumps(pages, ensure_ascii=False)},
+                )
+                conn.commit()
+            finally:
+                conn.close()
+        return doc
+
+    def use_document(self, document_id: str, username: str, incarnation: str) -> Optional[Dict[str, Any]]:
+        """The caller's unexpired document with its ``pages``; restarts its retention period."""
+        owner = (document_id, username, incarnation, _document_cutoff())
+        where = "id = ? AND username = ? AND account_incarnation = ? AND last_used_at >= ?"
+        with self._lock:
+            conn = self._connect()
+            try:
+                row = conn.execute(
+                    f"SELECT id, title, pages_json, page_count FROM documents WHERE {where}", owner
+                ).fetchone()
+                if row is None:
+                    return None
+                conn.execute(f"UPDATE documents SET last_used_at = ? WHERE {where}", (_now(), *owner))
+                conn.commit()
+            finally:
+                conn.close()
+        doc = dict(row)
+        doc["pages"] = json.loads(doc.pop("pages_json"))
+        return doc
+
+    def list_documents(self, username: str, incarnation: str) -> List[Dict[str, Any]]:
+        """The caller's unexpired documents without their text, last used first."""
+        return [dict(row) for row in self._read(
+            """SELECT id, title, page_count, char_count, created_at, last_used_at FROM documents
+                WHERE username = ? AND account_incarnation = ? AND last_used_at >= ?
+                ORDER BY last_used_at DESC, id""",
+            (username, incarnation, _document_cutoff()),
+        )]
+
+    def _delete_documents(self, where: str, params: Tuple[Any, ...]) -> int:
+        with self._lock:
+            conn = self._connect()
+            try:
+                cur = conn.execute(f"DELETE FROM documents WHERE {where}", params)
+                conn.commit()
+            finally:
+                conn.close()
+        return cur.rowcount
+
+    def delete_document(self, document_id: str, username: str, incarnation: str) -> bool:
+        return self._delete_documents(
+            "id = ? AND username = ? AND account_incarnation = ?", (document_id, username, incarnation)
+        ) > 0
+
+    def purge_documents(self) -> int:
+        """Delete every account's expired documents; returns the count."""
+        return self._delete_documents("last_used_at < ?", (_document_cutoff(),))
+
     def delete_by_username(self, username: str) -> int:
         """Delete every conversation (all incarnations) of *username*; returns the count."""
         with self._lock:
             conn = self._connect()
             try:
                 conn.execute("DELETE FROM research_projects WHERE username = ?", (username,))
+                conn.execute("DELETE FROM documents WHERE username = ?", (username,))
                 cur = conn.execute("DELETE FROM conversations WHERE username = ?", (username,))
                 conn.commit()
             finally:

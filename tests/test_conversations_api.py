@@ -84,8 +84,9 @@ def env(tmp_path, monkeypatch):
 
     calls = {"search": [], "llm": [], "years": [], "route_inputs": []}
 
-    async def fake_search(query, username, year_start=None, year_end=None, sort_by="relevance"):
+    async def fake_search(query, username, year_start=None, year_end=None, sort_by="relevance", save_papers=True):
         calls["search"].append((query, username))
+        calls.setdefault("save_papers", []).append(save_papers)
         calls["years"].append((year_start, year_end))
         calls.setdefault("sort_by", []).append(sort_by)
         if calls.get("search_error"):
@@ -330,6 +331,8 @@ def test_stream_llm_preserves_chunk_order_and_run_search_wiring(monkeypatch):
     monkeypatch.setattr(rs, "search_papers", fake_search_papers)
     request, username, http_request = asyncio.run(turn_runner.run_search("gnn", "alice"))
     assert (request.query, request.max_results, len(request.sources), username, http_request) == ("gnn", 50, 6, "alice", None)
+    assert request.save_papers is True
+    assert asyncio.run(turn_runner.run_search("gnn", "alice", save_papers=False))[0].save_papers is False
 
 
 def test_flatten_drops_same_title_under_different_keys(env):
