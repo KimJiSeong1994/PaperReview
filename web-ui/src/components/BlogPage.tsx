@@ -401,6 +401,8 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   ), [selectedPost, isDeepReading]);
   useEffect(() => () => { editorRequestRef.current += 1; }, [location.key]);
   const [loading, setLoading] = useState(!initialSeed);
+  // False while only the newest page is on screen; tag counts wait for the rest.
+  const [listComplete, setListComplete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // True only when the API definitively said the post is gone (404/410).
   const [postNotFound, setPostNotFound] = useState(false);
@@ -456,36 +458,65 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   // ── Data fetching ──────────────────────────────────────────────────
 
   const listRequestId = useRef(0);
+  // Read when the first response lands, not tracked: paging must not refetch.
+  const requested = useRef({ page: 1, hash: '' });
+  useEffect(() => {
+    requested.current = { page: Math.max(1, Number(searchParams.get('page')) || 1), hash: location.hash };
+  }, [searchParams, location.hash]);
   const loadPosts = useCallback(async () => {
     const requestId = ++listRequestId.current;
     setLoading(true);
+    setListComplete(false);
     setError(null);
-    try {
-      // Fetch the full set (both categories) so the segmented control can
-      // show accurate counts and switch tabs client-side without refetching.
-      // With ?tag= the server narrows it first; the category tabs then filter
-      // that already-narrowed set client-side, exactly as before.
-      const collected: BlogPost[] = [];
-      for (let page = 1; ; page += 1) {
-        const { data } = await fetchBlogPosts(tagFilter || undefined, undefined, page, 100);
-        if (requestId !== listRequestId.current) return;
-        if (!Array.isArray(data?.posts) || data.page !== page
-          || !Number.isInteger(data.pages) || data.pages < page) {
-          throw new Error('Invalid blog pagination response.');
-        }
-        collected.push(...data.posts);
-        if (page === data.pages) break;
+    let shown = false;
+    // Fetch the full set (both categories): series covers and tag counts read
+    // every post. With ?tag= the server narrows it first.
+    const fetchPage = async (page: number) => {
+      const { data } = await fetchBlogPosts(tagFilter || undefined, undefined, page, 100);
+      if (!Array.isArray(data?.posts) || data.page !== page
+        || !Number.isInteger(data.pages) || data.pages < page) {
+        throw new Error('Invalid blog pagination response.');
       }
-      setPosts(collected);
+      return data as { posts: BlogPost[]; pages: number };
+    };
+    try {
+      const first = await fetchPage(1);
+      if (requestId !== listRequestId.current) return;
+      // Paint now only if the older posts cannot change what is on screen: the
+      // hub has its rows and a full pager window from these alone. Otherwise a
+      // sparse category would flash "no posts" and ?page=40 the wrong page.
+      // A #fragment is scrolled to once, so its target must not move afterwards;
+      // on narrow screens the tag card still to come sits above the series shelf.
+      const inHub = initialCategory
+        ? first.posts.filter((p) => normalizeCategory(p.category) === initialCategory)
+        : first.posts;
+      const { page, hash } = requested.current;
+      if (!hash && inHub.length >= (page + PAGE_WINDOW) * PAGE_SIZE) {
+        shown = true;
+        setPosts(first.posts);
+        setLoading(false);
+      }
+      const older = (await Promise.all(
+        Array.from({ length: first.pages - 1 }, (_, i) => fetchPage(i + 2)),
+      )).flatMap((data) => data.posts);
+      if (requestId !== listRequestId.current) return;
+      // Append rather than replace: an admin may have edited the painted rows.
+      setPosts((prev) => {
+        const base = shown ? prev : first.posts;
+        const seen = new Set(base.map((p) => p.id));
+        return [...base, ...older.filter((p) => !seen.has(p.id))];
+      });
+      setListComplete(true);
     } catch (err: unknown) {
       if (requestId !== listRequestId.current) return;
       setError(getErrorMessage(err, 'Failed to load posts.'));
-      // Fall back to empty list so UI is usable
-      setPosts([]);
+      // Never present a truncated list as the whole one, but do not take away
+      // rows a reader already has either.
+      if (!shown) setPosts([]);
     } finally {
       if (requestId === listRequestId.current) setLoading(false);
     }
-  }, [tagFilter]);
+  }, [tagFilter, initialCategory]);
 
   // Debounce typing, then publish the query and mirror it to ?q=. Replace rather
   // than push so the back button doesn't step through every keystroke.
@@ -623,7 +654,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
     () => (heroPosts.length ? recentPosts.slice(3, 8) : []),
     [heroPosts, recentPosts],
   );
-  const topTags = useMemo(() => mergedTagCounts(posts).slice(0, 8), [posts]);
+  const topTags = useMemo(() => (listComplete ? mergedTagCounts(posts).slice(0, 8) : []), [posts, listComplete]);
 
   useEffect(() => {
     if (slug) return;
