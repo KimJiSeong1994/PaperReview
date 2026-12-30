@@ -1,0 +1,69 @@
+.ops-system .admin-sec { min-width: 0; display: grid; gap: 16px; grid-template-columns: minmax(0,1fr); align-content: start; }
+.ops-system .admin-sec :is(.admin-sec-head,.admin-kpis,p,h3) { margin: 0; }
+.ops-system .admin-sec .admin-table-scroll { min-width: 0; }
+.ops-system .admin-sec p { overflow-wrap: anywhere; line-height: 1.75; }
+.ops-system .admin-sec .admin-split { align-items: start; gap: var(--ops-space); }
+.ops-system .ops-usage-breakdown { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--ops-space); }
+.ops-system .ops-coverage { display: flex; gap: 7px; align-items: center; margin: -8px 0 0; font-size: 13px; color: #80501d; }
+.ops-system .ops-coverage svg { color: #a76721; }
+.ops-system .ops-stored { color: var(--teal); }
+.ops-system .admin-table { border-collapse: separate; border-spacing: 0; }
+.ops-system .admin-table tr > th:first-child { position: sticky; left: 0; z-index: 1; background: #fff; }
+.ops-system .admin-table thead tr > th:first-child { background: #f6f8fb; }
+.ops-system .admin-table :is(th,td) { white-space: nowrap; }
+.ops-system .admin-table tbody th { white-space: normal; overflow-wrap: anywhere; min-width: 108px; max-width: 188px; }
+.ops-system .admin-table-scroll { border-radius: 8px; }
+.ops-release, .ops-release dl { display: flex; align-items: center; gap: 16px 34px; flex-wrap: wrap; }
+.ops-release { justify-content: space-between; }
+.ops-release dl { margin: 0; }
+.ops-release dt { font-size: 13px; color: var(--ops-muted); }
+.ops-release dd { margin: 4px 0 0; font-weight: 620; font-size: 16px; }
+.ops-release dd[data-ready=true] { color: var(--teal); }
+.ops-release dd[data-ready=false] { color: var(--danger-strong); }
+.ops-release dd[data-ready]::before { content: ''; width: 8px; height: 8px; margin: 0 8px 2px 0; display: inline-block; border-radius: 100%; background: currentColor; }
+.ops-release dd a { color: var(--ops-brand); font-variant-numeric: tabular-nums; text-decoration: none; }
+.ops-release dd a:hover { text-decoration: underline; }
+.ops-evaluation-empty { text-align: center; display: grid; justify-items: center; gap: 8px; padding: 36px 10px; background: #f7f8fb; border-radius: 12px; }
+.ops-evaluation-empty svg { margin-bottom: 8px; color: var(--ops-brand); }
+.ops-evaluation-empty strong { font-size: 16px; }
+.ops-evaluation-empty span { color: var(--ops-muted); font-size: 14px; }
+@media(max-width:1150px) {
+  .ops-system .ops-usage-breakdown { grid-template-columns: minmax(0,1fr); }
+}
+@media(max-width:680px) {
+  .ops-system .admin-table tr > th:first-child { max-width: 35vw; box-shadow: 1px 0 0 #e2e6ef; }
+  .ops-system .admin-table tbody th { min-width: 82px; }
+  .ops-system .admin-table :is(td,th) { font-size: 13px; padding: 11px 9px; }
+  .ops-system .admin-sec { gap: 12px; }
+  .ops-system .ops-coverage { margin-top: 0; }
+  .ops-system .ops-choice { gap: 8px; }
+  .admin-console .ops-system nav.ops-choice { justify-content: space-between; gap: 6px; }
+  .ops-system .ops-choice a { font-size: 13px; }
+}
+
+/* Label-value rows keep both the identity and the last column visible on small screens. */
+@media(max-width:600px) {
+  .admin-console table:has(td[data-label]) { display: block; width: 100%; }
+  .admin-console table:has(td[data-label]) thead {
+    position: absolute; clip-path: inset(50%); width: 1px; height: 1px;
+    overflow: hidden; white-space: nowrap;
+  }
+  .admin-console table:has(td[data-label]) tbody { display: block; }
+  .admin-console table:has(td[data-label]) tbody tr { display: block; }
+  .admin-console table:has(td[data-label]) tbody tr + tr { margin-top: 14px; }
+  .admin-console table:has(td[data-label]) tbody tr > th:first-child {
+    display: block; width: 100%; max-width: none; min-width: 0;
+    position: static; border-radius: 8px; background: #f5f7fb; font-size: 14px;
+    padding: 9px 12px; border: none; box-shadow: none; overflow-wrap: anywhere;
+    color: var(--ops-ink); font-weight: 620; white-space: normal;
+  }
+  .admin-console table tbody tr td[data-label] {
+    display: flex; justify-content: space-between; gap: 12px; font-size: 14px;
+    align-items: baseline; white-space: normal; overflow-wrap: anywhere;
+    padding: 7px 12px; text-align: right; border: none; font-weight: 550;
+  }
+  .admin-console td[data-label]::before {
+    content: attr(data-label); color: var(--ops-muted);
+    font-weight: 450; font-size: 13px; flex-shrink: 0; text-align: left;
+  }
+}

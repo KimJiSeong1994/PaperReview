@@ -1,8 +1,9 @@
-import { useState, useCallback, useRef, useEffect, memo } from 'react';
+import { useState, useCallback, useRef, useEffect, useMemo, memo } from 'react';
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
 import { resolvePdfUrl, batchResolvePdfUrls, getS2ReaderUrl, generatePdfHighlights, explainMathFormula } from '../../api/client';
+import { getBookmarkDetail, updateBookmarkNotes } from '../../api/bookmarks';
 import { buildPdfSrc } from '../../utils/pdfSource';
 import type { HighlightItem, MathExplanation } from '../../api/client';
 import './PaperViewerPanel.css';
@@ -42,6 +43,12 @@ export interface PaperViewerPanelProps {
    * applied to whichever paper is selected. Omitted: the overlay starts empty.
    */
   highlights?: HighlightItem[];
+  /** Saved bookmark identity for user-initiated persistence. */
+  bookmarkId?: string;
+  highlightsSource?: 'saved' | 'temporary';
+  initialPage?: number;
+  onPageChange?: (page: number) => void;
+  onAskSelection?: (text: string, action: 'explain' | 'translate') => void;
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────
@@ -189,23 +196,43 @@ function IconBookOpen() {
 
 // ── Component ──────────────────────────────────────────────────────────
 
-export default function PaperViewerPanel({
+function viewerIdentity(bookmarkDetail: PaperViewerPanelProps['bookmarkDetail']): string {
+  const papers: BookmarkPaper[] = bookmarkDetail?.papers ?? [];
+  return JSON.stringify([
+    bookmarkDetail?.id ?? null,
+    papers.map((paper) => [paper.title, paper.doi, paper.arxiv_id, paper.pdf_url]),
+  ]);
+}
+
+export default function PaperViewerPanel(props: PaperViewerPanelProps) {
+  const restoreIdentity = `${props.bookmarkId ?? ''}:${Math.max(1, Math.floor(props.initialPage ?? 1))}`;
+  const highlightIdentity = (props.highlights ?? []).map(item => `${item.id}:${item.text}`).join('|');
+  return <PaperViewerPanelContent key={`${viewerIdentity(props.bookmarkDetail)}:${restoreIdentity}:${highlightIdentity}`} {...props} />;
+}
+
+function PaperViewerPanelContent({
   bookmarkDetail,
   loadingDetail,
   hasSelectedBookmark,
   autoSelectFirst = false,
   canAnnotate = true,
   highlights,
+  bookmarkId,
+  highlightsSource = 'temporary',
+  initialPage = 1,
+  onPageChange,
+  onAskSelection,
 }: PaperViewerPanelProps) {
-  const papers: BookmarkPaper[] = bookmarkDetail?.papers ?? [];
-
+  const papers: BookmarkPaper[] = useMemo(() => bookmarkDetail?.papers ?? [], [bookmarkDetail?.papers]);
+  const needResolve = useMemo(() => papers.filter((paper) => !paper.pdf_url), [papers]);
 
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [numPages, setNumPages] = useState<number | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pageInputValue, setPageInputValue] = useState('1');
+  const restoredPage = Math.max(1, Math.floor(initialPage));
+  const [currentPage, setCurrentPage] = useState(restoredPage);
+  const [pageInputValue, setPageInputValue] = useState(String(restoredPage));
   const [zoom, setZoom] = useState(ZOOM_DEFAULT);
-  const [fitWidth, setFitWidth] = useState(false);
+  const [fitWidth, setFitWidth] = useState(() => window.innerWidth <= 760);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [pdfLoading, setPdfLoading] = useState(false);
   const [documentKey, setDocumentKey] = useState(0);
@@ -216,11 +243,19 @@ export default function PaperViewerPanel({
   // PDF overlay highlight state
   const [pdfHighlights, setPdfHighlights] = useState<HighlightItem[]>([]);
   const [highlightingPdf, setHighlightingPdf] = useState(false);
+  const [highlightOrigin, setHighlightOrigin] = useState<'saved' | 'temporary' | null>(
+    highlights?.length ? highlightsSource : null,
+  );
+  const [highlightSaveState, setHighlightSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const matchedHighlightPages = useRef(new Map<string, number>());
+  const [textSelection, setTextSelection] = useState<{ text: string; x: number; y: number } | null>(null);
 
   // Auto-resolve: cache of resolved pdf_urls keyed by paper title
   const [resolvedUrls, setResolvedUrls] = useState<Record<string, ResolvedUrl>>({});
-  const [resolving, setResolving] = useState(false);
-  const [resolveProgress, setResolveProgress] = useState<{ done: number; total: number } | null>(null);
+  const [resolving, setResolving] = useState(needResolve.length > 0);
+  const [resolveProgress, setResolveProgress] = useState<{ done: number; total: number } | null>(
+    needResolve.length > 0 ? { done: 0, total: needResolve.length } : null,
+  );
 
   // PDF highlight popover state
   const [hlPopover, setHlPopover] = useState<{ hl: HighlightItem; x: number; y: number } | null>(null);
@@ -238,8 +273,7 @@ export default function PaperViewerPanel({
   const docScrollRef = useRef<HTMLDivElement>(null);
   const pdfDocRef = useRef<any>(null);
   const pageRefs = useRef<Map<number, HTMLDivElement>>(new Map());
-  const pageHeights = useRef<Map<number, number>>(new Map());
-  const isScrollingToPage = useRef(false);
+  const jumpToPage = useRef<(page: number) => void>(() => {});
   const [visiblePages, setVisiblePages] = useState<Set<number>>(new Set([1, 2, 3]));
   const zoomRafRef = useRef<number | null>(null);
   const pendingZoomRef = useRef<number | null>(null);
@@ -250,38 +284,12 @@ export default function PaperViewerPanel({
   // H-5: track whether auto-select has fired for the current bookmarkDetail
   const autoSelectTriggered = useRef(false);
 
-  // Reset viewer state AND auto-resolve PDF URLs in a single effect
-  // to avoid race conditions between separate reset/resolve effects
+  // The keyed wrapper resets viewer state when the paper collection changes.
+  // This effect only resolves missing PDF URLs for the current collection.
   useEffect(() => {
-    // ── Reset all viewer state ──
-    setSelectedIndex(null);
-    setNumPages(null);
-    setCurrentPage(1);
-    setPageInputValue('1');
-    setZoom(ZOOM_DEFAULT);
-    setFitWidth(false);
-    setPdfError(null);
-    setPdfLoading(false);
-    setDocumentKey(0);
-    setResolvedUrls({});
-    setResolving(false);
-    setResolveProgress(null);
-    setReaderUrl(null);
-    // H-5: reset auto-select trigger so the first paper is re-selected on new bookmark
-    autoSelectTriggered.current = false;
-    resolveRequestIndexRef.current = null;
-
-    // ── Auto-resolve PDF URLs for papers without pdf_url ──
-    const currentPapers: BookmarkPaper[] = bookmarkDetail?.papers ?? [];
-    if (currentPapers.length === 0) return;
-
-    const needResolve = currentPapers.filter(p => !p.pdf_url);
     if (needResolve.length === 0) return;
 
     let cancelled = false;
-    setResolving(true);
-    setResolveProgress({ done: 0, total: needResolve.length });
-
     (async () => {
       try {
         const data = await batchResolvePdfUrls(
@@ -308,9 +316,10 @@ export default function PaperViewerPanel({
     })();
 
     return () => { cancelled = true; };
-  }, [bookmarkDetail]);
+  }, [needResolve]);
 
-  // Track container width for fit-width mode
+  // The scroll container appears only after the PDF has resolved. Observe
+  // its content box so the PDF canvas and selectable text use one width.
   useEffect(() => {
     const el = docScrollRef.current;
     if (!el) return;
@@ -318,19 +327,36 @@ export default function PaperViewerPanel({
       const entry = entries[0];
       // A hidden (display:none) container reports 0; keep the last real width.
       if (entry && entry.contentRect.width > 0) {
-        // Subtract padding (2 * 16px)
-        setContainerWidth(Math.max(300, entry.contentRect.width - 32));
+        setContainerWidth(Math.max(1, Math.floor(entry.contentRect.width)));
       }
     });
     obs.observe(el);
     return () => obs.disconnect();
-  }, []);
+  }, [selectedIndex, numPages, documentKey]);
 
   // Track visible page + virtualization via IntersectionObserver
   useEffect(() => {
     const scrollEl = docScrollRef.current;
     if (!scrollEl || !numPages) return;
 
+    // A jump across virtualized pages must survive changes to the height
+    // above the target. A fixed animation timeout can end before PDF.js paints.
+    let anchor: number | null = Math.min(restoredPage, numPages);
+    const align = () => {
+      if (anchor === null) return;
+      const target = pageRefs.current.get(anchor);
+      if (!target) return;
+      const delta = target.getBoundingClientRect().top - scrollEl.getBoundingClientRect().top;
+      if (anchor === 1) scrollEl.scrollTop = 0;
+      else if (Math.abs(delta) >= 1) scrollEl.scrollTop += delta;
+    };
+    const resize = new ResizeObserver(align);
+    if (scrollEl.firstElementChild) resize.observe(scrollEl.firstElementChild);
+    jumpToPage.current = page => { anchor = page; align(); };
+    align();
+    const release = () => { anchor = null; };
+    const interactions = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+    interactions.forEach(type => scrollEl.addEventListener(type, release, { capture: true, passive: true }));
     const intersecting = new Set<number>();
     const observer = new IntersectionObserver(
       (entries) => {
@@ -343,28 +369,43 @@ export default function PaperViewerPanel({
 
         if (intersecting.size === 0) return;
 
-        // Update current page (most visible)
-        if (!isScrollingToPage.current) {
-          const best = Math.min(...intersecting);
-          setCurrentPage(best);
-          setPageInputValue(String(best));
+        if (anchor === null) {
+          const viewport = scrollEl.getBoundingClientRect();
+          let best = 0;
+          let height = 0;
+          // Entries from previous callbacks have stale intersection heights.
+          for (const page of intersecting) {
+            const rect = pageRefs.current.get(page)?.getBoundingClientRect();
+            if (!rect) continue;
+            const visible = Math.min(rect.bottom, viewport.bottom) - Math.max(rect.top, viewport.top);
+            if (visible > height) { height = visible; best = page; }
+          }
+          if (best) {
+            setCurrentPage(best);
+            setPageInputValue(String(best));
+          }
         }
 
-        // Build render window: visible pages ± buffer
-        const minPage = Math.min(...intersecting);
-        const maxPage = Math.max(...intersecting);
+        // Include the target even while earlier placeholder heights settle.
+        const minPage = Math.min(...intersecting, anchor ?? numPages);
+        const maxPage = Math.max(...intersecting, anchor ?? 1);
         const renderFrom = Math.max(1, minPage - PAGE_BUFFER);
         const renderTo = Math.min(numPages, maxPage + PAGE_BUFFER);
         const newVisible = new Set<number>();
         for (let p = renderFrom; p <= renderTo; p++) newVisible.add(p);
         setVisiblePages(newVisible);
       },
-      { root: scrollEl, rootMargin: '200px 0px', threshold: 0 },
+      { root: scrollEl, threshold: [0, .1, .25, .5, .75, 1] },
     );
 
     pageRefs.current.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
-  }, [numPages, documentKey]);
+    return () => {
+      jumpToPage.current = () => {};
+      observer.disconnect();
+      resize.disconnect();
+      interactions.forEach(type => scrollEl.removeEventListener(type, release, true));
+    };
+  }, [numPages, documentKey, restoredPage]);
 
   const selectedPaper = selectedIndex !== null ? papers[selectedIndex] ?? null : null;
 
@@ -409,12 +450,16 @@ export default function PaperViewerPanel({
     const requestIndex = index;
 
     setSelectedIndex(index);
+    setTextSelection(null);
     setNumPages(null);
-    setCurrentPage(1);
-    setPageInputValue('1');
+    setCurrentPage(restoredPage);
+    setPageInputValue(String(restoredPage));
     setPdfError(null);
     setDocumentKey(k => k + 1);
     setPdfHighlights(highlights ?? []);
+    matchedHighlightPages.current.clear();
+    setHighlightOrigin(highlights?.length ? highlightsSource : null);
+    setHighlightSaveState('idle');
     setHlPopover(null);
     setMathPopover(null);
 
@@ -448,7 +493,43 @@ export default function PaperViewerPanel({
       if (resolveRequestIndexRef.current !== requestIndex) return;
     }
     setPdfLoading(false);
-  }, [papers, resolvedUrls, fetchReaderUrl, highlights]);
+  }, [papers, resolvedUrls, fetchReaderUrl, highlights, highlightsSource, restoredPage]);
+
+  useEffect(() => { onPageChange?.(currentPage); }, [currentPage, onPageChange]);
+
+  useEffect(() => {
+    const root = docScrollRef.current;
+    if (!root || !onAskSelection) return;
+    const clear = () => setTextSelection(null);
+    const select = () => {
+      const selection = window.getSelection();
+      const anchor = selection?.anchorNode;
+      const focus = selection?.focusNode;
+      if (!selection || selection.isCollapsed || !anchor || !focus || !root.contains(anchor) || !root.contains(focus)) {
+        clear();
+        return;
+      }
+      const text = selection.toString().replace(/\s+/g, ' ').trim().slice(0, 1200);
+      if (text.length < 3 || selection.rangeCount === 0) { clear(); return; }
+      const rect = selection.getRangeAt(0).getBoundingClientRect();
+      if (rect.bottom < 0 || rect.top > window.innerHeight) { clear(); return; }
+      setTextSelection({ text, x: Math.max(12, Math.min(rect.left, window.innerWidth - 230)),
+        y: Math.max(12, Math.min(rect.top - 52, window.innerHeight - 66)) });
+    };
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') clear(); };
+    root.addEventListener('mouseup', select);
+    document.addEventListener('selectionchange', select);
+    root.addEventListener('touchend', select, { passive: true });
+    root.addEventListener('scroll', select, { passive: true });
+    document.addEventListener('keydown', key);
+    return () => {
+      root.removeEventListener('mouseup', select);
+      document.removeEventListener('selectionchange', select);
+      root.removeEventListener('touchend', select);
+      root.removeEventListener('scroll', select);
+      document.removeEventListener('keydown', key);
+    };
+  }, [onAskSelection, selectedIndex, pdfSrc]);
 
   // Auto-select first paper when autoSelectFirst is enabled (e.g., from search results)
   useEffect(() => {
@@ -511,12 +592,49 @@ export default function PaperViewerPanel({
       const title = selectedPaper?.title || '';
       const result = await generatePdfHighlights(text, title);
       setPdfHighlights(result.highlights);
+      setHighlightOrigin('temporary');
+      setHighlightSaveState('idle');
     } catch (err) {
       console.error('PDF highlight failed:', err);
     } finally {
       setHighlightingPdf(false);
     }
   }, [selectedPaper, extractPdfText]);
+
+  const persistPdfHighlights = useCallback(async () => {
+    if (!bookmarkId || !pdfHighlights.length || highlightSaveState === 'saving') return;
+    setHighlightSaveState('saving');
+    try {
+      let merged: HighlightItem[] = [];
+      for (let attempt = 0; attempt < 2; attempt++) {
+        // Compare-and-set closes the GET→PATCH race across tabs. One conflict
+        // refetches and merges again; a second remains visible for user retry.
+        const detail = await getBookmarkDetail(bookmarkId);
+        const existing: HighlightItem[] = Array.isArray(detail?.highlights) ? detail.highlights : [];
+        const keys = new Set(existing.map(item => `${item.text}\u0000${item.category ?? ''}`));
+        merged = [...existing];
+        for (const original of pdfHighlights) {
+          const page = matchedHighlightPages.current.get(original.id);
+          const item = page && !original.section ? { ...original, section: `PDF · ${page}쪽` } : original;
+          const key = `${item.text}\u0000${item.category ?? ''}`;
+          if (!keys.has(key)) { keys.add(key); merged.push(item); }
+        }
+        try {
+          const expectedIds = existing.map(item => item.id).filter(id => typeof id === 'string' && id);
+          await updateBookmarkNotes(bookmarkId, undefined, merged, undefined, expectedIds);
+          break;
+        } catch (error) {
+          const status = (error as { response?: { status?: number } })?.response?.status;
+          if (status !== 409 || attempt === 1) throw error;
+        }
+      }
+      setPdfHighlights(merged);
+      setHighlightOrigin('saved');
+      setHighlightSaveState('saved');
+    } catch {
+      setHighlightSaveState('error');
+    }
+  }, [bookmarkId, highlightSaveState, pdfHighlights]);
 
   // Apply PDF overlay highlights onto the react-pdf text layer spans.
   // Uses global text construction across all pages for cross-page matching,
@@ -609,6 +727,10 @@ export default function PaperViewerPanel({
           const span = charToSpan[ci];
           if (!colored.has(span)) {
             colored.add(span);
+            const page = Number(span.closest<HTMLElement>('[data-page]')?.dataset.page);
+            if (Number.isFinite(page) && !matchedHighlightPages.current.has(hl.id)) {
+              matchedHighlightPages.current.set(hl.id, page);
+            }
             span.style.backgroundColor = (hl.color || '#a5b4fc') + '40';
             span.style.borderRadius = '2px';
             span.setAttribute('data-pdf-hl', hl.id);
@@ -771,14 +893,17 @@ export default function PaperViewerPanel({
 
     scrollEl.addEventListener('click', handleClick);
     return () => scrollEl.removeEventListener('click', handleClick);
-  }, [pdfHighlights, selectedPaper]);
+  }, [canAnnotate, pdfHighlights, selectedPaper]);
 
   const handleDocumentLoadSuccess = useCallback((pdf: any) => {
+    const page = Math.min(restoredPage, pdf.numPages);
+    setCurrentPage(page);
+    setPageInputValue(String(page));
     setNumPages(pdf.numPages);
     setPdfLoading(false);
     setPdfError(null);
     pdfDocRef.current = pdf;
-  }, []);
+  }, [restoredPage]);
 
   const handleDocumentLoadError = useCallback((err: Error) => {
     setPdfLoading(false);
@@ -786,14 +911,10 @@ export default function PaperViewerPanel({
   }, []);
 
   const scrollToPage = useCallback((page: number) => {
-    const el = pageRefs.current.get(page);
-    if (el) {
-      isScrollingToPage.current = true;
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      setCurrentPage(page);
-      setPageInputValue(String(page));
-      setTimeout(() => { isScrollingToPage.current = false; }, 600);
-    }
+    if (!pageRefs.current.has(page)) return;
+    jumpToPage.current(page);
+    setCurrentPage(page);
+    setPageInputValue(String(page));
   }, []);
 
   const goToPrevPage = useCallback(() => {
@@ -829,21 +950,20 @@ export default function PaperViewerPanel({
   );
 
   const handleZoomIn = useCallback(() => {
-    setFitWidth(false);
     setZoom((z) => Math.min(ZOOM_MAX, parseFloat((z + ZOOM_STEP).toFixed(2))));
   }, []);
 
   const handleZoomOut = useCallback(() => {
-    setFitWidth(false);
     setZoom((z) => Math.max(ZOOM_MIN, parseFloat((z - ZOOM_STEP).toFixed(2))));
   }, []);
 
   const handleFitWidth = useCallback(() => {
-    setFitWidth((fw) => !fw);
-  }, []);
+    setFitWidth(fit => !fit || zoom !== ZOOM_DEFAULT);
+    setZoom(ZOOM_DEFAULT);
+  }, [zoom]);
 
   const effectiveWidth = fitWidth ? containerWidth : undefined;
-  const effectiveScale = fitWidth ? undefined : zoom;
+  const effectiveScale = zoom;
 
   // Ctrl+Scroll → PDF zoom (debounced via rAF to avoid per-event re-renders)
   useEffect(() => {
@@ -863,7 +983,6 @@ export default function PaperViewerPanel({
         zoomRafRef.current = requestAnimationFrame(() => {
           zoomRafRef.current = null;
           if (pendingZoomRef.current !== null) {
-            setFitWidth(false);
             setZoom(pendingZoomRef.current);
             pendingZoomRef.current = null;
           }
@@ -991,7 +1110,6 @@ export default function PaperViewerPanel({
             {numPages !== null && Array.from({ length: numPages }, (_, i) => {
               const pageNum = i + 1;
               const shouldRender = visiblePages.has(pageNum);
-              const knownHeight = pageHeights.current.get(pageNum);
               return (
                 <div
                   key={pageNum}
@@ -999,9 +1117,11 @@ export default function PaperViewerPanel({
                   ref={(el) => {
                     if (el) {
                       pageRefs.current.set(pageNum, el);
-                      // Cache rendered page height for placeholder sizing
                       if (el.offsetHeight > 50) {
-                        pageHeights.current.set(pageNum, el.offsetHeight);
+                        // The wrapper survives when its Page becomes a
+                        // placeholder, so a CSS variable retains the measured
+                        // height without reading a mutable ref during render.
+                        el.style.setProperty('--pdf-page-height', `${el.offsetHeight}px`);
                       }
                     } else {
                       pageRefs.current.delete(pageNum);
@@ -1016,7 +1136,7 @@ export default function PaperViewerPanel({
                       width={effectiveWidth}
                     />
                   ) : (
-                    <div style={{ height: knownHeight || ESTIMATED_PAGE_HEIGHT, background: 'var(--bg-secondary, #f5f5f5)' }} />
+                    <div style={{ height: `var(--pdf-page-height, ${ESTIMATED_PAGE_HEIGHT}px)`, background: 'var(--bg-secondary, #f5f5f5)' }} />
                   )}
                 </div>
               );
@@ -1075,18 +1195,18 @@ export default function PaperViewerPanel({
               className="paper-viewer-icon-btn"
               title="축소" aria-label="축소"
               onClick={handleZoomOut}
-              disabled={fitWidth || zoom <= ZOOM_MIN}
+              disabled={zoom <= ZOOM_MIN}
             >
               <IconZoomOut />
             </button>
             <span className="paper-viewer-zoom-label">
-              {fitWidth ? 'fit' : `${Math.round(zoom * 100)}%`}
+              {fitWidth && zoom === ZOOM_DEFAULT ? '맞춤' : `${Math.round(zoom * 100)}%`}
             </span>
             <button
               className="paper-viewer-icon-btn"
               title="확대" aria-label="확대"
               onClick={handleZoomIn}
-              disabled={fitWidth || zoom >= ZOOM_MAX}
+              disabled={zoom >= ZOOM_MAX}
             >
               <IconZoomIn />
             </button>
@@ -1111,17 +1231,28 @@ export default function PaperViewerPanel({
             className={`paper-viewer-fit-btn paper-viewer-pdf-hl-btn${pdfHighlights.length > 0 ? ' active' : ''}`}
             title="PDF의 핵심 문장을 자동으로 표시합니다"
             onClick={handleAutoHighlightPdf}
-            disabled={highlightingPdf || !pdfDocRef.current}
+            disabled={highlightingPdf || numPages === null}
           >
             {highlightingPdf ? (
               <><span className="paper-viewer-resolve-spinner" /> 하이라이트 중...</>
             ) : (
               <>
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2L15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2z"/></svg>
-                {pdfHighlights.length > 0 ? `하이라이트 (${pdfHighlights.length})` : '자동 하이라이트'}
+                {pdfHighlights.length > 0
+                  ? `${highlightOrigin === 'saved' ? '저장된 강조' : '임시 AI 강조'} (${pdfHighlights.length})`
+                  : '자동 하이라이트'}
               </>
             )}
           </button>}
+
+          {canAnnotate && bookmarkId && highlightOrigin === 'temporary' && pdfHighlights.length > 0 && (
+            <button type="button" className="paper-viewer-fit-btn paper-viewer-save-hl-btn"
+              onClick={persistPdfHighlights} disabled={highlightSaveState === 'saving'}>
+              {highlightSaveState === 'saving' ? '보관 중…' : highlightSaveState === 'error' ? '보관 재시도' : '저장 자료에 보관'}
+            </button>
+          )}
+          {highlightSaveState === 'saved' && <span className="paper-viewer-hl-status" role="status">보관됨</span>}
+          {highlightSaveState === 'error' && <span className="paper-viewer-hl-error" role="alert">보관하지 못했습니다.</span>}
 
           <div className="paper-viewer-toolbar-spacer" />
         </div>
@@ -1163,10 +1294,12 @@ export default function PaperViewerPanel({
               const hasPdf = Boolean(getEffectivePdfUrl(paper));
               const isSelected = selectedIndex === index;
               return (
-                <div
+                <button
+                  type="button"
                   key={paper.doi || paper.title}
                   className={`paper-viewer-item${isSelected ? ' selected' : ''}`}
                   onClick={() => resolveAndSelect(index)}
+                  aria-pressed={isSelected}
                   title={paper.title}
                 >
                   {hasPdf && (
@@ -1181,7 +1314,7 @@ export default function PaperViewerPanel({
                       {paper.year ? ` · ${paper.year}` : ''}
                     </div>
                   </div>
-                </div>
+                </button>
               );
             })
           )}
@@ -1192,6 +1325,16 @@ export default function PaperViewerPanel({
       <div className="paper-viewer-pdf-area" ref={pdfAreaRef}>{renderPdfArea()}</div>
 
       {/* ── Highlight popover (reuses bookmark popover CSS) ── */}
+      {textSelection && (
+        <div className="paper-viewer-selection-actions" role="toolbar" aria-label="선택한 원문으로 질문"
+          onMouseDown={event => event.preventDefault()}
+          style={{ left: textSelection.x, top: textSelection.y }}>
+          <button type="button" onClick={() => onAskSelection?.(textSelection.text, 'explain')}>설명 질문</button>
+          <button type="button" onClick={() => onAskSelection?.(textSelection.text, 'translate')}>번역 질문</button>
+          <button type="button" aria-label="선택 메뉴 닫기" onClick={() => setTextSelection(null)}>×</button>
+        </div>
+      )}
+
       {hlPopover && (
         <div className="mypage-hl-popover" style={{ left: hlPopover.x, top: hlPopover.y }}>
           <button className="mypage-hl-popover-close" onClick={() => setHlPopover(null)}>&times;</button>

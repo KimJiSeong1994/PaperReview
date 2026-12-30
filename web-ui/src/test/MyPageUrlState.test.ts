@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { paramsWithBookmark } from '../components/MyPage';
+import { paramsWithBookmark } from '../components/mypage/urlState';
 
 // MyPage has one view (bookmarks) and no tabs: old ?tab=papers and ?tab=memory
 // links simply open it, which MyPage.viewer.test covers.

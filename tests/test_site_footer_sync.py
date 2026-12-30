@@ -21,6 +21,7 @@ from pathlib import Path
 from routers.seo import _SITE_FOOTER_HTML
 
 FOOTER_TSX = Path("web-ui/src/components/SiteFooter.tsx")
+FOOTER_DATA = FOOTER_TSX.with_name("siteFooterData.ts")
 
 Column = tuple[str, list[tuple[str, str]]]
 
@@ -32,7 +33,7 @@ def _parse_tsx_footer() -> tuple[str, list[Column]]:
     string literals, and `href` values given either as a literal or as the
     name of a `export const NAME = '...'` in the same file.
     """
-    source = FOOTER_TSX.read_text(encoding="utf-8")
+    source = FOOTER_DATA.read_text(encoding="utf-8")
     consts = dict(re.findall(r"^export const ([A-Z_]+) = '([^']*)';$", source, re.M))
     brand = consts["SITE_FOOTER_BRAND"]
 

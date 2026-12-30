@@ -11,9 +11,21 @@ import type {
 export const CITE_PREFIX = '#cite-';
 export const BOOKMARK_CITE_PREFIX = '#bm-';
 
-export const searchBlockOf = (turn: ConversationTurn): SearchResultsBlock | null => (
-  turn.blocks.find((block): block is SearchResultsBlock => block.type === 'search_results') ?? null
-);
+// The server excludes failed turns from future questions. A local stop can
+// also leave a partial search in the thread before a reload.
+const interrupted = (turn: ConversationTurn & { stopped?: boolean }) => turn.status === 'error' || turn.stopped;
+
+export function searchBlockOf(turn: ConversationTurn): SearchResultsBlock | null {
+  if (interrupted(turn)) return null;
+  return turn.blocks.find((block): block is SearchResultsBlock => block.type === 'search_results') ?? null;
+}
+
+/** The same topic can be searched again with a different date range. */
+export function searchLabel({ query, year_start: start, year_end: end }: SearchResultsBlock): string {
+  if (!start && !end) return query;
+  if (start && end) return `${start === end ? start : `${start}–${end}`}년 · ${query}`;
+  return `${start || end}년${start ? '부터' : '까지'} · ${query}`;
+}
 
 export const graphBlockOf = (turn: ConversationTurn): GraphBlock | null => (
   turn.blocks.find((block): block is GraphBlock => block.type === 'graph') ?? null
@@ -54,6 +66,7 @@ export function citationSources(turns: ConversationTurn[]): Map<string, TurnResu
   const sources = new Map<string, TurnResults>();
   let latest: TurnResults | null = null;
   turns.forEach(turn => {
+    if (interrupted(turn)) return;
     const search = searchBlockOf(turn);
     if (search) latest = { seq: turn.seq, search, graph: graphBlockOf(turn) };
     if (turn.role === 'assistant' && latest) sources.set(turn.id, latest);
@@ -253,11 +266,19 @@ export function claimEvidence(claim: { evidence?: string; evidences?: { text?: s
  * Whether the artifact may open by itself (a sample loading, a search's
  * results arriving). Only where it is a third column (≥1101px, as
  * `.conv-shell.has-artifact`); below that it is a full-width sheet that would
- * cover the thread, so it waits for the reader to tap 아티팩트.
+ * cover the thread, so it waits for the reader to tap 연구 자료.
  */
+const PANEL_MEDIA = '(min-width: 1101px)';
+
+export function watchPanelLayout(notify: () => void) {
+  const query = window.matchMedia?.(PANEL_MEDIA);
+  query?.addEventListener?.('change', notify);
+  return () => query?.removeEventListener?.('change', notify);
+}
+
 export const canAutoOpenArtifact = (): boolean => {
   try {
-    return window.matchMedia?.('(min-width: 1101px)').matches === true;
+    return window.matchMedia?.(PANEL_MEDIA).matches === true;
   } catch {
     return false;
   }

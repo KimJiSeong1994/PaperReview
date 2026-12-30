@@ -54,6 +54,9 @@ networkx>=3.0
 scipy>=1.11.0
 faiss-cpu>=1.7.4
 fastapi>=0.100.0
+# 4.17.0 makes asyncio.wait_for(run_in_threadpool(...)) wait for the thread, so timeouts
+# such as HIGHLIGHT_LLM_TIMEOUT_SEC stop working (tests/test_conversations_api.py covers it).
+anyio<4.17
 uvicorn>=0.23.0
 
 # Academic Diagram Generation

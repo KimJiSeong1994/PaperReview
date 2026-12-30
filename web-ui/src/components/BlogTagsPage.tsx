@@ -13,7 +13,7 @@ interface TagCount {
 }
 
 const PAGE_SIZE = 60;
-const TAGS_TITLE = 'Tags | Jiphyeonjeon Blog';
+const TAGS_TITLE = '태그별 논문 리뷰 | 집현전';
 const TAGS_DESCRIPTION = '집현전 블로그의 모든 태그를 한곳에서 모아봅니다. 관심 있는 주제를 골라 관련 글을 찾아보세요.';
 
 function BlogTagsPage() {
@@ -22,29 +22,39 @@ function BlogTagsPage() {
   // an empty list, which renders the empty state rather than crashing.
   const page = Math.max(1, Number(searchParams.get('page')) || 1);
 
-  const [tags, setTags] = useState<TagCount[]>([]);
-  const [pages, setPages] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [request, setRequest] = useState<{
+    page: number;
+    tags: TagCount[];
+    pages: number;
+    error: string | null;
+  }>({ page: 0, tags: [], pages: 1, error: null });
+  const current = request.page === page
+    ? request
+    : { page, tags: [], pages: 1, error: null };
+  const loading = request.page !== page;
+  const { tags, pages, error } = current;
 
   useEffect(() => {
     // `cancelled` drops a stale response that lands after a newer page request.
     let cancelled = false;
-    setLoading(true);
-    setError(null);
     fetchBlogTags(page, PAGE_SIZE, 'name')
       .then((response) => {
         if (cancelled) return;
-        setTags((response.data?.tags ?? []) as TagCount[]);
-        setPages(response.data?.pages ?? 1);
+        setRequest({
+          page,
+          tags: (response.data?.tags ?? []) as TagCount[],
+          pages: response.data?.pages ?? 1,
+          error: null,
+        });
       })
       .catch(() => {
         if (cancelled) return;
-        setTags([]);
-        setError('태그를 불러오지 못했습니다. 잠시 후 다시 시도해주세요.');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+        setRequest({
+          page,
+          tags: [],
+          pages: 1,
+          error: '태그를 불러오지 못했습니다. 잠시 후 다시 시도해주세요.',
+        });
       });
     return () => {
       cancelled = true;
@@ -62,7 +72,7 @@ function BlogTagsPage() {
 
   return (
     <div className="blog-container">
-      <SEOHead title={TAGS_TITLE} description={TAGS_DESCRIPTION} canonical={canonical} />
+      <SEOHead title={TAGS_TITLE} description={TAGS_DESCRIPTION} canonical={canonical} locale="ko_KR" />
 
       <BlogAppHeader />
 

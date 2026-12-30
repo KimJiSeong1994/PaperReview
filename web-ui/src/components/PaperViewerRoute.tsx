@@ -1,8 +1,10 @@
-import { lazy, Suspense, useMemo } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import LazyLoadErrorBoundary from './LazyLoadErrorBoundary';
 import SEOHead from './SEOHead';
 import { useAuth } from '../contexts/AuthContext';
+import { getBookmarkDetail } from '../api/bookmarks';
+import type { HighlightItem } from '../api/client';
 import './PaperViewerRoute.css';
 
 const PaperViewerPanel = lazy(() => import('./mypage/PaperViewerPanel'));
@@ -44,6 +46,48 @@ function normalizeUrl(value: string | null): string | undefined {
   return undefined;
 }
 
+const normalized = (value: unknown, stripVersion = false) => {
+  const clean = String(value ?? '').trim().toLowerCase()
+    .replace(/^(?:doi:\s*)?(?:https?:\/\/(?:dx\.)?doi\.org\/)?/i, '');
+  return stripVersion ? clean.replace(/v\d+$/i, '') : clean;
+};
+
+function samePaper(left: Record<string, unknown>, right: Record<string, unknown>): boolean {
+  for (const field of ['doi', 'arxiv_id', 'openalex_id', 'semantic_scholar_id', 'pmid']) {
+    const a = normalized(left[field], field === 'arxiv_id');
+    const b = normalized(right[field], field === 'arxiv_id');
+    if (a && b) return a === b;
+  }
+  for (const field of ['url', 'pdf_url']) {
+    const a = normalizeUrl(String(left[field] ?? ''));
+    const b = normalizeUrl(String(right[field] ?? ''));
+    if (a && b) return a === b;
+  }
+  // Titles identify display text, not papers. A title-only viewer remains
+  // usable, but cannot mutate a saved record.
+  return false;
+}
+
+function paperFingerprint(paper: Record<string, unknown>): string {
+  for (const field of ['doi', 'arxiv_id', 'openalex_id', 'semantic_scholar_id', 'pmid']) {
+    const value = normalized(paper[field], field === 'arxiv_id');
+    if (value) return `${field}:${value}`;
+  }
+  for (const field of ['url', 'pdf_url']) {
+    const value = normalizeUrl(String(paper[field] ?? ''));
+    if (value) return `${field}:${value}`;
+  }
+  return '';
+}
+
+function readingKey(bookmarkId: string, paper: Record<string, unknown>): string {
+  let owner = 'unknown';
+  try { owner = localStorage.getItem('username') || owner; } catch { /* scoped fallback */ }
+  return `jh.pdfPage:${encodeURIComponent(owner)}:${encodeURIComponent(bookmarkId)}:${encodeURIComponent(
+    paper.doi ? normalized(paper.doi) : paperFingerprint(paper),
+  )}`;
+}
+
 export default function PaperViewerRoute() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -51,6 +95,8 @@ export default function PaperViewerRoute() {
   // Opened in a fresh tab there is nothing to go back to; closing is the honest control.
   const hasHistory = window.history.length > 1;
   const params = useMemo(() => new URLSearchParams(location.search), [location.search]);
+  const bookmarkId = params.get('bookmarkId')?.trim() || null;
+  const [saved, setSaved] = useState<{ id: string; highlights: HighlightItem[]; fingerprint: string } | null>(null);
 
   const paper = useMemo(() => {
     const title = params.get('title')?.trim();
@@ -70,6 +116,55 @@ export default function PaperViewerRoute() {
       source: params.get('source')?.trim() || 'blog-reference',
     };
   }, [params]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !bookmarkId || !paper) return;
+    const controller = new AbortController();
+    getBookmarkDetail(bookmarkId, controller.signal).then(detail => {
+      if (controller.signal.aborted) return;
+      const papers: Record<string, unknown>[] = Array.isArray(detail?.papers) ? detail.papers : [];
+      if (!papers.some(item => samePaper(item, paper))) { setSaved(null); return; }
+      setSaved({ id: bookmarkId, highlights: Array.isArray(detail?.highlights) ? detail.highlights : [], fingerprint: paperFingerprint(paper) });
+    }).catch(() => { if (!controller.signal.aborted) setSaved(null); });
+    return () => controller.abort();
+  }, [bookmarkId, isAuthenticated, paper]);
+  const boundSaved = isAuthenticated && paper && saved?.id === bookmarkId && saved.fingerprint === paperFingerprint(paper) ? saved : null;
+
+  const initialPage = useMemo(() => {
+    if (!paper || !boundSaved) return 1;
+    try { return Math.max(1, Number(localStorage.getItem(readingKey(boundSaved.id, paper))) || 1); } catch { return 1; }
+  }, [paper, boundSaved]);
+  const rememberPage = useCallback((page: number) => {
+    if (!paper || !boundSaved) return;
+    try { localStorage.setItem(readingKey(boundSaved.id, paper), String(page)); } catch { /* optional preference */ }
+  }, [paper, boundSaved]);
+
+  const openDraft = useCallback((researchDraft: string) => {
+    if (!paper) return;
+    navigate('/', { state: {
+      researchDraft,
+      researchRef: boundSaved ? { kind: 'bookmark', id: boundSaved.id, title: paper.title } : undefined,
+      researchPaper: {
+        title: paper.title, doi: paper.doi, arxiv_id: paper.arxiv_id,
+        openalex_id: paper.openalex_id, semantic_scholar_id: paper.semantic_scholar_id,
+        pmid: paper.pmid, url: paper.url,
+      },
+    } });
+  }, [boundSaved, navigate, paper]);
+
+  const askPaper = () => {
+    if (!paper) return;
+    const identity = paper.doi ? ` DOI ${paper.doi}` : paper.arxiv_id ? ` arXiv:${paper.arxiv_id}` : '';
+    openDraft(`「${paper.title}」${identity} 논문의 핵심 주장과 실험 조건을 근거와 함께 설명해 줘.`);
+  };
+
+  const askSelection = useCallback((text: string, action: 'explain' | 'translate') => {
+    if (!paper) return;
+    const request = action === 'translate'
+      ? '다음 원문을 한국어로 번역하고 중요한 용어는 원문을 함께 표시해 줘.'
+      : '다음 원문이 논문에서 무엇을 뜻하는지 전제와 한계를 포함해 설명해 줘.';
+    openDraft(`「${paper.title}」 논문에서 선택한 문장입니다. ${request}\n\n“${text}”`);
+  }, [openDraft, paper]);
 
   const pageTitle = paper ? `${paper.title} | Jiphyeonjeon Paper Viewer` : 'Paper Viewer | Jiphyeonjeon';
   const canonical = `${SITE_URL}/paper-viewer${location.search}`;
@@ -108,6 +203,11 @@ export default function PaperViewerRoute() {
                 </p>
               )}
             </div>
+            <div className="paper-viewer-route-actions">
+              {boundSaved && <Link to={`/mypage?bookmark=${encodeURIComponent(boundSaved.id)}`}
+                state={{ fromLibrary: 'saved', openNotes: true }}>저장 메모 열기</Link>}
+              <button type="button" onClick={askPaper}>이 논문으로 질문</button>
+            </div>
           </div>
 
           <div className="paper-viewer-route-panel-wrap">
@@ -119,6 +219,12 @@ export default function PaperViewerRoute() {
                   hasSelectedBookmark={true}
                   autoSelectFirst={true}
                   canAnnotate={isAuthenticated}
+                  bookmarkId={boundSaved?.id}
+                  highlights={boundSaved?.highlights}
+                  highlightsSource={boundSaved ? 'saved' : 'temporary'}
+                  initialPage={initialPage}
+                  onPageChange={rememberPage}
+                  onAskSelection={askSelection}
                 />
               </Suspense>
             </LazyLoadErrorBoundary>

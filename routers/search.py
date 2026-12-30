@@ -38,6 +38,10 @@ from .deps import (
 )
 from src.events.emit import emit_or_warn
 from src.events.event_types import EventType, UserEvent
+from src.analytics.mcp_context import capture_context
+from app.QueryAgent.expected_papers import expected_papers
+from app.QueryAgent.query_analysis_contract import NORMALIZED_INTENTS
+from app.QueryAgent.query_analyzer import QueryAnalyzer, normalize_source_queries
 from app.QueryAgent.skillopt_policy import (
     SkillOptPolicyError,
     load_skillopt_policy_from_env,
@@ -48,8 +52,9 @@ from app.SearchAgent.search_agent import (
     apply_search_filters,
     classify_search_route,
 )
-from src.utils.paper_utils import generate_doc_id, generate_paper_id, generate_result_key
+from src.utils.paper_utils import generate_doc_id, generate_paper_id, generate_result_key, normalize_title
 from src.utils.model_defaults import DEFAULT_SEARCH_MODEL
+from src.utils.search_runs import record_search_run
 
 logger = logging.getLogger(__name__)
 
@@ -528,6 +533,15 @@ class SearchRequest(BaseModel):
     max_references_per_paper: int = 10
     use_llm_search: bool = False
     search_context: str = ""
+    criteria: List[str] = Field(
+        default_factory=list,
+        max_length=8,
+        description=(
+            'Short English key phrases a relevant paper must satisfy (task, method, '
+            'dataset, metric, claim). Ranking only: retrieval still uses query, so '
+            'adding criteria reorders candidates without narrowing what is fetched.'
+        ),
+    )
     include_related: bool = Field(default=False, description='Include graph-related papers outside the selected providers.')
     strict_sources: bool = Field(default=False, description='Disable graph expansion and Korean OpenAlex fallback; openalex_korean returns KCI records only.')
 
@@ -545,6 +559,14 @@ class SearchRequest(BaseModel):
         if not sources or any(source not in allowed for source in sources):
             raise ValueError("Unsupported or empty sources")
         return sorted(set(sources))
+
+    @field_validator("criteria")
+    @classmethod
+    def validate_criteria(cls, criteria):
+        cleaned = list(dict.fromkeys(" ".join(item.split()) for item in criteria))
+        if any(not 1 <= len(item) <= 120 for item in cleaned):
+            raise ValueError("Each criterion must be 1-120 characters")
+        return cleaned
 
     @field_validator("sort_by")
     @classmethod
@@ -758,7 +780,7 @@ SEARCH_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 # BUMP THIS STRING when ranking algorithm, result schema, or source list changes.
 # Old cache entries become unreachable (keys differ) and self-resolve within TTL (1h).
-_CACHE_SCHEMA_VERSION = "v9-search-integrity"
+_CACHE_SCHEMA_VERSION = "v12-named-papers"
 
 _search_cache: Dict[str, Dict[str, Any]] = {}
 _cache_lock = threading.Lock()
@@ -877,6 +899,8 @@ def _compute_cache_key(query: str, sources: List[str], filters: Dict[str, Any]) 
         "author": filters.get("author"),
         "category": filters.get("category"),
         "sort_by": filters.get("sort_by", "relevance"),
+        # Criteria reorder the same candidates, so they are part of the answer.
+        "criteria": filters.get("criteria") or [],
         "include_related": filters.get("include_related", False),
         "strict_sources": filters.get("strict_sources", False),
         "fast_mode": filters.get("fast_mode", False),
@@ -1230,11 +1254,130 @@ _MIN_BUDGET_FOR_GRAPHRAG = 18
 
 _MIN_BUDGET_FOR_HYDE_HARD = 28
 _MAX_RANKING_CANDIDATES = 80
+_EXPECTED_TIMEOUT = 6  # reading the request runs beside analysis and must not hold the search
+_NAMED_TIMEOUT = 12  # looking up what it names runs beside the source search
+_NAMED_PAPERS = 10  # most papers a lookup adds: named titles, then the author's
 
 
 def _remaining_budget(start_time: float, total_budget: int = _SEARCH_TIMEOUT) -> float:
     """Return remaining monotonic budget for the current search request."""
     return max(0.0, total_budget - (time.monotonic() - start_time))
+
+
+def _non_english(query: str) -> bool:
+    return any(ord(ch) > 127 and ch.isalpha() for ch in query)
+
+
+def _citations(paper: Dict[str, Any]) -> int:
+    try:
+        return int(float(paper.get("citations") or 0))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def _named_papers(
+    expected: Dict[str, Any], limit: int, deadline: float, stop_event: threading.Event
+) -> Dict[str, Any]:
+    """Fetch what the request names: the papers by title, the author's work on the subject.
+
+    A topic search retrieves by the words typed, so it rarely returns the paper a
+    nickname or description points at. A proposed title is trusted only when a real
+    paper carries exactly that title; the most cited one is the one people mean.
+    At most ``limit`` papers come back, named titles first.
+    """
+    searcher = search_agent.openalex_searcher
+    budget = {"deadline": deadline, "stop_event": stop_event}
+    attempts: List[Dict[str, Any]] = []
+    titles: List[Dict[str, Any]] = []
+    for title in expected.get("titles") or []:
+        wanted = normalize_title(title)
+        if not wanted:
+            continue
+        # By identifier first: that lookup is free and exact, while a title search
+        # spends the daily OpenAlex budget every source shares.
+        identifier = (expected.get("arxiv") or {}).get(title)
+        paper = searcher.work_by_doi(f"10.48550/arXiv.{identifier}", **budget) if identifier else None
+        if not paper or normalize_title(paper.get("title", "")) != wanted:
+            exact = [
+                hit for hit in searcher.search_by_title(title, 5, attempts=attempts, **budget)
+                if normalize_title(hit.get("title", "")) == wanted
+            ]
+            paper = max(exact, key=_citations) if exact else None
+        if paper:
+            titles.append(paper)
+    author: List[Dict[str, Any]] = []
+    room = limit - len(titles)
+    author_searched = bool(expected.get("author") and expected.get("topic") and room > 0)
+    if author_searched:
+        author = searcher.search(
+            expected["topic"], room, author=expected["author"], attempts=attempts, **budget
+        )
+    return {
+        "titles": titles,
+        "author": author,
+        "author_searched": author_searched,
+        # A refused or timed-out search returns nothing, exactly like no match.
+        "failed": any(receipt.get("status") in ("error", "timeout") for receipt in attempts),
+    }
+
+
+def _failed_sources(source_modes: Dict[str, Any]) -> Dict[str, str]:
+    """The sources whose outcome was a failure, with that outcome."""
+    words = ("error", "timeout", "circuit", "reject", "capacity")
+    return {
+        source: str(mode) for source, mode in source_modes.items() if any(word in str(mode).lower() for word in words)
+    }
+
+
+def _named_first(ranked: List[Dict[str, Any]], titles: List[str], author_papers: List[Dict[str, Any]]) -> bool:
+    """Move the papers a request names to the front, then the named author's papers.
+
+    Returns whether ``ranked`` held any of them.
+
+    Each named title leads with its most cited exact match only: unrelated papers
+    reuse famous titles, and those stay where relevance put them.
+    """
+    wanted = {normalize_title(title): index for index, title in enumerate(titles)}
+    lead: Dict[str, Dict[str, Any]] = {}
+    for paper in ranked:
+        title = normalize_title(paper.get("title", ""))
+        if title in wanted and (title not in lead or _citations(paper) > _citations(lead[title])):
+            lead[title] = paper
+    first = {id(paper): wanted[title] for title, paper in lead.items()}
+    by_author = {normalize_title(paper.get("title", "")) for paper in author_papers}
+
+    def order(paper):
+        if id(paper) in first:
+            return (0, first[id(paper)])
+        return (1, 0) if normalize_title(paper.get("title", "")) in by_author else (2, 0)
+
+    ranked.sort(key=order)
+    return bool(ranked) and order(ranked[0]) < (2, 0)
+
+
+def _ranking_queries(query: str, criteria: List[str], analysis: Optional[Dict[str, Any]]) -> Tuple[str, str]:
+    """Return ``(ranking_query, lexical_query)`` for the ranker.
+
+    Retrieval keeps using ``query`` alone; criteria only reorder what came back.
+    BM25 splits on whitespace against English titles and abstracts, so a query
+    written in another script matches nothing, scores every candidate zero and
+    drops out of the fusion. For those queries the analyzer's English terms are
+    appended. English queries are left untouched: there is no gap to close, and
+    expanding them was not shown to help.
+    """
+    ranking_query = f"{query} ({'; '.join(criteria)})" if criteria else query
+    terms = [query, *criteria]
+    if (_non_english(query) and analysis
+            and not analysis.get("analysis_status") and analysis.get("confidence", 0) >= 0.8):
+        keywords = analysis.get("keywords")
+        terms += [k for k in keywords if isinstance(k, str)] if isinstance(keywords, list) else []
+        source_queries = analysis.get("source_queries")
+        default = source_queries.get("default") if isinstance(source_queries, dict) else None
+        if isinstance(default, str):
+            terms.append(default)
+    if len(terms) == 1:
+        return ranking_query, query
+    return ranking_query, " ".join(dict.fromkeys(" ".join(terms).lower().split()))
 
 
 def _ranking_candidate_cap(max_results: int) -> int:
@@ -1911,6 +2054,7 @@ async def search_papers(
             "fast_mode",
             "use_llm_search",
             "search_context",
+            "criteria",
             "include_related",
             "strict_sources",
         )
@@ -1943,6 +2087,15 @@ async def search_papers(
     search_query = request.query
     route = classify_search_route(request.query)
     cached_metadata = {}
+    interpretation = None  # how the ranker read the request; None when ranking did not run
+    expected = {}  # papers, author and subject the request names; empty when not read
+    # What the lookup of those found.
+    named = {"titles": [], "author": [], "author_searched": False, "failed": False}
+    expected_task = named_task = None
+    failed = {}  # optional steps that did not finish: name -> how
+    pinned = []  # normalized titles of the confirmed papers that belong in front
+    degradation = []
+    outcome = "failed"  # until a response exists
     finalization_drops = collections.Counter()
 
     def _record_timing(name, elapsed):
@@ -1972,6 +2125,62 @@ async def search_papers(
             if aggregate and aggregate != name:
                 _record_timing(aggregate, elapsed)
 
+    def record_run():
+        """Leave one ledger row: states and counts, never the words searched for."""
+        placed = {}
+        papers = [paper for group in results.values() for paper in group]
+        for paper in sorted(papers, key=_citations):  # of one title, the most cited is the one meant
+            if paper.get("_rank") is not None:
+                placed[normalize_title(paper.get("title", ""))] = paper["_rank"] + 1
+        understood = analysis or {}
+        intent = understood.get("intent")  # written by the model: only a known value may pass
+        record_search_run(
+            {
+                "ts": round(time.time(), 3),
+                "channel": "conversation" if http_request is None else "mcp" if capture_context() else "web",
+                "status": "abandoned" if disconnected.is_set() else outcome,
+                "fast": request.fast_mode,
+                "route": route["kind"],
+                "sort": request.sort_by,
+                "cache_hit": cache_hit,
+                "elapsed_ms": int((time.monotonic() - started) * 1000),
+                "results": len(papers),
+                "sources": {source: len(group) for source, group in results.items()},
+                "failed_sources": {
+                    source: mode
+                    for source, mode in _failed_sources(source_metadata.get("modes", {})).items()
+                    if mode != "identity_rejected"  # it answered: the paper asked for is not there
+                },
+                "analysis": understood.get("analysis_status") or modes.get("query_analysis_mode"),
+                "intent": intent if isinstance(intent, str) and intent in NORMALIZED_INTENTS else None,
+                "confidence": understood.get("confidence"),
+                "reading": modes.get("search_expected_mode") or ("ok" if expected else "skipped"),
+                "titles": len(expected.get("titles") or []),
+                "author": bool(expected.get("author")),
+                "topic_used": bool(expected.get("topic"))
+                and (filters.get("source_queries") or {}).get("openalex") == expected["topic"],
+                "lookup": modes.get("search_named_mode") or ("ok" if named_task else "skipped"),
+                "confirmed": len(named["titles"]),
+                "author_searched": named["author_searched"],
+                "author_papers": len(named["author"]),
+                "ranks": [placed.get(title) for title in pinned],  # None: missing from the answer
+                "ranking": modes.get("ranking_mode"),
+                "variant": modes.get("ranking_variant"),
+                "jev": modes.get("jev_mode"),
+                "hyde": modes.get("hyde_mode"),
+                "graph": modes.get("graphrag_mode"),
+                "degraded": degradation,
+            }
+        )
+
+    async def optional(name, function, timeout):
+        """Run a step the search can do without; None when it did not finish."""
+        try:
+            return await stage(name, function, timeout)
+        except Exception as exc:
+            failed[name] = "fallback_" + type(exc).__name__
+            return None
+
     try:
         _resolve_search_constraints(request, filters)
         cache_key = _compute_cache_key(request.query, sources, filters)
@@ -1985,6 +2194,7 @@ async def search_papers(
         if cached is not None:
             cached_metadata = cached.pop("_metadata", {})
             filters.update(cached_metadata.get('effective_filters', {}))
+            interpretation = cached_metadata.get("interpretation")
             results = cached
             cache_hit = True
             modes.update(
@@ -2008,7 +2218,21 @@ async def search_papers(
                 and _hybrid_ranker is not None
                 and query_analyzer
             ):
-                _warm_hyde(request.query, deadline, stop)
+                _warm_hyde(_ranking_queries(request.query, request.criteria, None)[0], deadline, stop)
+            if (
+                route["kind"] == "topic"
+                and isinstance(query_analyzer, QueryAnalyzer)
+                and not request.fast_mode
+                and not request.use_llm_search
+                and "openalex" in sources
+            ):
+                expected_task = asyncio.ensure_future(
+                    optional(
+                        "search_expected",
+                        partial(expected_papers, query_analyzer, request.query),
+                        _EXPECTED_TIMEOUT,
+                    )
+                )
             if route["kind"] != "topic":
                 guard = True
                 modes["query_analysis_mode"] = "skipped_exact_route"
@@ -2063,6 +2287,21 @@ async def search_papers(
                         filters["source_queries"] = copy.deepcopy(
                             analysis["source_queries"]
                         )
+                if expected_task:
+                    reading = await expected_task
+                    if reading is None:
+                        healthy = False  # a result without it must not be cached as complete
+                        modes["search_expected_mode"] = failed["search_expected"]
+                    else:
+                        expected = copy.deepcopy(reading)
+                if request.author:
+                    expected.pop("author", None)
+                if expected.get("topic"):
+                    source_queries = normalize_source_queries(search_query, filters.get("source_queries"))
+                    if _non_english(source_queries["openalex"]):
+                        # OpenAlex indexes English text; the typed words would match nothing.
+                        # The other sources keep the queries they already had.
+                        filters["source_queries"] = {**source_queries, "openalex": expected["topic"]}
                 filters.update(
                     _deadline=deadline,
                     _stop_event=stop,
@@ -2072,6 +2311,24 @@ async def search_papers(
                 if _router_shutdown.is_set():
                     stop.set()
                     raise SearchCapacityExceeded("search_sources")
+                if filters['sort_by'] == "relevance" and (
+                    expected.get("titles") or (expected.get("author") and expected.get("topic"))
+                ):
+                    named_task = asyncio.ensure_future(
+                        optional(
+                            "search_named",
+                            partial(
+                                _named_papers,
+                                expected,
+                                # Named papers join a source list capped at max_results;
+                                # they must not crowd the topic's own hits out of it.
+                                min(_NAMED_PAPERS, request.max_results // 2),
+                                min(deadline, time.monotonic() + _NAMED_TIMEOUT),
+                                stop,
+                            ),
+                            _NAMED_TIMEOUT,
+                        )
+                    )
                 before = time.monotonic()
                 try:
                     if (
@@ -2120,6 +2377,23 @@ async def search_papers(
                             source_metadata.setdefault("timeouts", {})[source] = True
                             source_metadata.setdefault("modes", {})[source] = "timeout"
                 timings["source_search"] = round(time.monotonic() - before, 3)
+                if named_task:
+                    fetched = await named_task
+                    if fetched is None:
+                        healthy = False  # as above: the next search should try again
+                        modes["search_named_mode"] = failed["search_named"]
+                    else:
+                        named = fetched
+                        # Only titles the lookup confirmed and the request's own filters
+                        # kept: otherwise an unrelated paper of the same name could be
+                        # put first.
+                        confirmed, _ = apply_search_filters(named["titles"], filters)
+                        pinned = [normalize_title(paper.get("title", "")) for paper in confirmed]
+                        if named["failed"]:
+                            # Like any source that failed: say so, cache only briefly.
+                            modes["search_named_mode"] = "provider_error"
+                            source_metadata["partial"] = True
+                        results["openalex"] = named["titles"] + named["author"] + list(results.get("openalex", []))
                 results = finalize(results)
                 if (
                     not request.fast_mode
@@ -2177,11 +2451,15 @@ async def search_papers(
                             and route["kind"] == "topic"
                             and _remaining_budget(started) >= _MIN_BUDGET_FOR_HYDE_HARD
                         )
+                        ranking_query, lexical_query = _ranking_queries(
+                            request.query, request.criteria, analysis
+                        )
                         ranked = await stage(
                             "search_rank",
                             partial(
                                 _hybrid_ranker.rank_papers,
-                                query=request.query,
+                                query=ranking_query,
+                                lexical_query=lexical_query,
                                 papers=copy.deepcopy(papers),
                                 intent=(analysis or {}).get("intent", "paper_search"),
                                 openai_client=get_openai_client() if hyde else None,
@@ -2206,7 +2484,7 @@ async def search_papers(
                             jev_started = time.monotonic()
                             try:
                                 ranked, jev_modes = await _apply_jev_reranking(
-                                    request.query,
+                                    ranking_query,
                                     ranked,
                                     deadline=deadline,
                                     stop_event=stop,
@@ -2227,8 +2505,35 @@ async def search_papers(
                                 ranking_mode=base_ranking_mode,
                                 ranking_variant=_base_ranking_variant(),
                             )
+                        if route["kind"] == "title":
+                            # A quoted title asks for that paper: it leads, ahead of
+                            # better-cited papers that merely contain the same words.
+                            # Unrelated papers can share a title; the most cited one is
+                            # the one people mean, so recency must not put a namesake first.
+                            wanted = normalize_title(route["value"])
+
+                            def title_order(paper):
+                                if normalize_title(paper.get("title", "")) != wanted:
+                                    return (1, 0)
+                                return (0, -_citations(paper))
+
+                            ranked.sort(key=title_order)
+                        elif (pinned or named["author"]) and _named_first(ranked, pinned, named["author"]):
+                            # Clicks are compared by variant: this order is another one.
+                            # In front, because analytics keeps only the first 128 characters.
+                            modes["ranking_variant"] = "named=1;" + modes["ranking_variant"]
                         _stamp_global_rank(ranked)
                         results = _rebuild_results_from_ranked(ranked, list(results))
+                        interpretation = {
+                            "criteria": request.criteria,
+                            "ranking_query": ranking_query,
+                            "lexical_query": lexical_query,
+                        }
+                        if expected:
+                            interpretation["expected"] = {
+                                **expected,
+                                "fetched": len(named["titles"]) + len(named["author"]),
+                            }
                         modes["hyde_mode"] = "enabled" if hyde else "disabled"
                     except Exception as exc:
                         healthy = False
@@ -2265,13 +2570,7 @@ async def search_papers(
         _stamp_searched_by(results, username)
         total = sum(map(len, results.values()))
         source_modes = source_metadata.get("modes", {})
-        unhealthy = any(source_metadata.get("timeouts", {}).values()) or any(
-            any(
-                word in str(mode).lower()
-                for word in ("error", "timeout", "circuit", "reject", "capacity")
-            )
-            for mode in source_modes.values()
-        )
+        unhealthy = any(source_metadata.get("timeouts", {}).values()) or bool(_failed_sources(source_modes))
         # Pipeline-level health gates caching; a failed source only shortens the TTL.
         cacheable = (healthy and not stop.is_set() and not _current_degradation_markers()
                      and not (unhealthy and filters['sort_by'] != 'relevance'))
@@ -2300,6 +2599,7 @@ async def search_papers(
                 'include_related', 'strict_sources')},
             "executed_query": search_query,
             "executed_queries": executed_queries,
+            "interpretation": interpretation,
             "routing": source_metadata.get("routing", route),
             "filter_drops": drops,
             "save_status": "not_requested",
@@ -2347,6 +2647,7 @@ async def search_papers(
                 "source_errors": source_errors,
                 "executed_query": search_query,
                 "executed_queries": executed_queries,
+                "interpretation": interpretation,
                 "jev_mode": modes.get("jev_mode", "skipped"),
                 "scored_count": modes.get("scored_count", 0),
                 "ranking_mode": modes.get("ranking_mode", "skipped"),
@@ -2453,7 +2754,7 @@ async def search_papers(
                 logger.warning(
                     "[Search analytics] Query event failed: %s", type(exc).__name__
                 )
-        return SearchResponse(
+        response = SearchResponse(
             results=results,
             total=total,
             query_hash=_query_hash(request.query),
@@ -2467,10 +2768,26 @@ async def search_papers(
             metadata=metadata,
             degraded=degradation or None,
         )
+        outcome = "ok"
+        return response
     except SearchCapacityExceeded as exc:
+        outcome = "busy"
         raise _search_capacity_unavailable(exc)
+    except HTTPException:
+        outcome = "invalid"  # the request itself was refused
+        raise
+    except asyncio.CancelledError:
+        outcome = "abandoned"
+        raise
     finally:
         stop.set()
+        try:
+            record_run()
+        except Exception as exc:
+            logger.warning("[Search] Run not recorded: %s", type(exc).__name__)
+        for task in (expected_task, named_task):
+            if task is not None and not task.done():
+                task.cancel()  # left behind by an early exit; nothing reads it now
         if observer is not None and not save_accepted:
             observer_closed.set()
             observer.cancel()

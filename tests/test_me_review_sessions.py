@@ -41,6 +41,7 @@ def harness(tmp_path, monkeypatch):
         "review_reregistered": _session("alice", "stale-incarnation", "2026-10-31T14:00:00"),
     }
     monkeypatch.setattr(me, "review_sessions", sessions)
+    monkeypatch.setattr(me, "list_persisted_review_sessions", lambda: {})
 
     app = FastAPI()
     app.include_router(me.router)
@@ -95,3 +96,20 @@ def test_created_at_is_serialized_as_utc():
     naive = _utc_iso("2026-10-31T19:13:41")
     assert naive.endswith("+00:00")
 
+
+
+def test_review_pages_merge_old_workspaces_and_current_status(harness, monkeypatch):
+    client, _ = harness
+    older = dict(me.review_sessions["review_new"], created_at="2025-01-01T00:00:00", mode="full")
+    monkeypatch.setattr(me, "list_persisted_review_sessions", lambda: {
+        "archived_report": older,
+        "review_old": dict(older, status="interrupted"),
+        "foreign": me.review_sessions["review_bob"],
+    })
+    page = client.get("/api/me/review-sessions?offset=1&limit=2").json()
+    assert page["total"] == 3
+    assert [(s["session_id"], s["status"]) for s in page["sessions"]] == [
+        ("review_old", "processing"), ("archived_report", "completed")
+    ]
+    assert page["sessions"][1]["mode"] == "full"
+    assert client.get("/api/me/review-sessions?offset=-1").status_code == 422

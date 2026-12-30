@@ -36,93 +36,13 @@
   box-shadow: var(--card-shadow-hover);
 }
 
-/* Mode toggle */
-.search-mode-toggle {
-  display: flex;
-  align-items: center;
-  background: var(--wov-04);
-  border-radius: 10px;
-  padding: 2px;
-  flex-shrink: 0;
-}
-
-.mode-btn {
-  background: transparent;
-  border: none;
-  color: var(--text-faint);
-  font-size: 12px;
-  font-weight: 500;
-  padding: 6px 10px;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  white-space: nowrap;
-  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
-}
-
-.mode-btn:hover {
-  color: var(--text-muted);
-}
-
-.mode-btn.active {
-  background: var(--wov-10);
-  color: var(--text-soft);
-}
-
-.mode-btn-light.active {
-  background: rgba(99, 102, 241, 0.2);
-  color: var(--indigo);
-}
-
-.mode-btn.disabled-hint:not(.active) {
-  opacity: 0.5;
-}
-
-.search-divider {
-  width: 1px;
-  height: 24px;
-  background: var(--wov-08);
-  flex-shrink: 0;
-  margin: 0 4px;
-}
-
-/* LightRAG mode select */
-.lightrag-mode-select {
-  background: rgba(99, 102, 241, 0.1);
-  border: 1px solid rgba(99, 102, 241, 0.2);
-  color: var(--indigo);
-  font-size: 11px;
-  font-weight: 500;
-  padding: 4px 8px;
-  border-radius: 6px;
-  cursor: pointer;
-  outline: none;
-  flex-shrink: 0;
-  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
-  appearance: none;
-  -webkit-appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='%23a5b4fc' d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 6px center;
-  padding-right: 20px;
-}
-
-.lightrag-mode-select:hover {
-  border-color: rgba(99, 102, 241, 0.4);
-}
-
-.lightrag-mode-select option {
-  background: var(--bg-elev);
-  color: var(--text-soft);
-}
-
 .search-input {
   flex: 1;
   padding: 0;
   border: none;
   border-radius: 0;
   font-size: 16px;
-  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
   background: transparent;
   color: var(--text-hi);
   outline: none;
@@ -197,7 +117,7 @@
   justify-content: center;
   gap: 6px;
   animation: guidance-in 0.2s ease-out, guidance-out 0.4s ease-in 2.6s forwards;
-  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 /* Errors stay put; only the transient hint fades out. */

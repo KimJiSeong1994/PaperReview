@@ -209,6 +209,22 @@ describe('AdminMcpReport', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('network down');
   });
 
+  it('drops a previous period when the new report fails and retries the selected filter', async () => {
+    vi.mocked(fetchAdminMcpReport).mockImplementationOnce(() => response(REPORT))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockImplementationOnce(() => response({ ...REPORT, attention_jobs: [
+        { record: 75, name: 'deep_review', status: 'failed', started_at: null, updated_at: '2026-09-06T03:00:00Z' },
+      ] }));
+    render(<AdminMcpReport />);
+    await waitForDaily();
+    fireEvent.click(screen.getByRole('checkbox', { name: '관리자 계정 포함' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('offline');
+    expect(screen.queryByRole('heading', { name: '일별 사용' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+    expect(await screen.findByText('#75')).toBeInTheDocument();
+    expect(fetchAdminMcpReport).toHaveBeenLastCalledWith(28, true, expect.any(AbortSignal));
+  });
+
   it('requests internal accounts only when the toggle is selected', async () => {
     vi.mocked(fetchAdminMcpReport).mockImplementation(() => response(REPORT));
     render(<AdminMcpReport />);

@@ -22,6 +22,7 @@ router = APIRouter(prefix="/api", tags=["share"])
 
 # ── Pydantic models ───────────────────────────────────────────────────
 
+
 class CreateShareRequest(BaseModel):
     expires_in_days: Optional[int] = 30
 
@@ -35,10 +36,18 @@ class CreateShareResponse(BaseModel):
 
 # ── Sensitive fields to strip from public response ────────────────────
 
-_STRIP_FIELDS = {"workspace_path", "session_id", "username"}
+_STRIP_FIELDS = {
+    "workspace_path",
+    "session_id",
+    "username",
+    "source_conversation_ids",
+    "manual_conversation_id",
+    "curriculum_origin",
+}
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────
+
 
 @router.post("/bookmarks/{bookmark_id}/share")
 async def create_share_link(

@@ -6,6 +6,8 @@ OpenAlex REST API를 통한 학술 논문 검색 (무료, API 키 불필요)
 import logging
 import hashlib
 import json
+import os
+import re
 import time
 import requests
 from typing import List, Dict, Any, Optional
@@ -30,6 +32,11 @@ class OpenAlexSearcher:
             "User-Agent": "PaperReviewAgent/1.0 (mailto:paperreviewagent@example.com)",
             "Accept": "application/json",
         }
+        key = os.getenv("OPENALEX_API_KEY")
+        if key:
+            # Without a key every caller on this IP shares 100 searches a day; a free
+            # key allows 1,000. A header keeps the key out of logged request URLs.
+            self.headers["Authorization"] = f"Bearer {key}"
         self.session = requests.Session()
         self.session.headers.update(self.headers)
 
@@ -248,18 +255,44 @@ class OpenAlexSearcher:
         query: str,
         max_results: int = 10,
         *,
+        author: Optional[str] = None,
         deadline=None,
         stop_event=None,
         attempts=None,
     ) -> List[Dict[str, Any]]:
+        # An author filter applied only after the fact empties the page: the top
+        # hits for a topic are rarely by the requested person. ``,`` ``|`` ``:``
+        # are operators in OpenAlex filter syntax, so they never reach it.
+        name = " ".join(re.sub(r"[^\w\s.'-]", " ", author or "").split())
         return self._search_requests(
             query,
             max_results,
-            [None],
+            [f"raw_author_name.search:{name}" if name else None],
             deadline=deadline,
             stop_event=stop_event,
             attempts=attempts,
         )
+
+    def work_by_doi(self, doi: str, *, deadline=None, stop_event=None) -> Optional[Dict[str, Any]]:
+        """Fetch the one work a DOI names, or None.
+
+        OpenAlex does not charge a single-work lookup against the daily budget, so
+        this still answers after searches are refused.
+        """
+        deadline = deadline if deadline is not None else time.monotonic() + 10
+        try:
+            self._rate_limiter.wait(deadline=deadline, stop_event=stop_event)
+            response = self.session.get(
+                f"{self.base_url}/https://doi.org/{doi}",
+                timeout=min(10, max(0.1, deadline - time.monotonic())),
+            )
+            response.raise_for_status()
+            work = response.json()
+        except (requests.RequestException, ValueError, TimeoutError) as error:
+            logger.debug("openalex_work_by_doi_failed: %s", type(error).__name__)
+            return None
+        # An error body is JSON too; only a work has a title.
+        return self._parse_paper(work) if isinstance(work, dict) and work.get("display_name") else None
 
     @log_search_operation("OpenAlex Title")
     def search_by_title(

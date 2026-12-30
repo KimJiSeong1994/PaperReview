@@ -16,7 +16,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-ENDPOINTS = ("/api/admin/conversations/stats", "/api/admin/souls/stats", "/api/admin/llm-usage")
+ENDPOINTS = ("/api/admin/conversations/stats", "/api/admin/souls/stats", "/api/admin/llm-usage", "/api/admin/search-runs")
 NOW = datetime.now(timezone.utc)
 SECRET = "SECRET-7f3a"
 
@@ -117,6 +117,8 @@ def test_conversation_stats_empty_db_is_zero_not_error(client, auth_headers):
     assert body["error_rate"] is None
     assert len(body["daily"]) == 28 and all(d["user_turns"] == 0 for d in body["daily"])
     assert body["reviews"]["verification"]["verified_ratio"] is None
+    assert body["source_continuity"]["exact_match_ratio"] is None
+    assert body["qualified_searches"]["selection_supported_ratio"] is None
     assert body["latency"] == [] and body["intents"] == []
     assert "metric_definitions" in body
 
@@ -199,11 +201,93 @@ def test_conversation_stats_review_modes_and_verification(client, auth_headers, 
     reviews = _stats(client, auth_headers)["reviews"]
     assert reviews["started"] == 3
     assert reviews["by_mode"] == {"fast": 2, "full": 1} and reviews["mode_missing"] == 1
-    assert reviews["outcomes"] == {"completed": 1, "failed": 0, "running": 0, "unknown": 2}
+    assert reviews["outcomes"] == {"completed": 1, "failed": 0, "interrupted": 0, "running": 0, "unknown": 2}
     assert reviews["verification"] == {
-        "sessions_with_claims": 1, "claims": 5, "verified": 3, "partially_verified": 1,
-        "unverified": 0, "contradicted": 1, "verified_ratio": 0.6,
+        "sessions_with_claims": 1, "claims": 5, "verifiable_claims": 5, "interpretive_claims": 0,
+        "verified": 3, "partially_verified": 1, "unverified": 0, "contradicted": 1,
+        "verified_ratio": 0.6, "supported_ratio": 0.8,
+        "verification_methods": {"legacy_unknown": 5},
     }
+
+
+def test_conversation_stats_uses_durable_review_status_and_verifiable_denominator(
+    client, auth_headers, conv_db,
+):
+    from routers.deps import storage
+
+    failed_sid, stopped_sid, live_sid, full_sid = (
+        f"review_20261101_130000_{letter * 8}" for letter in "defa"
+    )
+    ws = Path(storage.WORKSPACE_DIR)
+    for sid, status in ((failed_sid, "failed"), (stopped_sid, "analyzing"), (live_sid, "analyzing")):
+        (ws / sid).mkdir(parents=True)
+        (ws / sid / "metadata.json").write_text(json.dumps({"status": status}))
+    (ws / full_sid / "verifications").mkdir(parents=True)
+    (ws / full_sid / "metadata.json").write_text(json.dumps({"status": "completed"}))
+    (ws / full_sid / "verifications" / "claims_20261101.json").write_text(json.dumps({"claims": [
+        {"claim_type": "quantitative", "verification_status": "verified", "verification_method": "exact_match"},
+        {"claim_type": "interpretive", "verification_status": None},
+        {"claim_type": "factual", "verification_status": None},
+    ]}))
+    storage.review_sessions[live_sid] = {"status": "analyzing"}
+    cid = _conv(conv_db, "a", "inc-a")
+    for sid, mode in ((failed_sid, "fast"), (stopped_sid, "fast"), (live_sid, "fast"), (full_sid, "full")):
+        _turn(conv_db, cid, "assistant", _ago(hours=1), intent="review", blocks=[_review_block(sid, mode)])
+    try:
+        reviews = _stats(client, auth_headers)["reviews"]
+    finally:
+        storage.review_sessions.pop(live_sid, None)
+    assert reviews["outcomes"] == {
+        "completed": 1, "failed": 1, "interrupted": 1, "running": 1, "unknown": 0,
+    }
+    assert reviews["verification"] == {
+        "sessions_with_claims": 1, "claims": 3, "verifiable_claims": 2, "interpretive_claims": 1,
+        "verified": 1, "partially_verified": 0, "unverified": 1, "contradicted": 0,
+        "verified_ratio": 0.5, "supported_ratio": 0.5,
+        "verification_methods": {"exact_match": 1, "legacy_unknown": 1},
+    }
+
+
+def test_conversation_stats_counts_exact_source_ids_and_fit_metadata_without_text(
+    client, auth_headers, conv_db,
+):
+    cid = _conv(conv_db, "a", "inc-a")
+    t = _ago(hours=1)
+    _turn(conv_db, cid, "user", t, blocks=["legacy-scalar"])
+    _turn(conv_db, cid, "assistant", t, intent="chat", blocks=[7])
+    _turn(conv_db, cid, "user", t, content=SECRET, blocks=[
+        {"type": "research_ref", "kind": "bookmark", "id": "private-bookmark"},
+    ])
+    _turn(conv_db, cid, "assistant", t, intent="answer_from_bookmarks", blocks=[
+        {"type": "bookmark_refs", "bookmarks": [{"id": "private-bookmark", "title": SECRET}]},
+    ])
+    _turn(conv_db, cid, "user", t, content=SECRET, blocks=[
+        {"type": "research_ref", "kind": "review", "id": "private-review"},
+    ])
+    _turn(conv_db, cid, "assistant", t, intent="answer_from_review", blocks=[
+        {"type": "review_ref", "session_id": "different-review", "title": SECRET},
+    ])
+    _turn(conv_db, cid, "assistant", t, intent="search", blocks=[{
+        "type": "search_results", "query": SECRET, "summary_paper_indices": [1, 2, 3],
+        "fit_verdicts": {"1": "yes", "2": "partial", "3": "no"},
+    }])
+    _turn(conv_db, cid, "user", t, content=SECRET)
+    _turn(conv_db, cid, "assistant", t, intent="answer")
+    body = _stats(client, auth_headers)
+    assert body["source_continuity"] == {
+        "requests": 2, "completed_answers": 2, "exact_matches": 1, "unresolved": 1,
+        "exact_match_ratio": 0.5,
+        "by_kind": {
+            "bookmark": {"requests": 1, "exact_matches": 1},
+            "review": {"requests": 1, "exact_matches": 0},
+        },
+    }
+    assert body["qualified_searches"] == {
+        "searches": 1, "selected_papers": 3, "selected_yes": 1, "selected_partial": 1,
+        "selected_no": 1, "followup_answers": 1, "selection_supported_ratio": round(2 / 3, 3),
+    }
+    assert SECRET not in json.dumps(body)
+    assert "private-bookmark" not in json.dumps(body) and "private-review" not in json.dumps(body)
 
 
 def test_conversation_stats_ignores_unsafe_session_id(client, auth_headers, conv_db, monkeypatch):
@@ -363,6 +447,7 @@ def test_llm_usage_aggregates_window_and_skips_malformed(client, auth_headers, t
         {"ts": now, "stage": "fast_review", "model": "m1", "prompt_tokens": 50, "completion_tokens": 5},
         {"ts": now, "stage": "assistant_stream", "model": "m2", "prompt_tokens": 7, "completion_tokens": 3},
         {"ts": now - 40 * 86400, "stage": "old", "model": "m1", "prompt_tokens": 999, "completion_tokens": 999},
+        {"ts": now + 86400, "stage": "future", "model": "m1", "prompt_tokens": 999, "completion_tokens": 999},
         {"ts": "yesterday", "stage": "bad_ts", "model": "m1", "prompt_tokens": 1},
     ]
     ledger.write_text("\n".join(json.dumps(r) for r in rows) + "\n{not json\n")
@@ -371,11 +456,116 @@ def test_llm_usage_aggregates_window_and_skips_malformed(client, auth_headers, t
     assert body["available"] is True and body["ledger"]["malformed_lines"] == 1
     assert body["totals"] == {"calls": 3, "prompt_tokens": 157, "completion_tokens": 18, "cached_tokens": 40}
     assert body["by_stage"] == [
-        {"stage": "fast_review", "model": "m1", "calls": 2, "prompt_tokens": 150, "completion_tokens": 15},
+        {"stage": "fast_review", "model": "m1", "calls": 2, "prompt_tokens": 150, "completion_tokens": 15,
+         "cached_tokens": 40},
         {"stage": "assistant_stream", "model": "m2", "calls": 1, "prompt_tokens": 7, "completion_tokens": 3},
     ]
     assert sum(d["prompt_tokens"] for d in body["daily"]) == 157
     assert body["coverage"]["unrecorded_stages"] == ["claim_verification"]
+    assert all(row["stage"] != "future" for row in body["by_stage"])
+    assert datetime.fromisoformat(body["ledger"]["last_at"]) < NOW + timedelta(minutes=1)
+
+
+# ── Search runs ──────────────────────────────────────────────────────
+
+
+def _run(**fields):
+    return {"ts": NOW.timestamp(), "channel": "web", "status": "ok", "cache_hit": False, "elapsed_ms": 1000,
+            "results": 5, "analysis": "unified_llm", "reading": "ok", "titles": 0, "author_searched": False, "lookup": "skipped", "confirmed": 0,
+            "author_papers": 0, "ranks": [], "degraded": [], "failed_sources": {}, **fields}
+
+
+def test_search_runs_without_records_are_unavailable_not_zero(client, auth_headers, tmp_path, monkeypatch):
+    from src.utils import search_runs
+
+    monkeypatch.setattr(search_runs, "LEDGER_PATH", tmp_path / "none.jsonl")
+    monkeypatch.setenv("ANALYTICS_DB_PATH", str(tmp_path / "none.db"))
+    body = _stats(client, auth_headers, "/api/admin/search-runs")
+    assert body["available"] is False and body["clicks"] is None and "searches" not in body
+
+
+def test_search_runs_count_what_was_confirmed_and_placed(client, auth_headers, tmp_path, monkeypatch):
+    from src.analytics.first_party import AppAnalyticsEvent, record_app_analytics_event
+    from src.utils import search_runs
+
+    rows = [
+        _run(titles=2, lookup="ok", confirmed=2, ranks=[2, 1], elapsed_ms=3000),
+        _run(titles=2, lookup="ok", confirmed=2, ranks=[1, 7], elapsed_ms=2000),
+        _run(titles=1, lookup="ok", confirmed=1, ranks=[None], channel="mcp"),
+        _run(titles=1, author_searched=True, lookup="provider_error", degraded=["search_named_mode:provider_error"]),
+        _run(titles=1, author_searched=True, lookup="ok", author_papers=3),
+        _run(analysis="low_confidence_original_query",
+             degraded=["query_analysis_mode:original_query_fallback_returned"]),
+        _run(reading="fallback_TimeoutError", results=0, degraded=["search_expected_mode:fallback_TimeoutError"]),
+        _run(cache_hit=True, reading="skipped", elapsed_ms=1, degraded=["source_incomplete"]),
+        _run(degraded=["source_incomplete"], failed_sources={"connected_papers": "error"}),
+        _run(status="failed", degraded=["never shown"]),
+        _run(ts=(NOW - timedelta(days=40)).timestamp()),
+    ]
+    ledger = tmp_path / "runs.jsonl"
+    ledger.write_text("\n".join(json.dumps(row) for row in rows) + "\n{not json\n")
+    monkeypatch.setattr(search_runs, "LEDGER_PATH", ledger)
+    analytics = tmp_path / "analytics.db"
+    monkeypatch.setenv("ANALYTICS_DB_PATH", str(analytics))
+    for name, payload in (
+        # As long as production's: analytics cuts the value at 128 characters.
+        ("search", {"search_id": "s1", "ranking_variant": "named=1;ce_w=0.0;jev=" + "x" * 120}),
+        ("paper_select", {"search_id": "s1", "rank": 1}),
+        ("search", {"search_id": "s2", "ranking_variant": "ce_w=0.0"}),
+        ("paper_select", {"search_id": "s2", "rank": 9}),
+        ("paper_select", {"search_id": "s2", "rank": 4}),
+        ("search", {"search_id": "s3", "ranking_variant": "ce_w=0.0"}),
+        ("search", {"search_id": "s4"}),  # failed or not academic: nothing was ranked
+        ("paper_select", {"search_id": "gone", "rank": 1}),
+    ):
+        record_app_analytics_event(analytics, AppAnalyticsEvent(None, "client_1234", "session_1234", name, "/", payload))
+
+    body = _stats(client, auth_headers, "/api/admin/search-runs")
+
+    assert body["malformed_lines"] == 1
+    assert body["outcomes"] == {"ok": 9, "failed": 1} and body["channels"] == {"web": 9, "mcp": 1}
+    assert body["searches"] == {"total": 9, "cached": 1, "empty": 1, "degraded": 2, "source_missing": 1}
+    assert body["elapsed_ms"] == {"p50": 1000, "p95": 3000}  # a cached answer says nothing about speed
+    assert body["reading"] == {"run": 8, "failed": 1}
+    assert body["lookup"] == {
+        "run": 5, "failed": 1, "titles": 6, "confirmed": 5, "authors": 1, "authors_found": 1, "pinned": 5, "led": 3,
+    }
+    assert {item["marker"] for item in body["problems"]} == {
+        "search_named_mode:provider_error", "search_expected_mode:fallback_TimeoutError", "connected_papers:error",
+    }
+    assert body["clicks"] == {
+        "named": {"impressions": 1, "ctr_at_1": 1.0, "ctr_at_5": 1.0, "mrr_at_10": 1.0},
+        "other": {"impressions": 2, "ctr_at_1": 0.0, "ctr_at_5": 0.5, "mrr_at_10": 0.125},
+    }
+
+
+def test_search_runs_of_a_single_search_are_numbers(client, auth_headers, tmp_path, monkeypatch):
+    from src.analytics.first_party import AppAnalyticsEvent, record_app_analytics_event
+    from src.utils import search_runs
+
+    analytics = tmp_path / "analytics.db"
+    monkeypatch.setenv("ANALYTICS_DB_PATH", str(analytics))
+    record_app_analytics_event(  # a search that failed: nothing was ranked, so nothing could be clicked
+        analytics, AppAnalyticsEvent(None, "client_1234", "session_1234", "search", "/", {"search_id": "s1"})
+    )
+
+    ledger = tmp_path / "runs.jsonl"
+    ledger.write_text(json.dumps(_run(lookup="ok")) + "\n")
+    monkeypatch.setattr(search_runs, "LEDGER_PATH", ledger)
+    body = _stats(client, auth_headers, "/api/admin/search-runs")
+    counts = [*body["searches"].values(), *body["reading"].values(), *body["lookup"].values()]
+    assert all(type(count) is int for count in counts)
+    assert body["clicks"]["other"]["impressions"] == 0
+
+
+def test_project_counts_are_scoped_to_account_incarnation(conv_db):
+    conv_db.write_project("alice", "current", {"name": "one"})
+    conv_db.write_project("alice", "current", {"name": "two"})
+    conv_db.write_project("alice", "old", {"name": "old"})
+    conv_db.write_project("bob", "only", {"name": "other"})
+    assert conv_db.project_counts_by_owner() == {
+        ("alice", "current"): 2, ("alice", "old"): 1, ("bob", "only"): 1,
+    }
 
 
 # ── Schema ───────────────────────────────────────────────────────────
@@ -385,3 +575,16 @@ def test_conversation_db_has_turns_created_index(conv_db):
     with sqlite3.connect(conv_db._db_path) as conn:
         names = [r[1] for r in conn.execute("PRAGMA index_list(turns)")]
     assert "idx_turns_created" in names
+
+
+def test_source_matching_stops_at_next_question_and_counts_last_retry(client, auth_headers, conv_db):
+    cid = _conv(conv_db, "a", "inc-a")
+    t = _ago(hours=1)
+    ref = [{"type": "research_ref", "kind": "review", "id": "same-id"}]
+    answer = [{"type": "review_ref", "session_id": "same-id"}]
+    _turn(conv_db, cid, "user", t, blocks=ref)
+    _turn(conv_db, cid, "user", t, blocks=ref)
+    _turn(conv_db, cid, "assistant", t, status="error", intent="answer_from_review")
+    _turn(conv_db, cid, "assistant", t, blocks=answer, intent="answer_from_review")
+    source = _stats(client, auth_headers)["source_continuity"]
+    assert source["requests"] == 2 and source["exact_matches"] == 1 and source["completed_answers"] == 1

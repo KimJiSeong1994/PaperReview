@@ -117,7 +117,18 @@ def test_exact_day_retention_excludes_unfinished_days(client, auth_headers, conv
     assert result['retention'] == [
         dict(day=1, eligible=3, returned=1, pending=1, rate=0.3333),
         dict(day=7, eligible=2, returned=1, pending=2, rate=0.5),
+        dict(day=30, eligible=0, returned=0, pending=4, rate=None),
     ]
+
+
+def test_short_window_explains_immature_retention_cohorts(client, auth_headers, conv_db):
+    cid = account(conv_db, 'week-user', days_ago=7)
+    message(conv_db, cid, 6)
+    result = stats(client, auth_headers, 7)
+    by_day = {row['day']: row for row in result['retention']}
+    assert by_day[1]['eligible'] == 1
+    assert by_day[7]['eligible'] == 0 and by_day[7]['pending'] == 1
+    assert by_day[30]['eligible'] == 0 and by_day[30]['pending'] == 1
 
 
 def test_invalid_signup_dates_are_reported_not_guessed(client, auth_headers, conv_db):

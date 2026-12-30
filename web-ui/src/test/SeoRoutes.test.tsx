@@ -128,7 +128,7 @@ describe('SEO-sensitive routes', () => {
     // Exactly one <main>. IntroducePage renders its own, but never on "/".
     expect(document.querySelectorAll('main')).toHaveLength(1);
     expect(document.querySelector('main')?.id).toBe('main');
-    expect(document.querySelector('header.app-header')).toBeTruthy();
+    expect(document.querySelector('header.ws-home-top')).toBeTruthy();
     expect(screen.getByRole('banner')).toBeTruthy();
     expect(screen.getByRole('main')).toBeTruthy();
 
@@ -150,10 +150,10 @@ describe('SEO-sensitive routes', () => {
       name: /오늘은 어떤 논문부터 볼까요/,
     })).toBeInTheDocument();
     // The guest home introduces itself next to the mascot, as body text rather than a heading.
-    expect(screen.getByText('집현전이 여러 소스에서 찾아 근거까지 읽어 드려요.')).toBeInTheDocument();
+    expect(screen.getByText('질문을 적거나, 공개 예시에서 답변과 근거를 먼저 살펴보세요.')).toBeInTheDocument();
     expect(screen.getByRole('textbox')).toBeInTheDocument();
-    // Guests see 로그인 in the header where members see 마이페이지.
-    expect(screen.getByRole('button', { name: '로그인' })).toBeInTheDocument();
+    // Guest sign-in and theme controls are part of the workspace navigation.
+    expect(within(screen.getByRole('navigation', { name: '내 기록' })).getByRole('button', { name: '로그인' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '마이페이지' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', {
       name: /집현전이 여러 소스에서 찾아 근거까지 읽어 드려요\./,
@@ -176,12 +176,10 @@ describe('SEO-sensitive routes', () => {
     );
 
     const themeToggle = screen.getByRole('button', { name: '라이트 모드로 전환' });
-    // "/" is a Korean route, so the chrome is Korean. Only the separately
-    // indexed English /introduce/ keeps English labels.
-    const mainNavigation = screen.getByRole('navigation', { name: '주요 메뉴' });
-    const displaySettings = screen.getByRole('group', { name: '화면 설정' });
-    expect(within(mainNavigation).queryByRole('button', { name: '라이트 모드로 전환' })).not.toBeInTheDocument();
-    expect(within(displaySettings).getByRole('button', { name: '라이트 모드로 전환' })).toBe(themeToggle);
+    const navigation = screen.getByRole('navigation', { name: '내 기록' });
+    expect(within(screen.getByRole('banner')).getByRole('link', { name: '소개' })).toHaveAttribute('href', '/ko/introduce/');
+    expect(within(navigation).getByRole('link', { name: '블로그' })).toHaveAttribute('href', '/blog');
+    expect(within(navigation).getByRole('button', { name: '라이트 모드로 전환' })).toBe(themeToggle);
     fireEvent.click(themeToggle);
     expect(document.documentElement).toHaveAttribute('data-theme', 'light');
     expect(localStorage.getItem('theme')).toBe('light');
@@ -231,7 +229,7 @@ Content after the formula.`,
     expect(container.querySelectorAll('.katex').length).toBeGreaterThanOrEqual(2);
   });
 
-  it('hides urban spatial sociology from the blog sidebar only', async () => {
+  it('hides urban spatial sociology from the blog series index only', async () => {
     vi.mocked(fetchBlogPosts).mockResolvedValue({
       data: {
         posts: [{ ...blogPost, category: 'paper-review', published: true }],
@@ -247,16 +245,13 @@ Content after the formula.`,
       </Routes>,
     );
 
-    // The series links now live in the 아티클 시리즈 section at the page
-    // bottom; this still asks the one place series links live.
-    const sidebar = await screen.findByRole('region', { name: '아티클 시리즈' });
-    expect(within(sidebar).getByRole('link', {
-      name: /GNN 논문 리뷰 시리즈/,
-    })).toBeInTheDocument();
-    expect(within(sidebar).getByRole('link', {
-      name: /GraphRAG 논문 리뷰 시리즈/,
-    })).toBeInTheDocument();
-    expect(within(sidebar).queryByRole('link', {
+    const index = await screen.findByRole('region', { name: '아티클 시리즈' });
+    // Titles can overlap. Match an entire heading and check its own destination.
+    for (const [title, id] of [['GNN 논문 리뷰 시리즈', 'gnn'], ['GraphRAG 논문 리뷰 시리즈', 'graphrag']]) {
+      const heading = within(index).getByRole('heading', { name: title });
+      expect(heading.closest('a')).toHaveAttribute('href', `/blog/series/${id}`);
+    }
+    expect(within(index).queryByRole('link', {
       name: /도시공간 사회학 논문 리뷰 시리즈/,
     })).not.toBeInTheDocument();
   });
@@ -305,7 +300,7 @@ Content after the formula.`,
     expect(document.querySelectorAll('main')).toHaveLength(1);
     expect(document.getElementById('claude')).not.toBeNull();
     expect(screen.getByText('How are claims in an AI paper review verified?')).toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: 'See a sample answer' })[0]).toHaveAttribute('href', '/samples/graphrag-vs-rag');
+    expect(screen.getAllByRole('link', { name: 'View sample in Korean' })[0]).toHaveAttribute('href', '/samples/graphrag-vs-rag');
   });
 
   it('serves a separately indexable Korean introduction route', async () => {
@@ -340,10 +335,41 @@ Content after the formula.`,
     expect(document.querySelectorAll('main')).toHaveLength(1);
     expect(document.getElementById('claude')).not.toBeNull();
     expect(screen.getByText(/^정밀 리뷰에서 검증합니다\./)).toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: '무료로 물어보기' })[0]).toHaveAttribute('href', '/');
+    expect(screen.getAllByRole('link', { name: '내 질문 작성하기' })[0]).toHaveAttribute('href', '/');
     expect(screen.getAllByRole('link', { name: '샘플 답변 보기' })[0]).toHaveAttribute('href', '/samples/graphrag-vs-rag');
     expect(screen.queryByText(/검색은 바로 시작할 수 있습니다/)).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: '집현전 샘플 답변' })).toHaveTextContent('GraphRAG가 기존 RAG보다 나은 경우는 언제야?');
+  });
+
+  it.each(['/ko/introduce/', '/introduce/'])('lets guests inspect each cited source and skip to content on %s', async path => {
+    renderWithAuth(path, <App />);
+    const main = await screen.findByRole('main');
+    const skip = screen.getByRole('link', { name: /본문 바로가기|Skip to (?:main )?content/i });
+    expect(skip).toHaveAttribute('href', '#main');
+    expect(main).toHaveAttribute('id', 'main');
+    expect(main).toHaveAttribute('tabindex', '-1');
+    const references = within(main).getByRole('group', { name: /인용 논문|Cited papers/i });
+    const [third, eighth] = within(references).getAllByRole('button');
+    expect(third).toHaveAccessibleName(/3/);
+    expect(eighth).toHaveAccessibleName(/8/);
+    const paper = document.getElementById(third.getAttribute('aria-controls')!)!;
+    expect(paper).toHaveAttribute('aria-live', 'polite');
+    expect(eighth).toHaveAttribute('aria-pressed', 'true');
+    expect(paper).toHaveTextContent('M. Berkan Sesen');
+    expect(within(paper).getByRole('link')).toHaveAttribute('href', 'https://doi.org/10.1101/2025.11.25.25341010');
+    fireEvent.click(third);
+    expect(third).toHaveAttribute('aria-pressed', 'true');
+    expect(eighth).toHaveAttribute('aria-pressed', 'false');
+    expect(paper).toHaveTextContent('Structured Knowledge for Multi-hop QA');
+    expect(within(paper).getByRole('link')).toHaveAttribute('href', 'https://doi.org/10.21203/rs.3.rs-8283065/v1');
+    fireEvent.click(eighth);
+    expect(paper).toHaveTextContent('complex clinical cases');
+    expect(main.querySelector('a[href="#outputs"]')).toBeTruthy();
+    expect(main.querySelector('a[href="#faq"]')).toBeTruthy();
+    expect(main.querySelector('#outputs a[href="https://arxiv.org/pdf/2602.05143v2#page=4"]')).toBeTruthy();
+    expect(main.querySelector('#outputs')!.compareDocumentPosition(main.querySelector('#workflow')!))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(main.querySelectorAll('a[href="/samples/graphrag-vs-rag"]')).toHaveLength(3);
   });
 
   it('supports BlogPage slug mode without first loading the list', async () => {

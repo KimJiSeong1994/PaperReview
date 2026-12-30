@@ -1,26 +1,10 @@
-/* Home workspace: history sidebar / one question + composer + rows, with today's picks beside the composer.
-   One surface (the page), hairline column dividers, one label style, one row anatomy.
-   The composer is the only elevated object. The header is fixed at 70px (App.css). */
-.home-shell {
-  --home-header: 70px;
-  /* Reading-page width, shared with the introduce page (.introduce-page max-width). */
-  --page-max: 1120px;
-  --home-top: 40px;
-  --home-ease: 160ms ease;
-  --home-line: 1px solid var(--wov-08);
-  display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
-  width: 100%;
-  min-height: calc(100vh - var(--home-header));
-  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
-  color: var(--text);
-}
-
+/* Shared workspace controls and the signed-in home. The shell grid and
+   sidebar sizing live in Workspace.css. */
 .home-sidebar,
 .home-main {
   min-width: 0;
   box-sizing: border-box;
-  padding: var(--home-top) 24px 40px;
+  padding: 48px 24px 40px;
   display: flex;
   flex-direction: column;
   gap: 40px;
@@ -269,9 +253,8 @@
 /* ── Sidebar ───────────────────────────────────────────────────────── */
 .home-sidebar {
   position: sticky;
-  top: var(--home-header);
+  top: 0;
   align-self: start;
-  height: calc(100vh - var(--home-header));
   /* The sidebar itself never scrolls: 새 대화 stays on top, the account footer at the bottom,
      and only the history in between scrolls. */
   overflow: hidden;
@@ -421,10 +404,6 @@
 
 /* ── Main ──────────────────────────────────────────────────────────── */
 /* Content column on the left; the picks block sits beside the composer, top-aligned with it. */
-.home-main {
-  padding-top: 96px;
-}
-
 .home-main-inner {
   display: grid;
   grid-template-columns: minmax(0, 720px) 340px;
@@ -444,9 +423,8 @@
   margin-bottom: 14px;
 }
 
-/* Hero sits 40px above the composer; the pull is on the head so the aside's top still meets the composer's. */
+/* Keep the recommendation column aligned with the composer. */
 .home-head { grid-area: head; margin-bottom: -4px; }
-.home-composer { grid-area: ask; }
 .home-tasks { grid-area: rows; }
 .home-continue { grid-area: continue; }
 .home-disclaimer { grid-area: disclaimer; align-self: start; }
@@ -579,18 +557,6 @@
   background: var(--wov-04);
 }
 
-.home-composer-hint {
-  margin-left: auto;
-  font-size: 11.5px;
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
-.home-composer-hint kbd {
-  font-size: 10.5px;
-  color: var(--text-faint);
-}
-
 .home-send {
   flex-shrink: 0;
   display: inline-flex;
@@ -680,374 +646,6 @@
   border-color: var(--wov-20);
 }
 
-/* ── Guest home: two columns (question and samples | replay), no sidebar ── */
-.home-shell.home-shell--guest {
-  display: block;
-}
-
-.home-guest {
-  /* Korean breaks only at spaces and punctuation (no lone "줘" on a line); long English
-     tokens and URLs may still break so nothing overflows. */
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-  display: grid;
-  /* 460 + 40 + 620 = the 1120px page width, between 24px gutters (content-box). */
-  grid-template-columns: minmax(0, 460px) minmax(0, 620px);
-  grid-template-areas:
-    "intro replay"
-    "disclaimer .";
-  grid-template-rows: auto auto;
-  justify-content: center;
-  align-items: start;
-  column-gap: 40px;
-  row-gap: 40px;
-  box-sizing: content-box;
-  max-width: var(--page-max);
-  margin: 0 auto;
-  padding: 48px 24px 56px;
-}
-
-.home-guest-intro {
-  grid-area: intro;
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  min-width: 0;
-}
-
-.home-guest-replay {
-  grid-area: replay;
-  /* As tall as the left column, ending with the last sample card. contain: size keeps the
-     panel's own content out of the row's sizing, so the left column alone sets the height. */
-  align-self: stretch;
-  contain: size;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.home-guest-disclaimer {
-  grid-area: disclaimer;
-}
-
-.home-pill {
-  display: inline-flex;
-  align-self: flex-start;
-  margin: 0;
-  padding: 3px 10px;
-  border: 1px solid var(--wov-12);
-  border-radius: 999px;
-  background: var(--ibd-12);
-  color: var(--indigo);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.home-guest-intro .home-title {
-  margin: -8px 0 0;
-  font-size: clamp(30px, 2.6vw, 40px);
-}
-
-.home-guest-mascot {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-/* The mascot as a rounded-square tile rather than the avatar circle. */
-.home-guest-face img {
-  border-radius: 20px;
-}
-
-.home-guest-mascot p {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.55;
-  color: var(--text-muted);
-}
-
-.home-composer-note {
-  margin: 8px 2px 0;
-  font-size: 12.5px;
-  color: var(--text-muted);
-}
-
-.home-samples {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.home-samples-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.home-samples-head h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--text-hi);
-}
-
-.home-samples-head span {
-  font-size: 12.5px;
-  color: var(--text-muted);
-}
-
-.home-sample-cards {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.home-sample-card {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  width: 100%;
-  box-sizing: border-box;
-  padding: 18px 20px;
-  border: 1px solid var(--wov-12);
-  border-radius: 14px;
-  background: var(--bg-elev);
-  box-shadow: var(--card-shadow);
-  color: var(--text-hi);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color var(--home-ease), background var(--home-ease);
-}
-
-.home-sample-card:hover {
-  border-color: var(--wov-20);
-}
-
-.home-sample-card.is-active {
-  border-color: var(--indigo);
-  background: var(--ibd-12);
-}
-
-.home-sample-card-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.home-sample-card-title {
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.45;
-}
-
-.home-sample-card-meta {
-  font-size: 12.5px;
-  color: var(--text-muted);
-}
-
-.home-sample-card-icon {
-  flex-shrink: 0;
-  color: var(--text-muted);
-  font-size: 15px;
-}
-
-.home-sample-card.is-active .home-sample-card-icon {
-  color: var(--indigo);
-}
-
-/* ── Replay panel ──────────────────────────────────────────────────── */
-.home-replay {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
-  border: var(--home-line);
-  border-radius: 16px;
-  background: var(--bg-elev);
-  box-shadow: var(--card-shadow);
-  overflow: hidden;
-}
-
-.home-replay-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px 20px;
-  border-bottom: var(--home-line);
-}
-
-.home-replay-title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--text-hi);
-}
-
-.home-replay-sub {
-  margin: 2px 0 0;
-  font-size: 12.5px;
-  color: var(--text-muted);
-}
-
-.home-replay-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-shrink: 0;
-}
-
-.home-replay-actions button,
-.home-replay-status button {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-muted);
-  font: inherit;
-  font-size: 12.5px;
-  cursor: pointer;
-}
-
-.home-replay-actions button:hover,
-.home-replay-status button:hover,
-.home-replay-open:hover {
-  color: var(--text-hi);
-}
-
-.home-replay-open {
-  font-size: 12.5px;
-  color: var(--text-muted);
-  text-decoration: none;
-}
-
-/* Fills the card between header and footer; the exchange is shorter than that, so it
-   does not scroll, and it never grows the card. */
-.home-replay-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 20px;
-  scrollbar-width: thin;
-}
-
-.home-replay-results {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-top: var(--home-line);
-}
-
-.home-replay-results li {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 7px 0;
-  border-bottom: var(--home-line);
-}
-
-.home-replay-rank {
-  flex-shrink: 0;
-  width: 14px;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.home-replay-paper {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.home-replay-paper-title {
-  /* Two lines rather than a mid-word ellipsis; the stretched card has the room. */
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-hi);
-}
-
-.home-replay-paper-meta {
-  font-size: 11.5px;
-  color: var(--text-muted);
-}
-
-.home-replay-cta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: 4px;
-  padding-top: 14px;
-  border-top: var(--home-line);
-  font-size: 13px;
-  color: var(--text-muted);
-}
-
-.home-replay-body .conv-thread {
-  gap: 20px;
-}
-
-.home-replay .conv-bubble {
-  background: var(--ibd-12);
-}
-
-.home-replay-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 20px;
-  border-top: var(--home-line);
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.home-replay-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-
-/* Below ~1000px: one column — question and samples, the replay, then the disclaimer. */
-@media (max-width: 1000px) {
-  .home-guest {
-    grid-template-columns: minmax(0, 640px);
-    grid-template-areas: "intro" "replay" "disclaimer";
-    grid-template-rows: none;
-    /* The site's 16px mobile gutters. */
-    padding: 32px 16px 40px;
-  }
-
-  .home-guest-replay {
-    align-self: start;
-    contain: none;
-  }
-
-  /* One column: the card is as tall as its exchange and scrolls with the page. */
-  .home-replay-body {
-    flex: none;
-    overflow: visible;
-  }
-}
-
 /* ── Focus + drawer ────────────────────────────────────────────────── */
 .home-shell :focus-visible {
   outline: 2px solid var(--indigo-mid);
@@ -1065,14 +663,6 @@
 
 /* 860-1100px: the picks block stacks after the continue rows. */
 @media (max-width: 1100px) {
-  .home-shell {
-    grid-template-columns: 240px minmax(0, 1fr);
-  }
-
-  .home-main {
-    padding-top: var(--home-top);
-  }
-
   .home-main-inner {
     grid-template-columns: minmax(0, 720px);
     grid-template-areas: "head" "ask" "rows" "continue" "aside" "disclaimer";
@@ -1085,11 +675,6 @@
 }
 
 @media (max-width: 860px) {
-  .home-shell {
-    grid-template-columns: minmax(0, 1fr);
-    position: relative;
-  }
-
   .home-menu-btn {
     display: inline-flex;
     align-items: center;
@@ -1113,7 +698,7 @@
 
   .home-sidebar {
     position: fixed;
-    top: var(--home-header);
+    top: 0;
     bottom: 0;
     left: 0;
     width: min(320px, 86vw);
@@ -1143,7 +728,7 @@
   .home-scrim {
     display: block;
     position: fixed;
-    inset: var(--home-header) 0 0 0;
+    inset: 0;
     background: rgba(0, 0, 0, 0.55);
     z-index: 25;
     animation: home-fade-in 200ms ease;
@@ -1169,15 +754,11 @@
   }
 
   .home-main {
-    padding: 72px 16px 24px;
+    padding: 28px 16px 24px;
   }
 
   .home-title {
     font-size: 30px;
-  }
-
-  .home-composer-hint {
-    display: none;
   }
 
   .home-attach,

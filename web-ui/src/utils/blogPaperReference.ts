@@ -144,9 +144,10 @@ export function openPaperViewer(href: string): void {
 export function viewerHrefForPaper(
   paper: { title: string; authors?: string[]; year?: number | string | null; arxiv_id?: string | null; doi?: string | null; openalex_id?: string | null; semantic_scholar_id?: string | null; pmid?: string | null; url?: string | null; pdf_url?: string | null },
   source: PaperViewerSource,
+  bookmarkId?: string,
 ): string {
   const year = paper.year == null || paper.year === '' ? undefined : Number(paper.year);
-  return buildPaperViewerHref({
+  const href = buildPaperViewerHref({
     title: paper.title,
     authors: paper.authors ?? [],
     year: Number.isFinite(year) ? year : undefined,
@@ -158,4 +159,11 @@ export function viewerHrefForPaper(
     url: paper.url || undefined,
     pdf_url: paper.pdf_url || undefined,
   }, source);
+  return source === 'bookmark' && bookmarkId ? href + '&bookmarkId=' + encodeURIComponent(bookmarkId) : href;
+}
+
+/** Identifiers travel in the editable text even for a paper that has not yet been saved. */
+export function paperQuestion(paper: { title: string; doi?: string | null; arxiv_id?: string | null }) {
+  const identity = paper.doi ? 'DOI ' + paper.doi : paper.arxiv_id ? 'arXiv ' + paper.arxiv_id : '';
+  return `「${paper.title}」${identity ? ' (' + identity + ')' : ''}의 연구 방법과 한계를 정리해 줘.`;
 }

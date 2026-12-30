@@ -128,7 +128,7 @@ export default function ModuleView({
               {reviewingModuleId === module.id && reviewStatus === 'processing'
                 ? '분석 중...'
                 : reviewingModuleId === module.id && reviewStatus === 'completed'
-                  ? '북마크에 저장됨'
+                  ? '분석 완료'
                   : reviewingModuleId === module.id && reviewStatus === 'failed'
                     ? '실패'
                     : `논문 전체 분석 (${mp.total}편)`}

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import MyPage from '../components/MyPage';
 import { createConversation } from '../api/conversations';
@@ -22,6 +22,9 @@ vi.mock('../components/mypage/BookmarkSidebar', () => ({ default: () => <div dat
 vi.mock('../components/mypage/ReportViewer', () => ({
   default: (props: Record<string, unknown>) => { reportSpy(props); return <div data-testid="report" />; },
 }));
+vi.mock('../components/conversation/ReviewTab', () => ({
+  default: ({ sessionId }: { sessionId: string }) => <div data-testid="direct-review">{sessionId}</div>,
+}));
 vi.mock('../components/AgentKeyButton', () => ({ default: () => null }));
 vi.mock('../api/conversations', () => ({ createConversation: vi.fn() }));
 
@@ -35,7 +38,7 @@ function StateProbe() {
   return <output data-testid="state-probe">{JSON.stringify({ pathname: location.pathname, state: location.state })}</output>;
 }
 
-const renderAt = (entry: string | { pathname: string; state: unknown }) => render(
+const renderAt = (entry: string | { pathname: string; search?: string; state: unknown }) => render(
   <MemoryRouter initialEntries={[entry]}>
     <MyPage onBack={() => {}} />
     <Probe />
@@ -63,7 +66,7 @@ describe('MyPage 대화에서 열기', () => {
       await screen.findByTestId('report');
       const props = reportSpy.mock.calls.at(-1)![0] as { onOpenInConversation: () => Promise<void> };
       await act(async () => { await props.onOpenInConversation(); });
-      expect(createConversation).toHaveBeenCalledWith('북마크 "GraphRAG 서베이"의 리포트를 바탕으로 이야기해 줘');
+      expect(createConversation).toHaveBeenCalledWith('북마크 "GraphRAG 서베이"의 리포트를 바탕으로 이야기해 줘', { kind: 'bookmark', id: 'bm_1' });
       const handed = JSON.parse(screen.getByTestId('state-probe').textContent!);
       expect(handed).toEqual({ pathname: '/c/conv-9', state: { run: true, openReview: 'rev-bm', openReviewTitle: 'GraphRAG 서베이' } });
     } finally {
@@ -117,6 +120,7 @@ describe('MyPage view wiring', () => {
     expect(screen.queryByRole('tab')).toBeNull();
     expect(screen.queryByText('기억')).toBeNull();
     expect(screen.getByRole('link', { name: '커리큘럼' })).toHaveAttribute('href', '/curriculum');
+    expect(screen.getByRole('link', { name: '내 연구로' })).toHaveAttribute('href', '/mypage?library=history');
     const view = screen.getByRole('region', { name: '북마크' });
     expect(view).toContainElement(screen.getByTestId('sidebar'));
     expect(view).toContainElement(screen.getByTestId('report'));
@@ -128,6 +132,64 @@ describe('MyPage view wiring', () => {
     expect(await screen.findByTestId('report')).toBeVisible();
     expect(screen.getByTestId('sidebar')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '집현전이 기억하는 것' })).toBeNull();
+  });
+
+  it('resolves an exact review session to its bookmark and canonical bookmark URL', async () => {
+    const reviewBookmark = { id: 'bm-review', title: 'Review', session_id: 'rev-2' };
+    Object.assign(bm, { bookmarks: [reviewBookmark] });
+    bm.handleSelectBookmark.mockResolvedValue({ detail: {}, notes: '', highlights: [] });
+    try {
+      renderAt('/mypage?review=rev-2');
+      await waitFor(() => expect(bm.handleSelectBookmark).toHaveBeenCalledWith(reviewBookmark));
+      expect(screen.getByTestId('probe')).toHaveTextContent('/mypage?bookmark=bm-review|');
+      expect(screen.getByRole('link', { name: '딥리뷰로' })).toHaveAttribute('href', '/mypage?library=reviews');
+    } finally {
+      Object.assign(bm, { bookmarks: [] });
+    }
+  });
+
+  it('opens an exact review even when it has no bookmark yet', async () => {
+    Object.assign(bm, { bookmarks: [], loadingBookmarks: false });
+    renderAt('/mypage?review=review-only');
+    expect(await screen.findByTestId('direct-review')).toHaveTextContent('review-only');
+    expect(screen.queryByTestId('sidebar')).toBeNull();
+    expect(screen.getByRole('link', { name: '딥리뷰로' })).toHaveAttribute('href', '/mypage?library=reviews');
+  });
+
+  it('returns a library bookmark to saved materials without storing the search query', async () => {
+    renderAt({
+      pathname: '/mypage',
+      search: '?bookmark=bm-1',
+      state: { fromLibrary: 'saved' },
+    });
+    expect(await screen.findByRole('link', { name: '저장 자료로' })).toHaveAttribute(
+      'href',
+      '/mypage?library=saved',
+    );
+    expect(screen.getByTestId('probe')).toHaveTextContent('/mypage?bookmark=bm-1|state');
+  });
+
+  it('opens one bookmark memo once and keeps the library return context', async () => {
+    Object.assign(bm, {
+      selectedBookmark: { id: 'bm-1', title: 'Saved', session_id: '' },
+      bookmarkDetail: { id: 'bm-1', title: 'Saved', papers: [] },
+    });
+    try {
+      renderAt({
+        pathname: '/mypage',
+        search: '?bookmark=bm-1',
+        state: { fromLibrary: 'saved', libraryContext: { threadId: 'c1' }, openNotes: true },
+      });
+      await screen.findByTestId('report');
+      const props = reportSpy.mock.calls.at(-1)![0] as { openNotes: boolean; onOpenNotesConsumed: () => void };
+      expect(props.openNotes).toBe(true);
+      act(() => props.onOpenNotesConsumed());
+      await waitFor(() => expect(screen.getByTestId('probe')).toHaveTextContent('/mypage?bookmark=bm-1|state'));
+      expect(screen.getByRole('link', { name: '저장 자료로' })).toHaveAttribute('href', '/mypage?library=saved');
+      expect(reportSpy.mock.calls.at(-1)![0]).toMatchObject({ openNotes: false });
+    } finally {
+      Object.assign(bm, { selectedBookmark: null, bookmarkDetail: null });
+    }
   });
 
   it('hands the report the real popover setter instead of a no-op', async () => {

@@ -147,9 +147,6 @@ function DetailPanel({
         <h3>Abstract</h3>
         <p>{paper.abstract || '초록 정보가 없습니다.'}</p>
       </div>
-
-
-
     </div>
   );
 }

@@ -1,11 +1,11 @@
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useState, useRef, useMemo, useCallback, useEffect } from 'react';
 import {
   useSensor, useSensors, PointerSensor, KeyboardSensor,
   type DragStartEvent, type DragEndEvent, type DragOverEvent,
 } from '@dnd-kit/core';
 import {
   getBookmarks, getBookmarkDetail, deleteBookmark, updateBookmarkTitle, updateBookmarkTopic,
-  bulkDeleteBookmarks, bulkMoveBookmarks, buildLightRAG, getLightRAGStatus,
+  bulkDeleteBookmarks, bulkMoveBookmarks,
 } from '../api/client';
 import type { HighlightItem } from '../api/client';
 import type { Bookmark } from '../components/mypage/types';
@@ -30,8 +30,6 @@ export function useBookmarks() {
   const [searchQuery, setSearchQuery] = useState('');
   const [allNotesMode, setAllNotesMode] = useState(false);
 
-  // Topic-scoped chat
-
   // Accordion + topic management
   const [topicAccordionOpen, setTopicAccordionOpen] = useState<Record<string, boolean>>({});
   const [newTopicInput, setNewTopicInput] = useState('');
@@ -42,9 +40,6 @@ export function useBookmarks() {
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
   const [overTopicId, setOverTopicId] = useState<string | null>(null);
   const autoExpandTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // KG
-  const [kgBuilding, setKgBuilding] = useState(false);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
@@ -107,15 +102,11 @@ export function useBookmarks() {
   // No load on mount here: MyPage's tab effect fires on mount and on every
   // return to a bookmark tab, so a mount load in the hook doubled the first request.
 
-  useEffect(() => {
-    setTopicAccordionOpen(prev => {
-      const next = { ...prev };
-      allTopics.forEach(topic => {
-        if (!(topic in next)) next[topic] = true;
-      });
-      return next;
-    });
-  }, [allTopics]);
+  // Topics are open by default. State only records explicit user overrides,
+  // so adding a topic does not require a state-sync effect.
+  const visibleTopicAccordionOpen = useMemo(() => Object.fromEntries(
+    allTopics.map(topic => [topic, topicAccordionOpen[topic] ?? true]),
+  ), [allTopics, topicAccordionOpen]);
 
   // ── Handlers ──
 
@@ -138,22 +129,33 @@ export function useBookmarks() {
     }
   };
 
+  const pendingDetail = useRef<AbortController | null>(null);
+  useEffect(() => () => pendingDetail.current?.abort(), []);
+
   const handleSelectBookmark = useCallback(async (bookmark: Bookmark): Promise<BookmarkSelectResult | null> => {
+    pendingDetail.current?.abort();
+    const controller = new AbortController();
+    pendingDetail.current = controller;
     setSelectedBookmark(bookmark);
+    setBookmarkDetail(null);
     setLoadingDetail(true);
     try {
-      const detail = await getBookmarkDetail(bookmark.id);
+      const detail = await getBookmarkDetail(bookmark.id, controller.signal);
+      // The caller also initializes the notes editor from this return value.
+      if (controller.signal.aborted || detail?.id !== bookmark.id) return null;
       setBookmarkDetail(detail);
       return {
         detail,
         notes: detail.notes || '',
         highlights: detail.highlights || [],
       };
-    } catch (error: any) {
-      console.error('Failed to load bookmark detail:', error);
+    } catch {
       return null;
     } finally {
-      setLoadingDetail(false);
+      if (!controller.signal.aborted) {
+        pendingDetail.current = null;
+        setLoadingDetail(false);
+      }
     }
   }, []);
 
@@ -226,7 +228,7 @@ export function useBookmarks() {
   }, [newTopicInput]);
 
   const toggleTopicAccordion = useCallback((topic: string) => {
-    setTopicAccordionOpen(prev => ({ ...prev, [topic]: !prev[topic] }));
+    setTopicAccordionOpen(prev => ({ ...prev, [topic]: !(prev[topic] ?? true) }));
   }, []);
 
   // Bulk selection
@@ -283,7 +285,7 @@ export function useBookmarks() {
 
   const handleDragOver = useCallback((event: DragOverEvent) => {
     const overId = event.over?.id as string | undefined;
-    let topicId: string | null = overId?.startsWith('topic:') ? overId : null;
+    const topicId: string | null = overId?.startsWith('topic:') ? overId : null;
 
     setOverTopicId(topicId);
 
@@ -329,29 +331,6 @@ export function useBookmarks() {
     }
   }, [handleMoveBookmark]);
 
-  // KG
-  const handleBuildKG = useCallback(async () => {
-    if (kgBuilding) return;
-    setKgBuilding(true);
-    try {
-      await buildLightRAG(4);
-      alert('Knowledge Graph build started in background.');
-      const pollId = setInterval(async () => {
-        try {
-          const status = await getLightRAGStatus();
-          if (status.status === 'ready' && status.stats && status.stats.kg_nodes > 0) {
-            setKgBuilding(false);
-            clearInterval(pollId);
-          }
-        } catch { /* still building */ }
-      }, 10000);
-      setTimeout(() => { clearInterval(pollId); setKgBuilding(false); }, 600000);
-    } catch (error: any) {
-      alert(`KG build failed: ${error.message || error}`);
-      setKgBuilding(false);
-    }
-  }, [kgBuilding]);
-
   // Export
   const handleExportBibTeX = useCallback(() => {
     if (!bookmarkDetail?.papers) return;
@@ -392,7 +371,7 @@ export function useBookmarks() {
     selectedIds,
     searchQuery, setSearchQuery,
     allNotesMode, setAllNotesMode,
-    topicAccordionOpen, toggleTopicAccordion,
+    topicAccordionOpen: visibleTopicAccordionOpen, toggleTopicAccordion,
     showNewTopicInput, setShowNewTopicInput,
     newTopicInput, setNewTopicInput,
     // Computed
@@ -400,8 +379,6 @@ export function useBookmarks() {
     // DnD
     activeDragId, overTopicId, activeDragBookmark, sensors,
     handleDragStart, handleDragOver, handleDragEnd,
-    // KG
-    kgBuilding, handleBuildKG,
     // Handlers
     handleSelectBookmark, handleDeleteBookmark, handleMoveBookmark, handleRenameBookmark,
     handleAddTopic, handleToggleSelection,

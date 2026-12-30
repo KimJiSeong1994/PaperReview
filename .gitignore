@@ -4,6 +4,9 @@ __pycache__/
 *$py.class
 
 data/*
+!data/eval/
+data/eval/*
+!data/eval/conversation_followups.json
 !data/search_eval/
 !data/search_eval/*.json
 !data/deep_review_eval/

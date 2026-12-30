@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import BlogPage from '../components/BlogPage';
-import { chooseActiveId } from '../components/BlogTableOfContents';
+import { chooseActiveId } from '../components/blogToc';
 import { fetchBlogPosts, fetchBlogPost } from '../api/client';
 
 vi.mock('../api/client', async () => {
@@ -159,6 +159,63 @@ describe('BlogPage detail layout', () => {
     vi.unstubAllGlobals();
   });
 
+  it('renders punctuated Korean bold spans without detaching their particles', async () => {
+    await renderDetail(post('korean-bold', [
+      '반도체 **195문항**으로 **15.4–22.6%**를 맞혔고, **gpt-6-astra는 87.7%**였습니다.',
+      '',
+      '> 검증:',
+      '> **모델 (실험)**은 **“인용”**이라고 했다.',
+    ].join('\n')));
+
+    const body = document.querySelector('.blog-detail-content')!;
+    expect(Array.from(body.querySelectorAll('strong'), (node) => node.textContent)).toEqual([
+      '195문항', '15.4–22.6%', 'gpt-6-astra는 87.7%', '모델 (실험)', '“인용”',
+    ]);
+    expect(body.querySelector('p')?.textContent).toBe('반도체 195문항으로 15.4–22.6%를 맞혔고, gpt-6-astra는 87.7%였습니다.');
+  });
+
+  it('renders the continuation after a Markdown hard break in a blockquote', async () => {
+    await renderDetail(post('blockquote-hard-break', [
+      '> **현재 구현 범위 먼저 보기**  ',
+      '> 이 글에서 말하는 집현전 Agent는 완성된 MCP 서버 전체가 아니다.',
+    ].join('\n')));
+
+    const quote = document.querySelector('.blog-detail-content blockquote')!;
+    expect(quote.querySelector('strong')).toHaveTextContent('현재 구현 범위 먼저 보기');
+    expect(quote.querySelector('br')).toBeInTheDocument();
+    expect(quote).toHaveTextContent('이 글에서 말하는 집현전 Agent는 완성된 MCP 서버 전체가 아니다.');
+  });
+
+  it('leaves escaped delimiters, code, math, and Markdown and HTML links untouched', async () => {
+    const math = String.raw`\text{**45\%**는}`;
+    await renderDetail(post('korean-bold-literal', [
+      String.raw`\*\*이스케이프%**는, &ast;&ast;엔티티%**는, 실제로 **12%**를.`,
+      '',
+      String.raw`**닫는 별%\*\*는.`,
+      '',
+      '`**인라인 코드%**는`와 [**링크%**는](https://example.org/study).',
+      '',
+      '<a href="#source">**HTML 링크%**는</a>와 <code>**HTML 코드%**는</code>.',
+      '',
+      '```text',
+      '**펜스 코드%**는',
+      '```',
+      '',
+      `인라인 수식 $${math}$입니다.`,
+    ].join('\n')));
+
+    const body = document.querySelector('.blog-detail-content')!;
+    expect(Array.from(body.querySelectorAll('strong'), (node) => node.textContent)).toEqual(['12%']);
+    expect(body).toHaveTextContent('**이스케이프%**는, **엔티티%**는, 실제로 12%를.');
+    expect(body).toHaveTextContent('**닫는 별%**는.');
+    expect(body).toHaveTextContent('**인라인 코드%**는');
+    expect(body).toHaveTextContent('**HTML 코드%**는');
+    expect(body.querySelector('pre code')).toHaveTextContent('**펜스 코드%**는');
+    expect(within(body as HTMLElement).getByRole('link', { name: '**링크%**는' })).toHaveAttribute('href', 'https://example.org/study');
+    expect(within(body as HTMLElement).getByRole('link', { name: '**HTML 링크%**는' })).toHaveAttribute('href', '#source');
+    expect(body.querySelector('annotation[encoding="application/x-tex"]')?.textContent).toBe(math);
+  });
+
   it('lists the navigable h2s and skips the structural ones', async () => {
     await renderDetail(post('deepwalk', CONTENT));
 
@@ -199,14 +256,33 @@ describe('BlogPage detail layout', () => {
     expect(document.querySelector('.body-toc-list')).toBeNull();
   });
 
-  it('puts the meta row above the title and the tags below the dek', async () => {
-    await renderDetail(post('deepwalk', CONTENT));
+  it('puts the exact title and Korean standfirst ahead of the byline and tags', async () => {
+    const fixture = await renderDetail(post('deepwalk', CONTENT));
 
-    expect(childIndexOf('.blog-detail-meta')).toBeLessThan(childIndexOf('.blog-detail-title'));
-    expect(childIndexOf('.blog-detail-dek')).toBeLessThan(childIndexOf('.blog-detail-tags'));
-    expect(childIndexOf('.blog-detail-title')).toBeLessThan(childIndexOf('.blog-detail-dek'));
-    expect(screen.getByText('DeepWalk 심층 분석')).toBeInTheDocument();
-    expect(screen.getByText('GNN')).toBeInTheDocument();
+    const article = screen.getByRole('article');
+    const title = within(article).getByRole('heading', { level: 1, name: fixture.title });
+    const dek = within(article).getByRole('heading', { level: 2, name: 'DeepWalk 심층 분석' });
+    const lead = within(article).getByText(fixture.excerpt);
+    const author = within(article).getByText(fixture.author);
+    const tag = within(article).getByText('GNN');
+    expect(title.textContent).toBe(fixture.title);
+    expect(title.compareDocumentPosition(dek) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(dek.compareDocumentPosition(lead) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(lead.compareDocumentPosition(author) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(author.compareDocumentPosition(tag) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(article.querySelector('time')).toHaveAttribute('datetime', fixture.created_at);
+    expect(within(article).getByText('12 min read')).toBeInTheDocument();
+  });
+
+  it('keeps the original linked figure, alt text and caption attribution', async () => {
+    const figure = '/api/blog/figures/deepwalk-karate.png';
+    await renderDetail(post('deepwalk-figure', `${CONTENT}\n\n[![Karate network](${figure})](${figure})\n\n*그림 1. [Perozzi et al. (2014)](https://arxiv.org/abs/1403.6652), 원도판 인용.*`));
+
+    const article = within(screen.getByRole('article'));
+    expect(article.getByRole('img', { name: 'Karate network' })).toHaveAttribute('src', figure);
+    expect(article.getByRole('link', { name: 'Karate network' })).toHaveAttribute('href', figure);
+    expect(article.getByRole('link', { name: 'Perozzi et al. (2014)' })).toHaveAttribute('href', 'https://arxiv.org/abs/1403.6652');
+    expect(article.getByText('그림 1.', { exact: false })).toHaveTextContent('그림 1. Perozzi et al. (2014), 원도판 인용.');
   });
 
   it('keeps the series nav and the post title intact', async () => {

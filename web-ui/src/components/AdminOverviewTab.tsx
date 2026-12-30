@@ -1,7 +1,9 @@
+import AdminIcon from './AdminIcon';
 import { Link } from 'react-router-dom';
 import { fetchAdminOverview, type AdminOverview, type AdminWindowDays } from '../api/client';
 import { fmt, kstDay, useBlock } from './adminShared';
 import { AdminChart, AdminTabHeader, BlockBody } from './AdminUi';
+import AdminOperations from './AdminOperations';
 import './AdminOverviewTab.css';
 
 const METRICS = [
@@ -26,29 +28,29 @@ function Change({ current, previous, available }: { current: number; previous: n
 function TrafficOverview({ report }: { report: AdminOverview }) {
   const { totals, comparison, acquisition, measurement } = report;
   return <>
-    <div className="overview-meta">
-      <span>{kstDay(report.window.start)} — {kstDay(report.window.end)} <span className="overview-muted">· KST</span></span>
-      <span className="overview-muted">{measurement.last_at ? `마지막 방문 기록 ${timestamp(measurement.last_at)}` : '아직 수집된 방문 기록이 없습니다'}</span>
-    </div>
-    <div className="overview-metrics" role="group" aria-label="방문 핵심 지표">
-      {METRICS.map(({ key, label, unit, hint }) => <article key={key} className="overview-metric" title={hint}>
-        <p className="overview-metric-label">{label}</p>
-        <div className="overview-metric-number"><strong>{fmt(totals[key])}</strong><span>{unit}</span></div>
-        <div className="overview-metric-change">
-          <Change current={totals[key]} previous={comparison.totals[key]} available={comparison.available} />
-          {comparison.available && <span>이전 {report.window.days}일 대비</span>}
+    <div className="overview-traffic">
+      <div className="overview-metrics" role="group" aria-label="방문 핵심 지표">
+        {METRICS.map(({ key, label, unit, hint }) => <article key={key} className="overview-metric" title={hint}>
+          <p className="overview-metric-label">{label}</p>
+          <div className="overview-metric-number"><strong>{fmt(totals[key])}</strong><span>{unit}</span></div>
+          <div className="overview-metric-change">
+            <Change current={totals[key]} previous={comparison.totals[key]} available={comparison.available} />
+            {comparison.available && <span>이전 {report.window.days}일 대비</span>}
+          </div>
+        </article>)}
+      </div>
+      <section className="overview-panel overview-trend" aria-labelledby="overview-trend-title">
+        <div className="overview-panel-head"><h2 id="overview-trend-title">방문 추이</h2>
+          <span>{measurement.last_at ? `마지막 기록 ${timestamp(measurement.last_at)}` : '아직 수집된 방문 기록이 없습니다'}</span>
         </div>
-      </article>)}
+        {measurement.first_at ? <AdminChart label="일별 방문자 추이" height={190} showlegend={false} data={[{
+          type: 'scatter', mode: 'lines+markers', name: '방문자',
+          x: report.daily.map((row) => row.date), y: report.daily.map((row) => row.visitors),
+          line: { color: '#157e77', width: 2.2 }, marker: { size: report.daily.length > 14 ? 0 : 5, color: '#157e77' },
+          fill: 'tozeroy', fillcolor: 'rgba(21,126,119,0.06)', hovertemplate: '%{x}<br>%{y:,}명<extra></extra>',
+        }]} /> : <p className="overview-empty">방문 기록이 쌓이면 추이가 표시됩니다.</p>}
+      </section>
     </div>
-    <section className="overview-panel overview-trend" aria-labelledby="overview-trend-title">
-      <div className="overview-panel-head"><h2 id="overview-trend-title">방문 추이</h2><span>일별 방문자 · 명</span></div>
-      {measurement.first_at ? <AdminChart label="일별 방문자 추이" height={190} showlegend={false} data={[{
-        type: 'scatter', mode: 'lines+markers', name: '방문자',
-        x: report.daily.map((row) => row.date), y: report.daily.map((row) => row.visitors),
-        line: { color: '#4f46e5', width: 2.5 }, marker: { size: 5, color: '#4f46e5' },
-        fill: 'tozeroy', fillcolor: 'rgba(79,70,229,0.06)', hovertemplate: '%{x}<br>%{y:,}명<extra></extra>',
-      }]} /> : <p className="overview-empty">방문 기록이 쌓이면 추이가 표시됩니다.</p>}
-    </section>
     <div className="overview-ranks">
       <section className="overview-panel" aria-labelledby="overview-pages-title">
         <div className="overview-panel-head"><h2 id="overview-pages-title">많이 본 페이지</h2><span>상위 5개 · 조회 수</span></div>
@@ -78,20 +80,23 @@ function TrafficOverview({ report }: { report: AdminOverview }) {
       </section>
     </div>
     <footer className="overview-footer">
-      <details><summary>측정 기준 · 분석에 동의한 브라우저 표본</summary>
+      <details className="ops-definitions"><summary><AdminIcon name="info" size={15} />측정 기준 · 분석에 동의한 브라우저 표본</summary>
         <p>방문자는 브라우저 식별자로 중복을 제거합니다. 재방문자는 선택 기간 이전에 방문 기록이 있는 브라우저입니다. 로그인 계정 수와 다르며, 브라우저 변경·쿠키 삭제와 보관 이력의 영향을 받습니다.</p>
         <p>증감은 이전 {report.window.days}일의 같은 경과 시간까지 비교합니다. 비교 구간 시작 이전의 수집 기록이 없으면 증감률을 숨깁니다. 기록이 있다고 모든 시간대의 수집이 보장되지는 않습니다.</p>
         <p>유입 경로는 별도 GA4 동기화 데이터이며 위 방문자 수와 합산하지 않습니다. 날짜는 KST입니다.</p>
       </details>
-      <Link to="/admin?tab=growth">방문 상세 보기 →</Link>
     </footer>
   </>;
 }
 
-export default function AdminOverviewTab({ days, onDays }: { days: AdminWindowDays; onDays: (days: AdminWindowDays) => void }) {
+export default function AdminOverviewTab({ days, onDays, operations = true }: { operations?: boolean; days: AdminWindowDays; onDays: (days: AdminWindowDays) => void }) {
   const overview = useBlock(fetchAdminOverview, days);
+  const window = overview.data?.window;
+  const interval = window ? kstDay(window.start) + ' — ' + kstDay(window.end) : '최근 ' + days + '일';
   return <article className="visits-report admin-tabview admin-overview" aria-labelledby="admin-overview-title">
-    <AdminTabHeader id="admin-overview-title" title="대시보드" days={days} onDays={onDays} />
+    <AdminTabHeader id="admin-overview-title" title="대시보드" range={interval + ' · 한국 시간'} days={days} onDays={onDays} />
+    {operations && <AdminOperations days={days} />}
+    <div className="ops-visit-heading"><h2>방문과 유입</h2><Link to="/admin?tab=growth#visits">방문 상세 보기 <AdminIcon name="arrow" size={16} /></Link></div>
     <BlockBody block={overview} label="대시보드">{(report) => <TrafficOverview report={report} />}</BlockBody>
   </article>;
 }

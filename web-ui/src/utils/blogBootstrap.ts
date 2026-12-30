@@ -1,3 +1,5 @@
+import type { FigureSizes } from './rehypeFigureSizes';
+
 /** A YouTube explainer for the post; the API drops invalid entries. */
 export interface BlogPostVideo {
   id: string;
@@ -27,6 +29,7 @@ export interface BlogPostDetail {
   published?: boolean;
   has_thumbnail?: boolean;
   videos?: BlogPostVideo[];
+  figure_sizes?: FigureSizes;
 }
 
 export interface BlogBootstrap {
@@ -87,7 +90,8 @@ export function isBlogPostDetail(
     && (post.updated_at === undefined || post.updated_at === null || typeof post.updated_at === 'string')
     && (post.published === undefined || typeof post.published === 'boolean')
     && (post.has_thumbnail === undefined || typeof post.has_thumbnail === 'boolean')
-    && (post.videos === undefined || Array.isArray(post.videos));
+    && (post.videos === undefined || Array.isArray(post.videos))
+    && (post.figure_sizes === undefined || (typeof post.figure_sizes === 'object' && post.figure_sizes !== null));
   return valid && (!requirePublicShape || (
     post.published === true
     && typeof post.has_thumbnail === 'boolean'
@@ -141,7 +145,13 @@ export async function prepareBlogBootstrap(
   preload: () => Promise<unknown>,
 ): Promise<'ready' | 'preserve-ssr'> {
   const bootstrap = readBlogBootstrap(document);
-  if (!bootstrap || pathname !== `/blog/${encodeURIComponent(bootstrap.route.slug)}`) return 'ready';
+  const isSeededArticle = bootstrap && pathname === `/blog/${encodeURIComponent(bootstrap.route.slug)}`;
+  // The hubs carry no seed, but their server-rendered list is worth keeping
+  // too: swapping it for the one-line route fallback pulls the footer into
+  // view, and the page then pushes it back down when the chunk arrives.
+  const isRenderedHub = /^\/blog(\/category\/[^/]+)?\/?$/.test(pathname)
+    && document.querySelector('#root .blog-container') !== null;
+  if (!isSeededArticle && !isRenderedHub) return 'ready';
   try {
     await preload();
     return 'ready';

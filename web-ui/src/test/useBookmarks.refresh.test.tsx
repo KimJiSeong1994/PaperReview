@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { useBookmarks } from '../hooks/useBookmarks';
-import { getBookmarks } from '../api/client';
+import { getBookmarks, getBookmarkDetail } from '../api/client';
 import type { Bookmark } from '../components/mypage/types';
 
 vi.mock('../api/client', async () => {
   const actual = await vi.importActual<typeof import('../api/client')>('../api/client');
-  return { ...actual, getBookmarks: vi.fn() };
+  return { ...actual, getBookmarks: vi.fn(), getBookmarkDetail: vi.fn() };
 });
 
 const bookmark: Bookmark = {
@@ -19,6 +19,53 @@ const list = (bookmarks: Bookmark[]) => ({ bookmarks } as unknown as ListRespons
 beforeEach(() => vi.clearAllMocks());
 
 describe('useBookmarks loading', () => {
+  it('ignores a late detail and its memo after a newer selection', async () => {
+    let finish!: (detail: { id: string; notes: string }) => void;
+    vi.mocked(getBookmarkDetail)
+      .mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce({ id: 'next', notes: '두 번째 메모' });
+    const { result } = renderHook(() => useBookmarks());
+    let oldRequest!: ReturnType<typeof result.current.handleSelectBookmark>;
+    act(() => { oldRequest = result.current.handleSelectBookmark(bookmark); });
+    await act(async () => {
+      const current = await result.current.handleSelectBookmark({ ...bookmark, id: 'next' });
+      expect(current?.notes).toBe('두 번째 메모');
+    });
+    await act(async () => {
+      finish({ id: bookmark.id, notes: '이전 메모' });
+      expect(await oldRequest).toBeNull();
+    });
+    expect(result.current.bookmarkDetail.id).toBe('next');
+    expect(result.current.loadingDetail).toBe(false);
+  });
+
+  it('clears the previous paper when opening the next paper fails', async () => {
+    const { result } = renderHook(() => useBookmarks());
+    vi.mocked(getBookmarkDetail).mockResolvedValueOnce({ id: 'bm_1' }).mockRejectedValueOnce(new Error('offline'));
+    await act(async () => { await result.current.handleSelectBookmark(bookmark); });
+    await act(async () => { await result.current.handleSelectBookmark({ ...bookmark, id: 'other' }); });
+    expect(result.current.selectedBookmark?.id).toBe('other');
+    expect(result.current.bookmarkDetail).toBeNull();
+    expect(result.current.loadingDetail).toBe(false);
+  });
+
+  it('opens new topics by default while preserving a collapsed topic override', () => {
+    const { result } = renderHook(() => useBookmarks());
+    act(() => { result.current.setBookmarks([bookmark]); });
+    expect(result.current.topicAccordionOpen.RAG).toBe(true);
+
+    act(() => { result.current.toggleTopicAccordion('RAG'); });
+    expect(result.current.topicAccordionOpen.RAG).toBe(false);
+
+    act(() => {
+      result.current.setBookmarks([
+        bookmark,
+        { ...bookmark, id: 'bm_2', topic: 'Memory' },
+      ]);
+    });
+    expect(result.current.topicAccordionOpen).toMatchObject({ RAG: false, Memory: true });
+  });
+
   it('leaves the first request to the page, and a refresh keeps the list on screen', async () => {
     vi.mocked(getBookmarks).mockResolvedValue(list([bookmark]));
     const { result } = renderHook(() => useBookmarks());

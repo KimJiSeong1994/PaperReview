@@ -243,3 +243,36 @@ def test_chat_like_stream_yields_usage_on_completed():
     final = chunks[-1]
     assert final.choices == []
     assert (final.usage.prompt_tokens, final.usage.completion_tokens, final.usage.total_tokens) == (11, 4, 15)
+
+
+def test_sol_routes_both_decisions_and_streaming_through_responses():
+    class Responses:
+        def create(self, **kwargs):
+            assert kwargs["model"] == "gpt-6.1-sol"
+            assert kwargs["reasoning"] == {"effort": "low"}
+            assert "temperature" not in kwargs and "stream_options" not in kwargs
+            if kwargs.get("stream"):
+                return iter([SimpleNamespace(type="response.output_text.delta", delta="선택 근거")])
+            return SimpleNamespace(output_text='{"scope":"comparison"}')
+
+    client = SimpleNamespace(responses=Responses(), chat=MagicMock())
+    params = dict(model="gpt-6.1-sol", messages=[], temperature=0.3)
+    result = create_chat_completion(client, **params)
+    assert result.choices[0].message.content == '{"scope":"comparison"}'
+    chunks = list(create_chat_completion(client, **params, stream=True, stream_options={"include_usage": True}))
+    assert chunks[0].choices[0].delta.content == "선택 근거"
+    assert not client.chat.completions.create.called
+
+
+def test_marked_text_reaches_other_models_as_a_plain_string():
+    """Only gpt-6 on the Responses API takes the cache mark; elsewhere it could fail the request."""
+    marked = [{"role": "user", "content": [
+        {"type": "input_text", "text": "본문", "prompt_cache_breakpoint": {"mode": "explicit"}}]}]
+    for model, expected in (("gpt-6.1-sol", marked), ("gpt-5.5", [{"role": "user", "content": "본문"}])):
+        client = SimpleNamespace(responses=SimpleNamespace(create=MagicMock()), chat=MagicMock())
+        create_chat_completion(client, model=model, messages=marked)
+        assert client.responses.create.call_args.kwargs["input"] == expected
+    for model in ("gpt-4.1", "gpt-6-unknown"):
+        client = SimpleNamespace(responses=SimpleNamespace(create=MagicMock()), chat=MagicMock())
+        create_chat_completion(client, model=model, messages=marked)
+        assert client.chat.completions.create.call_args.kwargs["messages"] == [{"role": "user", "content": "본문"}]

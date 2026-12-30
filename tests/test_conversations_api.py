@@ -69,12 +69,24 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, "load_bookmarks_for_user", lambda username, include_reports=True: [
         b if include_reports else {k: v for k, v in b.items() if k != "report_markdown"} for b in bookmarks
     ])
+    from routers import bookmarks as bookmark_routes
+
+    def owned_bookmark(bookmark_id, principal):
+        found = next((b for b in bookmarks if b.get("id") == bookmark_id), None)
+        if not found or (found.get("username"), found.get("account_incarnation")) != (
+            principal.username, principal.account_incarnation,
+        ):
+            raise conversations.HTTPException(status_code=404, detail="not found")
+        return found
+
+    monkeypatch.setattr(bookmark_routes, "_get_owned", owned_bookmark)
     limiter.reset()
 
     calls = {"search": [], "llm": [], "years": [], "route_inputs": []}
 
-    async def fake_search(query, username, year_start=None, year_end=None, sort_by="relevance"):
+    async def fake_search(query, username, year_start=None, year_end=None, sort_by="relevance", save_papers=True):
         calls["search"].append((query, username))
+        calls.setdefault("save_papers", []).append(save_papers)
         calls["years"].append((year_start, year_end))
         calls.setdefault("sort_by", []).append(sort_by)
         if calls.get("search_error"):
@@ -105,6 +117,11 @@ def env(tmp_path, monkeypatch):
             calls.setdefault("extract_inputs", []).append(kwargs["messages"])
             content = calls.get("extract", '{"items": []}')
             return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))], usage=None)
+        if kwargs["messages"][0]["content"] == turn_runner._FIT_PROMPT:
+            calls.setdefault("fit_inputs", []).append(kwargs["messages"])
+            if calls.get("fit") is None:
+                raise RuntimeError("check down")
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=calls["fit"]))], usage=None)
         calls["route_inputs"].append(kwargs["messages"])
         if calls.get("route") is None:
             raise RuntimeError("router down")
@@ -130,7 +147,7 @@ def env(tmp_path, monkeypatch):
 
 
 def _events(client, conv_id, message=None):
-    body = {} if message is None else {"message": message}
+    body = {} if message is None else message if isinstance(message, dict) else {"message": message}
     with client.stream("POST", f"/api/conversations/{conv_id}/turns", json=body) as resp:
         assert resp.status_code == 200
         return [json.loads(line[6:]) for line in resp.iter_lines() if line.startswith("data: ")]
@@ -160,6 +177,55 @@ def test_create_list_get_and_ownership(env):
 
     assert env.client.post(f"/api/conversations/{body['id']}/archive").json() == {"ok": True}
     assert env.client.get("/api/me/conversations").json() == []
+
+
+def test_library_conversation_links_are_explicit_opt_in_and_owner_scoped(env):
+    created = env.client.post("/api/conversations", json={"message": "  첫 질문  "}).json()
+    conversation_id = created["id"]
+    env.db.append_turn(
+        conversation_id,
+        "assistant",
+        "답변",
+        blocks=[
+            {"type": "search_results", "papers": [{"title": "do not load"}]},
+            {"type": "review_started", "session_id": "review-1", "paper_key": "doi:10.1/x"},
+            {"type": "review_started", "session_id": "review-weak", "paper_key": "title only"},
+            {"type": "paper_pdf", "source": "bookmark", "bookmark_id": "bm-1"},
+            {"type": "pdf_highlights", "source": "bookmark", "bookmark_id": "bm-1"},
+            {"type": "bookmark_refs", "bookmarks": [
+                {"id": "bm-2", "session_id": "review-1"},
+                {"id": "bm-3", "session_id": "review-2", "paper_key": "provider:openalex:W1"},
+                {"id": "", "session_id": ""},
+            ]},
+            {"type": "review_ref", "session_id": "review-3", "title": "restored"},
+        ],
+    )
+    env.db.append_turn(conversation_id, "user", "  후속   질문 " + "가" * 180)
+
+    compact = env.client.get("/api/me/conversations").json()[0]
+    assert set(compact) == {"id", "title", "updated_at", "turn_count", "last_intent"}
+
+    linked = env.client.get("/api/me/conversations?include_links=true").json()[0]
+    assert linked["last_question"] == ("후속 질문 " + "가" * 180)[:160]
+    assert linked["bookmark_ids"] == ["bm-1", "bm-2", "bm-3"]
+    assert linked["review_links"] == [
+        {"session_id": "review-1", "paper_key": "doi:10.1/x", "bookmark_id": "bm-2"},
+        {"session_id": "review-weak"},
+        {"session_id": "review-2", "bookmark_id": "bm-3", "paper_key": "provider:openalex:W1"},
+        {"session_id": "review-3"},
+    ]
+
+    other = env.db.create_conversation("bob", "inc-b", "other")
+    env.db.append_turn(other["id"], "user", "other secret")
+    archived = env.db.create_conversation("alice", "inc-a", "archived")
+    env.db.append_turn(archived["id"], "user", "archived secret")
+    assert env.db.owns_active(conversation_id, "alice", "inc-a")
+    assert not env.db.owns_active(conversation_id, "alice", "another-incarnation")
+    assert not env.db.owns_active(other["id"], "alice", "inc-a")
+    env.db.archive(archived["id"], "alice", "inc-a")
+    assert not env.db.owns_active(archived["id"], "alice", "inc-a")
+    listed = env.client.get("/api/me/conversations?include_links=true").json()
+    assert [item["id"] for item in listed] == [conversation_id]
 
 
 def test_search_turn_stream_order_and_persistence(env):
@@ -265,6 +331,8 @@ def test_stream_llm_preserves_chunk_order_and_run_search_wiring(monkeypatch):
     monkeypatch.setattr(rs, "search_papers", fake_search_papers)
     request, username, http_request = asyncio.run(turn_runner.run_search("gnn", "alice"))
     assert (request.query, request.max_results, len(request.sources), username, http_request) == ("gnn", 50, 6, "alice", None)
+    assert request.save_papers is True
+    assert asyncio.run(turn_runner.run_search("gnn", "alice", save_papers=False))[0].save_papers is False
 
 
 def test_flatten_drops_same_title_under_different_keys(env):
@@ -541,6 +609,125 @@ def test_same_search_as_previous_turn_is_not_rerun(env):
     assert len(env.calls["search"]) == 2
 
 
+def _papers(count):
+    return {"openalex": [
+        {"result_key": f"k{i}", "_rank": i, "source": "openalex", "title": f"T{i}", "year": 2024, "abstract": f"abstract {i}"}
+        for i in range(1, count + 1)
+    ]}
+
+
+def _summary_numbers(env):
+    user = env.calls["llm"][-1][1]["content"]
+    return [line.split("]")[0] + "]" for line in user.split("<papers>")[1].splitlines() if line.startswith("[")]
+
+
+_QUALIFIED = {"tool": "search_papers", "query": "적은 라벨 의료 영상 분할", "qualified": True, "lead": "찾아볼게요."}
+
+
+def test_qualified_search_summarises_the_papers_that_meet_the_request(env, monkeypatch):
+    async def cites_chosen_and_unlisted(messages, emit):
+        env.calls["llm"].append(messages)
+        emit({"delta": "근거 [3] 그리고 [1]"})
+        return "근거 [3] 그리고 [1]"
+
+    monkeypatch.setattr(turn_runner, "stream_llm", cites_chosen_and_unlisted)
+    env.calls["search_response"] = _search_response(results=_papers(25))
+    env.calls["route"] = json.dumps(_QUALIFIED)
+    # Repeated, out-of-range and non-integer numbers are ignored; a paper in both lists counts as meeting the request.
+    env.calls["fit"] = json.dumps({"requirements": ["의료 영상 분할", "적은 라벨"], "yes": [9, 3, 3, 99, "4"], "no": [1, 9]})
+    conv_id = env.client.post("/api/conversations", json={"message": "라벨이 적은 의료 영상 분할 논문"}).json()["id"]
+    events = _events(env.client, conv_id)
+
+    check_input = env.calls["fit_inputs"][0][1]["content"]
+    assert "메시지: 라벨이 적은 의료 영상 분할 논문" in check_input
+    assert "[20] T20 (2024)" in check_input and "[21]" not in check_input  # only the top 20 are checked
+    system, user = (m["content"] for m in env.calls["llm"][-1])
+    assert turn_runner._FIT_SUMMARY_RULE in system
+    assert ("<fit>\n요청에서 읽은 요건: 의료 영상 분할; 적은 라벨\n요건 확인(상위 20편): 모두 충족 2편 — [3], [9]\n"
+            "초록으로 요건을 확인하지 못한 논문: [2], [4], [5], [6], [7], [8]\n</fit>\n") in user
+    assert _summary_numbers(env) == ["[3]", "[9]", "[2]", "[4]", "[5]", "[6]", "[7]", "[8]"]  # met first, off-request [1] left out
+    statuses = [e["status"] for e in events if "status" in e]
+    assert statuses[-2:] == ["요청 조건에 맞는 논문을 확인하는 중…", "검색 결과를 요약하는 중…"]
+    # A chosen paper may be cited; one the summary was not given is withheld by the citation guard.
+    turn = env.client.get(f"/api/conversations/{conv_id}").json()["turns"][-1]
+    assert turn["content"].endswith("근거 [3] 그리고 (출처 확인 필요)")
+    assert [p["result_key"] for p in turn["blocks"][0]["papers"]][:3] == ["k1", "k2", "k3"]  # the list keeps its order
+    search = turn["blocks"][0]
+    assert search["summary_paper_indices"] == [3, 9, 2, 4, 5, 6, 7, 8]
+    assert search["fit_requirements"] == ["의료 영상 분할", "적은 라벨"]
+    assert search["fit_verdicts"]["3"] == "yes" and search["fit_verdicts"]["1"] == "no"
+    fit_event = next(event["fit"] for event in events if "fit" in event)
+    assert fit_event == {
+        "query_hash": "qh1", "summary_paper_indices": [3, 9, 2, 4, 5, 6, 7, 8],
+        "fit_requirements": ["의료 영상 분할", "적은 라벨"],
+        "fit_verdicts": search["fit_verdicts"],
+    }
+
+    _events(env.client, conv_id, "이 논문들 결과를 비교해줘")
+    assert _summary_numbers(env) == ["[3]", "[9]", "[2]", "[4]", "[5]", "[6]", "[7]", "[8]"]
+    assert turn_runner._FIT_SUMMARY_RULE in env.calls["llm"][-1][0]["content"]
+
+    _events(env.client, conv_id, "이번 검색 결과 전체의 공통점을 정리해줘")
+    assert _summary_numbers(env) == [f"[{i}]" for i in range(1, 9)]
+    assert turn_runner._FIT_SUMMARY_RULE not in env.calls["llm"][-1][0]["content"]
+
+    _events(env.client, conv_id, "1번만 설명해줘")
+    assert _summary_numbers(env) == ["[1]"]
+
+
+@pytest.mark.parametrize("fit", [None, "{}", '{"yes": "all"}', '{"yes": ["1", "2"]}', '{"yes": [25, 26]}'])
+def test_unusable_check_leaves_the_summary_as_it_was(env, fit):
+    env.calls["search_response"] = _search_response(results=_papers(10))
+    env.calls["route"] = json.dumps(_QUALIFIED)
+    env.calls["fit"] = fit
+    conv_id = env.client.post("/api/conversations", json={"message": "조건 있는 요청"}).json()["id"]
+    _events(env.client, conv_id)
+    system, user = (m["content"] for m in env.calls["llm"][-1])
+    assert _summary_numbers(env) == [f"[{i}]" for i in range(1, 9)]
+    assert "<fit>" not in user and turn_runner._FIT_SUMMARY_RULE not in system
+    block = env.client.get(f"/api/conversations/{conv_id}").json()["turns"][-1]["blocks"][0]
+    assert "summary_paper_indices" not in block and "fit_verdicts" not in block
+
+
+def test_check_that_finds_nothing_says_so_and_keeps_the_top_ranks(env):
+    env.calls["search_response"] = _search_response(results=_papers(10))
+    env.calls["route"] = json.dumps(_QUALIFIED)
+    env.calls["fit"] = json.dumps({"requirements": ["x"], "yes": [], "no": list(range(1, 11))})
+    conv_id = env.client.post("/api/conversations", json={"message": "조건 있는 요청"}).json()["id"]
+    _events(env.client, conv_id)
+    user = env.calls["llm"][-1][1]["content"]
+    assert _summary_numbers(env) == [f"[{i}]" for i in range(1, 9)]
+    assert "모두 충족 0편\n요청과 맞지 않는다고 본 논문: [1], [2], [3], [4], [5], [6], [7], [8]\n" in user
+
+
+def test_check_runs_only_for_a_qualified_search_with_something_to_choose_from(env):
+    plain = {**_QUALIFIED, "qualified": False}
+    for route, count in ((plain, 10), (_QUALIFIED, 1)):
+        env.calls["search_response"] = _search_response(results=_papers(count))
+        env.calls["route"] = json.dumps(route)
+        conv_id = env.client.post("/api/conversations", json={"message": "GraphRAG 논문"}).json()["id"]
+        events = _events(env.client, conv_id)
+        system, user = (m["content"] for m in env.calls["llm"][-1])
+        assert "fit_inputs" not in env.calls
+        assert [e["status"] for e in events if "status" in e][-1] == "검색 결과를 요약하는 중…"
+        assert _summary_numbers(env) == [f"[{i}]" for i in range(1, min(count, 8) + 1)]
+        assert "<fit>" not in user and turn_runner._FIT_SUMMARY_RULE not in system
+    # The flag belongs to a search; other actions never carry it.
+    assert turn_runner.finalize_route({"tool": "chat", "qualified": True}, "안녕", [])["qualified"] is False
+
+
+def test_carried_user_condition_triggers_the_check_without_the_flag(env):
+    env.calls["route"] = json.dumps({"tool": "chat", "lead": "", "constraint_turns": [1]})
+    conv_id = env.client.post("/api/conversations", json={"message": "내 실험은 GPU 한 장으로만 돌릴 수 있어"}).json()["id"]
+    _events(env.client, conv_id)
+    env.calls["search_response"] = _search_response(results=_papers(10))
+    env.calls["route"] = json.dumps({**_QUALIFIED, "qualified": False, "constraint_turns": [1], "refinement": True})
+    env.calls["fit"] = json.dumps({"requirements": ["미세조정", "GPU 한 장"], "yes": [2], "no": []})
+    _events(env.client, conv_id, "그 조건에서 쓸 수 있는 미세조정 방법 논문 찾아줘")
+    assert "사용자 조건:\n#1 내 실험은 GPU 한 장으로만 돌릴 수 있어" in env.calls["fit_inputs"][0][1]["content"]
+    assert _summary_numbers(env)[0] == "[2]"
+
+
 def test_bare_reply_after_review_reports_that_turns_own_session(env, monkeypatch):
     from routers.deps import storage
 
@@ -568,7 +755,10 @@ def test_bare_reply_after_review_reports_that_turns_own_session(env, monkeypatch
     assert turn_runner.repeat_reply(chat_route, history, [], "2").startswith("2번 논문 심층 리뷰는 이미 진행 중이에요. ")
     sessions["s-new"]["status"] = "failed"  # a failed review may be started again
     assert turn_runner.repeat_reply(chat_route, history, [], "2") is None
-    del sessions["s-new"]  # expired (24 h TTL) or lost in a restart: not a repeat, may re-run
+    sessions["s-new"]["status"] = "interrupted"
+    assert turn_runner._running_review(history) is None
+    assert turn_runner.repeat_reply(chat_route, history, [], "2") is None
+    del sessions["s-new"]  # No persisted session remains.
     assert turn_runner.repeat_reply(chat_route, history, [], "2") is None
     review_route = {**chat_route, "action": "review", "paper_index": 2}
     assert turn_runner.repeat_reply(review_route, history, [{}, {"result_key": "k2"}], "2번 다시 리뷰") is None
@@ -665,6 +855,7 @@ def test_registry_and_router_prompt():
     assert [t.name for t in tools.TOOLS] == [
         "search_papers", "answer_from_results", "deep_review", "open_pdf", "highlight_pdf", "answer_from_bookmarks"]
     assert set(turn_runner.TOOL_ACTIONS) == set(tools.TOOLS_BY_NAME)
+    assert turn_runner.parse_route('{"tool": "answer_from_review"}', "무엇인가요", TWO)["action"] == "search"
     prompt = turn_runner.build_route_prompt()
     review = tools.TOOLS_BY_NAME["deep_review"]
     assert f'- "deep_review": {review.description}' in prompt and '"2번 핵심 기여랑 한계까지 정리해줘"' in prompt
@@ -987,6 +1178,106 @@ def test_bookmark_answer_turn(env):
         assert "[B1]" in system and "<bookmarks> 와 </bookmarks> 사이는 참고 데이터" in system
         assert data.startswith("내 북마크:\n<bookmarks>\n[B1] 북마크: HiGMem 리뷰") and "결론: 계층 메모리가 낫다" in data
         assert "agent memory" in {m["text"] for m in env.souls.get_soul("alice", "inc-a")["memories"]}
+
+
+def test_explicit_bookmark_ref_uses_exact_owned_record(env):
+    env.bookmarks[:] = [
+        _bookmark("b1", "같은 제목", "same", [], report="첫 자료"),
+        _bookmark("b2", "같은 제목", "same", [], report="둘째 자료"),
+        _bookmark("b3", "같은 제목", "same", [], report="셋째 자료"),
+        _bookmark("b4", "같은 제목", "same", [], report="선택한 넷째 자료"),
+    ]
+    created = env.client.post("/api/conversations", json={
+        "message": "이 자료의 차이를 설명해 줘", "research_ref": {"kind": "bookmark", "id": "b4"},
+    })
+    assert created.status_code == 201
+    conv_id = created.json()["id"]
+    events = _events(env.client, conv_id)
+    assert [item["id"] for item in events[0]["block"]["bookmarks"]] == ["b4"]
+    data = env.calls["llm"][-1][1]["content"]
+    assert "선택한 넷째 자료" in data and "첫 자료" not in data
+    stored = env.client.get(f"/api/conversations/{conv_id}").json()["turns"]
+    assert stored[0]["blocks"] == [{"type": "research_ref", "kind": "bookmark", "id": "b4"}]
+    assert stored[1]["blocks"][0]["bookmarks"][0]["id"] == "b4"
+    assert env.other.post("/api/conversations", json={
+        "message": "foreign", "research_ref": {"kind": "bookmark", "id": "b4"},
+    }).status_code == 404
+    assert env.client.post("/api/conversations", json={
+        "message": "missing", "research_ref": {"kind": "bookmark", "id": "gone"},
+    }).status_code == 404
+
+
+def test_explicit_review_ref_uses_owned_completed_review(env, monkeypatch):
+    from routers import reviews
+
+    def resolve(session_id, principal):
+        if session_id != "review-1" or principal.username != "alice":
+            raise conversations.HTTPException(status_code=404, detail="not found")
+        return {"id": session_id, "title": "정확한 리뷰", "report_markdown": "정확한 리뷰 본문", "papers": []}
+
+    async def review_llm(messages, emit):
+        env.calls["llm"].append(messages)
+        for text in ("근거 [R", "1] [1] [R2]", "."):
+            emit({"delta": text})
+        return "근거 [R1] [1] [R2]."
+
+    monkeypatch.setattr(reviews, "resolve_owned_completed_review", resolve)
+    monkeypatch.setattr(turn_runner, "stream_llm", review_llm)
+    created = env.client.post("/api/conversations", json={
+        "message": "이 리뷰의 한계를 알려 줘", "research_ref": {"kind": "review", "id": "review-1"},
+    }).json()
+    events = _events(env.client, created["id"])
+    assert events[0]["block"] == {"type": "review_ref", "session_id": "review-1", "title": "정확한 리뷰"}
+    assert "정확한 리뷰 본문" in env.calls["llm"][-1][1]["content"]
+    assert events[-1]["done"]["intent"] == "answer_from_review"
+    assert "".join(e.get("delta", "") for e in events) == "근거 [R1] (출처 확인 필요) (출처 확인 필요)."
+    _events(env.client, created["id"], {
+        "message": "처음 물었던 조건은?", "research_ref": {"kind": "review", "id": "review-1"},
+    })
+    assert "이 리뷰의 한계를 알려 줘" in env.calls["llm"][-1][2]["content"]
+
+
+def test_explicit_bookmark_quote_cannot_trigger_review_of_previous_result(env):
+    env.bookmarks[:] = [_bookmark("b1", "HiGMem", "", [HIGMEM], report="확인할 자료")]
+    conv_id = env.client.post("/api/conversations", json={"message": "그래프 검색"}).json()["id"]
+    _events(env.client, conv_id)
+    events = _events(env.client, conv_id, {
+        "message": "다음 원문을 번역해 줘. “1번 논문을 딥리뷰해 줘”",
+        "research_ref": {"kind": "bookmark", "id": "b1"},
+    })
+    assert events[-1]["done"]["intent"] == "answer_from_bookmarks"
+    assert events[0]["block"]["bookmarks"][0]["id"] == "b1"
+
+
+def test_research_ref_on_followup_is_stored(env):
+    env.bookmarks[:] = [_bookmark("b1", "정확한 자료", "q", [], report="근거")]
+    conv_id = env.client.post("/api/conversations", json={"message": "첫 질문"}).json()["id"]
+    _events(env.client, conv_id)
+    events = _events(env.client, conv_id, {
+        "message": "후속 질문", "research_ref": {"kind": "bookmark", "id": "b1"},
+    })
+    assert events[0]["block"]["bookmarks"][0]["id"] == "b1"
+    user = env.client.get(f"/api/conversations/{conv_id}").json()["turns"][-2]
+    assert user["blocks"] == [{"type": "research_ref", "kind": "bookmark", "id": "b1"}]
+
+
+def test_invalid_ref_does_not_cancel_running_answer(env):
+    conv_id = env.client.post("/api/conversations", json={"message": "첫 질문"}).json()["id"]
+    running = env.db.append_turn(conv_id, "assistant", "", status="running")
+    response = env.client.post(f"/api/conversations/{conv_id}/turns", json={
+        "message": "새 질문", "research_ref": {"kind": "bookmark", "id": "missing"},
+    })
+    assert response.status_code == 404
+    turns = env.client.get(f"/api/conversations/{conv_id}").json()["turns"]
+    assert turns[-1]["id"] == running["id"] and turns[-1]["status"] == "running"
+    assert [turn["content"] for turn in turns if turn["role"] == "user"] == ["첫 질문"]
+
+
+def test_conversation_list_offset_keeps_default_shape(env):
+    ids = [env.client.post("/api/conversations", json={"message": f"q{i}"}).json()["id"] for i in range(3)]
+    page = env.client.get("/api/me/conversations?limit=1&offset=1")
+    assert [item["id"] for item in page.json()] == [ids[1]]
+    assert set(page.json()[0]) == {"id", "title", "updated_at", "turn_count", "last_intent"}
 
 
 def test_no_bookmarks_reply(env):
@@ -1432,3 +1723,352 @@ def test_profile_search_term_prefers_english_interest():
     assert term({"interests": [{"label": "graph 추천", "weight": 1.0}], "keywords": ["graph neural rec"]}) == "graph neural rec"
     assert turn_runner.profile_generic_route("최근 동향 알려줘", {"interests": []}, []) is None
     assert turn_runner.profile_generic_route("Mamba 최근 동향", {"interests": [{"label": "x", "weight": 1}]}, []) is None
+
+
+def test_pair_cost_then_application_uses_only_current_evidence(env, monkeypatch):
+    conv_id = _with_results(env)
+    prompts = []
+    replies = iter(["두 방법을 비교했습니다 [1][3].", "3번은 더 적은 토큰을 썼습니다 [3].", "적용 가설 [3]."])
+
+    async def stream(messages, emit):
+        prompts.append(messages)
+        text = next(replies)
+        emit({"delta": text})
+        return text
+
+    monkeypatch.setattr(turn_runner, "stream_llm", stream)
+    monkeypatch.setattr(turn_runner, "build_memory_block", lambda *_: "## 연구 내용\n- 추천시스템의 콜드스타트를 연구합니다.")
+    for message in ("1번과 3번을 비교해줘", "그중 계산 비용이 더 낮은 방법은?", "그 방법을 내 연구에 적용한다면?"):
+        events = _events(env.client, conv_id, message)
+        assert events[-1]["done"]["intent"] == "answer"
+    assert len(env.calls["search"]) == 1
+    cost, apply = prompts[1:]
+    assert "[1] Paper 1" in cost[1]["content"] and "[3] Paper 3" in cost[1]["content"]
+    assert "[2] Paper 2" not in cost[1]["content"] and "[4] Paper 4" not in cost[1]["content"]
+    assert "같은 기준" in cost[0]["content"] and "토큰" in cost[0]["content"]
+    assert "추천시스템의 콜드스타트" in apply[0]["content"] and "적용 가설" in apply[0]["content"]
+    assert "[3] Paper 3" in apply[1]["content"] and "[1] Paper 1" not in apply[1]["content"]
+
+
+def test_ambiguous_application_and_missing_research_are_not_guessed(env, monkeypatch):
+    conv_id = _with_results(env)
+    count = len(env.calls["llm"])
+    monkeypatch.setattr(turn_runner, "build_memory_block", lambda *_: "연구 프로필: 관심 GraphRAG\n- [관심 주제] GraphRAG")
+    events = _events(env.client, conv_id, "그 방법을 내 연구에 적용한다면?")
+    assert events[-1]["done"]["intent"] == "clarify"
+    assert "연구" in events[-2]["delta"] and "GraphRAG" not in events[-2]["delta"]
+    assert len(env.calls["llm"]) == count
+    assert not env.calls.get("paper_text_for")
+
+
+def test_sse_partial_failure_keeps_the_same_message_on_reload(env, monkeypatch):
+    conv_id = _with_results(env)
+
+    async def broken(messages, emit):
+        emit({"delta": "여기까지는 확인했습니다 [2]."})
+        raise RuntimeError("stream interrupted")
+
+    monkeypatch.setattr(turn_runner, "stream_llm", broken)
+    events = _events(env.client, conv_id, "2번 논문 설명해줘")
+    received = "".join(event.get("delta", "") for event in events)
+    saved = env.client.get(f"/api/conversations/{conv_id}").json()["turns"][-1]
+    assert received == saved["content"] and "여기까지" in received
+    assert "중단" in events[-1]["error"]
+    assert saved["status"] == "error"
+
+
+def test_misplaced_citations_are_not_published_or_persisted(env, monkeypatch):
+    conv_id = _with_results(env)
+
+    async def broken_refs(messages, emit):
+        chunks = ["맞는 근거 [", "1][", "2] 범위 밖 [9", "9] 북마크 [B1] 끝"]
+        for text in chunks:
+            emit({"delta": text})
+        return "".join(chunks)
+
+    monkeypatch.setattr(turn_runner, "stream_llm", broken_refs)
+    events = _events(env.client, conv_id, "1번과 3번 비교해줘")
+    received = "".join(event.get("delta", "") for event in events)
+    saved = env.client.get(f"/api/conversations/{conv_id}").json()["turns"][-1]
+    assert received == saved["content"] and "[1]" in received
+    assert all(marker not in received for marker in ("[2]", "[99]", "[B1]", "[3]"))
+    assert "출처 확인 필요" in received and "3번" in received
+
+
+def test_reference_scope_excludes_filters_failed_searches_and_false_numbers():
+    p = [{"title": "A"}, {"title": "B"}, {"title": "C"}]
+    original = {"type": "search_results", "query": "original", "papers": p}
+    history = [
+        {"role": "assistant", "blocks": [original], "content": "비교 [1][3]."},
+        {"role": "assistant", "status": "error", "blocks": [dict(original, query="failed")], "content": "[2]"},
+    ]
+    assert turn_runner._latest_search_block(history) == original
+    for message in ("그중 2024년 이후만", "그중 관련 논문 더 찾아줘", "그중 한국어로 한정해서"):
+        assert turn_runner.precheck_route(message, history, p) is None
+    assert turn_runner.paper_numbers("2022-2024년 모델 1.5와 2.0의 비용") == []
+    assert turn_runner.precheck_route("1번과 3번 PDF 열어줘", history, p)["action"] == "clarify"
+
+
+def test_follow_up_research_clarification_resumes_the_picked_paper(env, monkeypatch):
+    conv_id = _with_results(env)
+    monkeypatch.setattr(turn_runner, "build_memory_block", lambda *_: "")
+    calls = []
+
+    async def stream(messages, emit):
+        calls.append(messages)
+        text = "두 논문 [1][3]" if len(calls) == 1 else "적용 가설입니다 [3]."
+        emit({"delta": text})
+        return text
+
+    monkeypatch.setattr(turn_runner, "stream_llm", stream)
+    _events(env.client, conv_id, "1번과 3번 비교해줘")
+    first = _events(env.client, conv_id, "그 방법을 내 연구에 적용한다면?")
+    assert first[-1]["done"]["intent"] == "clarify"
+    second = _events(env.client, conv_id, "3번")
+    assert second[-1]["done"]["intent"] == "clarify" and "연구" in second[-2]["delta"]
+    final = _events(env.client, conv_id, "저는 추천 시스템의 콜드스타트를 연구하고 있어요.")
+    assert final[-1]["done"]["intent"] == "answer"
+    assert len(env.calls["search"]) == 1 and len(calls) == 2
+    assert "[3] Paper 3" in calls[-1][1]["content"] and "[1] Paper 1" not in calls[-1][1]["content"]
+    assert "콜드스타트" in calls[-1][-1]["content"] and "적용 가설" in calls[-1][0]["content"]
+
+
+def test_unanswered_research_prompt_does_not_own_a_new_search(env, monkeypatch):
+    conv_id = _with_results(env)
+    monkeypatch.setattr(turn_runner, "build_memory_block", lambda *_: "")
+    _events(env.client, conv_id, "3번을 내 연구에 적용한다면?")
+    env.calls["route"] = '{"action": "search", "query": "speech recognition"}'
+    result = _events(env.client, conv_id, "대신 음성 인식 논문을 찾아줘")
+    assert result[-1]["done"]["intent"] == "search"
+    assert env.calls["search"][-1][0] == "speech recognition"
+
+
+def test_a_missing_citation_cannot_silently_select_one_method():
+    papers = [{"title": "A"}, {"title": "B"}, {"title": "C"}]
+    history = [
+        {"role": "user", "content": "1번과 3번을 비교해줘"},
+        {"role": "assistant", "intent": "answer", "content": "근거는 하나뿐입니다 [1]."},
+    ]
+    assert turn_runner.precheck_route("그 방법을 내 연구에 적용한다면?", history, papers)["action"] == "clarify"
+    assert turn_runner.answer_refs("그중 계산 비용이 더 낮은 방법은?", history, papers) == [1, 3]
+
+
+def test_failed_query_does_not_leak_into_followup_context(env):
+    conv_id = _with_results(env)
+    env.calls["search_error"] = True
+    env.calls["route"] = '{"action": "search", "query": "discarded"}'
+    assert "error" in _events(env.client, conv_id, "이전 요청 폐기 테스트")[-1]
+    _events(env.client, conv_id, "2번의 핵심 내용 설명해줘")
+    assert all("이전 요청 폐기 테스트" not in m["content"] for m in env.calls["llm"][-1])
+
+
+@pytest.mark.parametrize("pair", [(1, 3), (2, 4)])
+def test_same_elliptical_question_resolves_against_each_conversations_comparison(env, pair):
+    conv_id = _with_results(env)
+    a, b = pair
+    _events(env.client, conv_id, f"{a}번과 {b}번 비교해줘")
+    # An intervening acknowledgment is not a new research subject.
+    env.calls["route"] = '{"tool":"chat"}'
+    _events(env.client, conv_id, "잠깐, 여기까지 이해했어요")
+    env.calls["route"] = '{"tool":"answer_from_results","scope":"comparison"}'
+    events = _events(env.client, conv_id, "현장에서는 뭐가 더 부담스러울까?")
+    assert events[-1]["done"]["intent"] == "answer"
+    assert f"비교 후보: {a}, {b}" in env.calls["route_inputs"][-1][1]["content"]
+    evidence = env.calls["llm"][-1][1]["content"]
+    assert [i for i in range(1, 5) if f"[{i}] Paper {i}" in evidence] == list(pair)
+    assert len(env.calls["search"]) == 1
+
+
+def test_context_resolves_selection_from_previous_pair_even_if_answer_cites_something_else(env):
+    conv_id = _with_results(env)
+    _events(env.client, conv_id, "2번과 4번 비교해줘")
+    env.calls["route"] = '{"tool":"answer_from_results","scope":"subset","paper_indices":[4]}'
+    _events(env.client, conv_id, "나중에 말한 쪽으로 갈게. 준비물은?")
+    assert "[4] Paper 4" in env.calls["llm"][-1][1]["content"]
+    assert "[2] Paper 2" not in env.calls["llm"][-1][1]["content"]
+    env.calls["route"] = '{"tool":"answer_from_results","scope":"focus"}'
+    _events(env.client, conv_id, "메모리도 많이 들까?")
+    assert env.calls["paper_text_for"][-2:] == ["k4", "k4"]
+    env.calls["route"] = '{"tool":"answer_from_results","scope":"comparison"}'
+    _events(env.client, conv_id, "아까 두 후보를 다시 같은 기준으로 보면?")
+    data = env.calls["llm"][-1][1]["content"]
+    assert "[2] Paper 2" in data and "[4] Paper 4" in data and "[3] Paper 3" not in data
+
+
+def test_pending_choice_is_independent_of_display_copy(env):
+    conv_id = _with_results(env)
+    _events(env.client, conv_id, "1번과 3번 비교해줘")
+    _events(env.client, conv_id, "그 방법을 내 연구에 적용한다면?")
+    stored = env.db.get_conversation(conv_id, "alice", "inc-a")["turns"][-1]
+    assert stored["intent"] == "clarify"
+    # Simulate a reworded question after a reload without retaining a Python object.
+    with env.db._connect() as conn:
+        conn.execute("UPDATE turns SET content = ? WHERE id = ?", ("어느 쪽으로 할까요?", stored["id"]))
+    events = _events(env.client, conv_id, "3번")
+    assert events[-1]["done"]["intent"] == "clarify" and "연구" in events[-2]["delta"]
+    assert len(env.calls["search"]) == 1
+    public = env.client.get(f"/api/conversations/{conv_id}").json()["turns"][-1]
+    assert public["blocks"] == [] and "answer_context" not in public
+
+
+def test_new_search_and_invalid_router_indices_cannot_reuse_old_comparison(env):
+    conv_id = _with_results(env)
+    _events(env.client, conv_id, "2번과 4번 비교해줘")
+    env.calls["route"] = '{"tool":"search_papers","query":"새로운 주제"}'
+    _events(env.client, conv_id, "다른 주제로 논문 찾아줘")
+    before = len(env.calls["llm"])
+    env.calls["route"] = '{"tool":"answer_from_results","scope":"comparison"}'
+    assert _events(env.client, conv_id, "두 후보를 다시 평가해줘")[-1]["done"]["intent"] == "clarify"
+    assert "비교 후보: 2, 4" not in env.calls["route_inputs"][-1][1]["content"]
+    env.calls["route"] = '{"tool":"answer_from_results","scope":"subset","paper_indices":[1,99]}'
+    assert _events(env.client, conv_id, "다시 살펴볼까?")[-1]["done"]["intent"] == "clarify"
+    assert len(env.calls["llm"]) == before
+
+
+def test_project_constraints_survive_the_short_history_and_later_corrections_win(env):
+    conv_id = _with_results(env)
+    env.calls["route"] = '{"tool":"answer_from_results","scope":"subset","paper_indices":[2],"constraint_turns":[3]}'
+    _events(env.client, conv_id, "실험실에서는 GPU 한 장만 쓸 수 있어요. 이 조건에서 볼까?")
+    env.calls["route"] = '{"tool":"answer_from_results","scope":"focus"}'
+    for _ in range(5):
+        _events(env.client, conv_id, "다음 검토 항목을 알려줘")
+    assert "GPU 한 장" in env.calls["route_inputs"][-1][1]["content"]
+    assert any("GPU 한 장" in item["content"] for item in env.calls["llm"][-1])
+    env.calls["route"] = '{"tool":"answer_from_results","scope":"focus","constraint_turns":[15,2,999]}'
+    _events(env.client, conv_id, "정정할게요. CPU만 사용합니다. 그럼?")
+    env.calls["route"] = '{"tool":"answer_from_results","scope":"focus"}'
+    _events(env.client, conv_id, "추천 실험 순서는?")
+    prompt = "\n".join(m["content"] for m in env.calls["llm"][-1])
+    assert "CPU만 사용합니다" in prompt and "GPU 한 장" not in prompt
+    assert "요약 [1]" not in env.calls["llm"][-1][0]["content"]
+
+
+def test_legacy_reopened_thread_recovers_user_comparison_beyond_router_window(env):
+    conv_id = _with_results(env)
+    env.db.append_turn(conv_id, "user", "2번과 4번을 비교해 주세요.")
+    env.db.append_turn(conv_id, "assistant", "본문에 소개된 순서는 반대입니다 [4][2].", intent="answer")
+    for _ in range(5):
+        env.db.append_turn(conv_id, "user", "잠깐 기다려 주세요")
+        env.db.append_turn(conv_id, "assistant", "네.", intent="chat")
+    env.calls["route"] = '{"tool":"answer_from_results","scope":"comparison"}'
+    assert _events(env.client, conv_id, "그러면 비용은?")[-1]["done"]["intent"] == "answer"
+    assert "비교 후보: 2, 4" in env.calls["route_inputs"][-1][1]["content"]
+    data = env.calls["llm"][-1][1]["content"]
+    assert "[2] Paper 2" in data and "[4] Paper 4" in data and "[1] Paper 1" not in data
+
+
+def test_semantic_reply_to_pending_question_uses_new_user_data_and_original_goal(env, monkeypatch):
+    conv_id = _with_results(env)
+    monkeypatch.setattr(turn_runner, "build_memory_block", lambda *_: "")
+    _events(env.client, conv_id, "2번을 내 연구에 적용한다면?")
+    env.calls["route"] = '{"tool":"answer_from_results","scope":"focus","application":true,"constraint_turns":[5]}'
+    events = _events(env.client, conv_id, "질의 로그는 300건이고 정답 레이블은 거의 없어요.")
+    assert events[-1]["done"]["intent"] == "answer"
+    prompt = env.calls["llm"][-1]
+    assert "[2] Paper 2" in prompt[1]["content"] and "[1] Paper 1" not in prompt[1]["content"]
+    assert "적용 가설" in prompt[0]["content"]
+    assert "300건" in prompt[-1]["content"]
+    assert len(env.calls["search"]) == 1
+
+
+def test_retracted_constraints_removed_from_recent_answer_input(env):
+    conv_id = _with_results(env)
+    env.calls["route"] = '{"tool":"answer_from_results","scope":"subset","paper_indices":[3],"constraint_turns":[3]}'
+    _events(env.client, conv_id, "주 대상은 저사양 휴대폰입니다. 가능할까요?")
+    env.calls["route"] = '{"tool":"answer_from_results","scope":"focus","constraint_turns":[5]}'
+    _events(env.client, conv_id, "앞 조건을 취소합니다. 서버 배치 처리만 검토해주세요.")
+    prompt = "\n".join(m["content"] for m in env.calls["llm"][-1])
+    assert "서버 배치" in prompt and "저사양 휴대폰" not in prompt
+
+
+def test_semantic_scope_never_uses_an_unoffered_paper(env):
+    conv_id = _with_results(env)
+    _events(env.client, conv_id, "1번과 3번을 비교해줘")
+    env.calls["route"] = '{"tool":"answer_from_results","scope":"subset","paper_indices":[4]}'
+    events = _events(env.client, conv_id, "먼저 말한 쪽의 평가는?")
+    assert events[-1]["done"]["intent"] == "clarify"
+    assert not env.calls.get("paper_text_for")
+
+
+def test_initial_project_goal_can_be_carried_into_a_search_but_not_an_unrelated_search(env, monkeypatch):
+    monkeypatch.setattr(turn_runner, "build_memory_block", lambda *_: "")
+    env.calls["route"] = '{"tool":"chat","constraint_turns":[1]}'
+    conv_id = env.client.post("/api/conversations", json={"message": "야간 배치 작업은 30분 이내에 끝나야 합니다."}).json()["id"]
+    _events(env.client, conv_id)
+    env.calls["search_response"] = _search_response(results=_many_papers(4))
+    env.calls["route"] = '{"tool":"search_papers","query":"retrieval","constraint_turns":[1]}'
+    _events(env.client, conv_id, "그 조건에서 쓸 논문을 찾아줘")
+    assert "30분 이내" in env.calls["llm"][-1][1]["content"]
+    _events(env.client, conv_id, "2번 핵심 내용 설명해줘")
+    assert any("30분 이내" in m["content"] for m in env.calls["llm"][-1])
+    env.calls["route"] = '{"tool":"search_papers","query":"robotics","constraint_turns":[]}'
+    _events(env.client, conv_id, "별개로 로봇 연구를 찾아줘")
+    _events(env.client, conv_id, "2번 핵심 내용 설명해줘")
+    assert all("30분 이내" not in m["content"] for m in env.calls["llm"][-1])
+
+
+def test_explicit_paper_number_wins_over_a_wrong_router_scope(env):
+    conv_id = _with_results(env)
+    _events(env.client, conv_id, "1번과 3번을 비교해줘")
+    env.calls["route"] = '{"tool":"answer_from_results","scope":"comparison"}'
+    _events(env.client, conv_id, "4번 실험 설정")
+    assert "[4] Paper 4" in env.calls["llm"][-1][1]["content"]
+    assert "[1] Paper 1" not in env.calls["llm"][-1][1]["content"]
+
+
+def test_no_cross_conversation_reference_or_goal_even_for_the_same_account(env):
+    first = _with_results(env)
+    env.calls["route"] = '{"tool":"answer_from_results","scope":"subset","paper_indices":[2,3],"constraint_turns":[3]}'
+    _events(env.client, first, "장비 메모리는 128MB에 맞춰야 해요. 두 후보는?")
+    env.calls["route"] = '{"tool":"search_papers","query":"renewable energy"}'
+    second = _with_results(env)
+    env.calls["route"] = '{"tool":"answer_from_results","scope":"comparison"}'
+    assert _events(env.client, second, "그 두 가지는?")[-1]["done"]["intent"] == "clarify"
+    prompt = env.calls["route_inputs"][-1][1]["content"]
+    assert "128MB" not in prompt and "비교 후보: 2, 3" not in prompt
+
+
+def test_refining_search_keeps_constraints_but_renumbers_papers(env):
+    conv_id = _with_results(env)
+    env.calls["route"] = '{"tool":"answer_from_results","scope":"subset","paper_indices":[2,3],"constraint_turns":[3]}'
+    _events(env.client, conv_id, "GPU 한 장으로만 검증해야 해요. 어느 쪽이 좋나요?")
+    env.calls["route"] = '{"tool":"search_papers","query":"memory 2025","year_start":2025,"refinement":true}'
+    _events(env.client, conv_id, "그중 2025년 이후만")
+    assert "GPU 한 장" in env.calls["llm"][-1][1]["content"]
+    env.calls["route"] = '{"tool":"answer_from_results","scope":"comparison"}'
+    assert _events(env.client, conv_id, "앞의 후보를 대조하면?")[-1]["done"]["intent"] == "clarify"
+    prompt = env.calls["route_inputs"][-1][1]["content"]
+    assert "비교 후보: 없음" in prompt and "GPU 한 장" in prompt
+
+
+def test_unrelated_turn_and_invalid_pointer_do_not_clear_user_conditions(env):
+    conv_id = _with_results(env)
+    env.calls["route"] = '{"tool":"answer_from_results","scope":"subset","paper_indices":[2],"constraint_turns":[3]}'
+    _events(env.client, conv_id, "검색 예산이 5천원입니다. 실행할 수 있어요?")
+    env.calls["route"] = '{"tool":"chat"}'
+    _events(env.client, conv_id, "잠깐 다른 얘기로 날씨 이야기 하자")
+    env.calls["route"] = '{"tool":"answer_from_results","scope":"focus","constraint_turns":[2,999]}'
+    _events(env.client, conv_id, "아까 그쪽으로 할 때 주의점은?")
+    prompt = "\n".join(m["content"] for m in env.calls["llm"][-1])
+    assert "날씨 이야기" not in prompt
+    assert prompt.count("검색 예산이 5천원") == 1
+    stored = env.db.get_conversation(conv_id, "alice", "inc-a")["turns"][-1]
+    assert stored["answer_context"]["constraints"] == [3]
+
+
+def test_contextual_router_does_not_turn_a_named_paper_into_a_new_search(env):
+    conv_id = _with_results(env)
+    env.calls["route"] = '{"tool":"search_papers","query":"new search"}'
+    result = _events(env.client, conv_id, "그 논문 더 자세히")
+    assert result[-1]["done"]["intent"] == "answer"
+    assert len(env.calls["search"]) == 1
+
+
+def test_invalid_research_ref_neither_creates_empty_conversation_nor_retargets_retry(env):
+    invalid = {"kind": "bookmark", "id": "unavailable"}
+    before = env.client.get("/api/me/conversations").json()
+    assert env.client.post("/api/conversations", json={"message": "inspect", "research_ref": invalid}).status_code == 404
+    assert env.client.get("/api/me/conversations").json() == before
+    cid = env.client.post("/api/conversations", json={"message": "inspect"}).json()["id"]
+    response = env.client.post(f"/api/conversations/{cid}/turns", json={"research_ref": invalid})
+    assert response.status_code == 422

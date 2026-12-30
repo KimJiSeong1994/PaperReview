@@ -12,7 +12,9 @@ one-time import marker and retained username history to prevent resurrection.
 import json
 import logging
 import os
+import re
 import threading
+from collections import OrderedDict
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict
@@ -24,6 +26,10 @@ logger = logging.getLogger(__name__)
 # ── Review session storage (shared between reviews & bookmarks) ────────
 review_sessions: Dict[str, Dict[str, Any]] = {}
 review_sessions_lock = threading.Lock()
+REVIEW_SESSION_CACHE_LIMIT = 500
+REVIEW_METADATA_CACHE_LIMIT = 1024
+_review_metadata_cache: "OrderedDict[str, tuple[tuple[int, int, int], Dict[str, Any]]]" = OrderedDict()
+_review_metadata_cache_lock = threading.Lock()
 
 # ── Workspace 기반 세션 복원 (서버 재시작 시 인메모리 세션 유실 방지) ──
 WORKSPACE_DIR = DATA_DIR / "workspace"
@@ -32,6 +38,197 @@ WORKSPACE_DIR = DATA_DIR / "workspace"
 # 복원되어 어떤 실제 사용자도 일치시키지 못하게 한다 (= 자동 봉인).
 # 재실행/삭제되기 전까지 모든 호출에서 404 를 반환한다.
 _LEGACY_SESSION_OWNER_SENTINEL = "__legacy_unknown__"
+
+_REVIEW_ID = re.compile(r"^review_[A-Za-z0-9_-]+$")
+_PERSISTED_REVIEW_FIELDS = {
+    "session_id", "status", "progress", "error", "report_available",
+    "workspace_path", "created_at", "updated_at", "completed_at", "num_papers",
+    "paper_ids", "papers_data", "username", "account_incarnation", "mode",
+    "model", "num_researchers", "verification_stats", "skillopt_policy_reason",
+}
+
+
+def _review_workspace(session_id: str) -> Path | None:
+    if not _REVIEW_ID.fullmatch(str(session_id or "")):
+        return None
+    path = (WORKSPACE_DIR / session_id).resolve()
+    try:
+        path.relative_to(WORKSPACE_DIR.resolve())
+    except ValueError:
+        return None
+    return path
+
+
+def _verification_stats_from_workspace(session_dir: Path) -> Dict[str, Any] | None:
+    """Rebuild legacy summary stats from the latest persisted claim file."""
+    files = sorted(
+        (session_dir / "verifications").glob("claims_*.json"),
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )
+    if not files:
+        return None
+    try:
+        claims = json.loads(files[0].read_text(encoding="utf-8")).get("claims", [])
+    except (OSError, json.JSONDecodeError, AttributeError):
+        return None
+    claims = [claim for claim in claims if isinstance(claim, dict)]
+    verifiable = [claim for claim in claims if claim.get("claim_type") != "interpretive"]
+    counts = {key: 0 for key in ("verified", "partially_verified", "unverified", "contradicted")}
+    methods: Dict[str, int] = {}
+    for claim in verifiable:
+        status = claim.get("verification_status") or "unverified"
+        counts[status if status in counts else "unverified"] += 1
+        method = str(claim.get("verification_method") or "legacy_unknown")
+        methods[method] = methods.get(method, 0) + 1
+    denominator = len(verifiable)
+    return {
+        "total_claims": len(claims),
+        "verifiable_claims": denominator,
+        "interpretive_claims": len(claims) - denominator,
+        **counts,
+        "verification_rate": ((counts["verified"] + counts["partially_verified"]) / denominator if denominator else 0.0),
+        "verified_rate": (counts["verified"] / denominator if denominator else 0.0),
+        "verification_methods": methods,
+    }
+
+
+def invalidate_review_metadata(session_dir: Path) -> None:
+    with _review_metadata_cache_lock:
+        _review_metadata_cache.pop(str((session_dir / "metadata.json").resolve()), None)
+
+
+def _read_review_metadata(metadata_file: Path) -> Dict[str, Any] | None:
+    """Reuse parsed metadata while the file revision is unchanged."""
+    key = str(metadata_file.resolve())
+    try:
+        stat = metadata_file.stat()
+    except OSError:
+        with _review_metadata_cache_lock:
+            _review_metadata_cache.pop(key, None)
+        return None
+    signature = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    with _review_metadata_cache_lock:
+        cached = _review_metadata_cache.get(key)
+        if cached and cached[0] == signature:
+            _review_metadata_cache.move_to_end(key)
+            return dict(cached[1])
+    try:
+        metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(metadata, dict):
+        return None
+    with _review_metadata_cache_lock:
+        _review_metadata_cache[key] = (signature, dict(metadata))
+        _review_metadata_cache.move_to_end(key)
+        while len(_review_metadata_cache) > REVIEW_METADATA_CACHE_LIMIT:
+            _review_metadata_cache.popitem(last=False)
+    return metadata
+
+
+def _read_review_session(
+    session_dir: Path, *, derive_verification_stats: bool = True
+) -> Dict[str, Any] | None:
+    metadata_file = session_dir / "metadata.json"
+    metadata = _read_review_metadata(metadata_file)
+    if metadata is None:
+        return None
+    reports = list((session_dir / "reports").glob("*.md"))
+    status = str(metadata.get("status") or "unknown")
+    interrupted = status in {"initialized", "processing", "analyzing"}
+    if interrupted:
+        status = "interrupted"
+        metadata["progress"] = "서버 재시작으로 중단됨"
+    if reports and metadata.get("status") in (None, "", "completed"):
+        status = "completed"
+    session = {key: metadata[key] for key in _PERSISTED_REVIEW_FIELDS if key in metadata}
+    session.update(
+        session_id=session_dir.name,
+        status=status,
+        workspace_path=str(session_dir),
+        report_available=bool(reports) and status == "completed",
+        username=metadata.get("username") or _LEGACY_SESSION_OWNER_SENTINEL,
+    )
+    if derive_verification_stats and not session.get("verification_stats"):
+        session["verification_stats"] = _verification_stats_from_workspace(session_dir)
+    return session
+
+
+def persist_review_session(session_id: str, session: Dict[str, Any]) -> bool:
+    """Atomically persist the small owner/state index beside review artefacts."""
+    session_dir = _review_workspace(session_id)
+    if session_dir is None:
+        return False
+    # Use the actual workspace created by the server, including an isolated
+    # workspace root configured by an embedding application or a test.
+    actual = Path(session.get("workspace_path") or session_dir)
+    if actual.name != session_id:
+        return False
+    session_dir = actual
+    metadata_file = session_dir / "metadata.json"
+    existing: Dict[str, Any] = {}
+    try:
+        existing = json.loads(metadata_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        pass
+    if not isinstance(existing, dict):
+        existing = {}
+    payload = {**existing, **{key: session[key] for key in _PERSISTED_REVIEW_FIELDS if key in session}}
+    payload["session_id"] = session_id
+    payload["workspace_path"] = str(session_dir)
+    temporary = metadata_file.with_suffix(".json.tmp")
+    # WorkspaceManager creates the directory before dispatch. A late completion
+    # must never recreate a workspace removed by account cleanup.
+    if not session_dir.is_dir():
+        return False
+    try:
+        temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        temporary.replace(metadata_file)
+        invalidate_review_metadata(session_dir)
+        return True
+    except OSError:
+        logger.exception("Failed to persist review session %s", session_id)
+        return False
+
+
+def load_persisted_review_session(session_id: str) -> Dict[str, Any] | None:
+    session_dir = _review_workspace(session_id)
+    if session_dir is None or not session_dir.is_dir():
+        return None
+    session = _read_review_session(session_dir)
+    if session is not None:
+        with review_sessions_lock:
+            review_sessions[session_id] = session
+            overflow = len(review_sessions) - REVIEW_SESSION_CACHE_LIMIT
+            if overflow > 0:
+                evictable = sorted(
+                    (
+                        (sid, record) for sid, record in review_sessions.items()
+                        if sid != session_id and record.get("status") not in {"processing", "analyzing"}
+                    ),
+                    key=lambda item: str(item[1].get("updated_at") or item[1].get("created_at") or ""),
+                )
+                for sid, _ in evictable[:overflow]:
+                    review_sessions.pop(sid, None)
+    return session
+
+
+def list_persisted_review_sessions() -> Dict[str, Dict[str, Any]]:
+    """Return durable review indexes without retaining the whole history in memory."""
+    if not WORKSPACE_DIR.exists():
+        with _review_metadata_cache_lock:
+            _review_metadata_cache.clear()
+        return {}
+    result: Dict[str, Dict[str, Any]] = {}
+    for session_dir in WORKSPACE_DIR.iterdir():
+        if session_dir.is_dir() and _REVIEW_ID.fullmatch(session_dir.name):
+            # Listing is intentionally metadata-only. Legacy verification stats
+            # are rebuilt only when that one review is opened or restored.
+            session = _read_review_session(session_dir, derive_verification_stats=False)
+            if session is not None:
+                result[session_dir.name] = session
+    return result
 
 
 def _restore_sessions_from_workspace() -> int:
@@ -47,52 +244,18 @@ def _restore_sessions_from_workspace() -> int:
         return 0
 
     restored = 0
-    for session_dir in WORKSPACE_DIR.iterdir():
-        if not session_dir.is_dir() or not session_dir.name.startswith("review_"):
-            continue
-
-        session_id = session_dir.name
-        if session_id in review_sessions:
-            continue
-
-        # metadata.json 로드
-        metadata_file = session_dir / "metadata.json"
-        metadata: Dict[str, Any] = {}
-        if metadata_file.exists():
-            try:
-                with open(metadata_file, "r", encoding="utf-8") as f:
-                    metadata = json.load(f)
-            except (json.JSONDecodeError, OSError):
-                pass
-
-        # 리포트 파일 존재 여부로 완료 상태 판단
-        reports_dir = session_dir / "reports"
-        has_report = False
-        if reports_dir.exists():
-            md_files = list(reports_dir.glob("*.md"))
-            has_report = len(md_files) > 0
-
-        if not has_report:
-            continue  # 리포트 없는 세션은 복원하지 않음
-
-        # 세션 복원.  username 이 없거나 None 이면 legacy sentinel 로 봉인 — F-02.
-        restored_username = metadata.get("username") or _LEGACY_SESSION_OWNER_SENTINEL
-        review_sessions[session_id] = {
-            "status": "completed",
-            "workspace_path": str(session_dir),
-            "created_at": metadata.get("created_at", ""),
-            "num_papers": metadata.get("num_papers", 0),
-            "paper_ids": metadata.get("paper_ids", []),
-            "papers_data": metadata.get("papers_data"),
-            "progress": "Restored from workspace",
-            "username": restored_username,
-            **(
-                {"account_incarnation": metadata["account_incarnation"]}
-                if "account_incarnation" in metadata
-                else {}
-            ),
-        }
-        restored += 1
+    sessions = sorted(
+        list_persisted_review_sessions().items(),
+        key=lambda item: str(item[1].get("created_at") or ""),
+        reverse=True,
+    )[:REVIEW_SESSION_CACHE_LIMIT]
+    for session_id, session in sessions:
+        if session_id not in review_sessions:
+            # Startup cache entries need the legacy compatibility summary once;
+            # ordinary library listings remain metadata-only.
+            session = _read_review_session(Path(session["workspace_path"])) or session
+            review_sessions[session_id] = session
+            restored += 1
 
     if restored > 0:
         logger.info("Restored %d review sessions from workspace", restored)

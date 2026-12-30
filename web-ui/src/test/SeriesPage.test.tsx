@@ -10,6 +10,19 @@ vi.mock('../api/client', async () => ({
   fetchBlogPosts: vi.fn(),
 }));
 
+// Exercise the same assertions for a newly published series that has just
+// one chapter and a description without a second sentence.
+vi.mock('../seo/series', async importOriginal => {
+  const actual = await importOriginal<typeof import('../seo/series')>();
+  return {
+    ...actual,
+    BLOG_SERIES: {
+      ...actual.BLOG_SERIES,
+      'single-chapter': { title: '신규 시리즈', description: '한 문장 소개입니다.', slugs: ['first-post'] },
+    },
+  };
+});
+
 type Response = Awaited<ReturnType<typeof fetchBlogPosts>>;
 const post = (slug: string, title = slug, extra: Partial<{
   reading_time_min: number;
@@ -69,9 +82,9 @@ describe('SeriesPage reading list', () => {
   it('renders the shared header and a main landmark', () => {
     vi.mocked(fetchBlogPosts).mockReturnValue(deferred().promise);
     mount();
-    expect(screen.getByRole('link', { name: 'Blog' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: /Search/ })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'My Page' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '블로그' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: '논문 찾기' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '로그인' })).toBeInTheDocument();
     const main = screen.getByRole('main');
     expect(main).toHaveAttribute('id', 'main');
     expect(main).toHaveClass('blog-content');
@@ -151,7 +164,7 @@ describe('SeriesPage reading list', () => {
     expect(rows[1].querySelector('img')).toHaveAttribute('loading', 'lazy');
     expect(rows[2].querySelector('time')).not.toBeInTheDocument();
     expect(rows[2].querySelector('img')).not.toBeInTheDocument();
-    const firstSentence = `${series.description.split('. ')[0]}.`;
+    const firstSentence = series.description.split(/(?<=[.!?])\s+/)[0];
     expect(container.querySelector('.blog-subtitle')).toHaveTextContent(firstSentence);
     const meta = container.querySelector('.blog-series-meta')!;
     expect(meta.textContent).toContain(`${published.length}편 · 약 6분`);
@@ -168,13 +181,14 @@ describe('SeriesPage reading list', () => {
     await within(reading()).findByRole('list');
     expect(within(reading()).getAllByRole('link').map((link) => link.getAttribute('href')))
       .toEqual(published.map((slug) => `/blog/${slug}`));
-    expect(container.querySelector('.blog-series-meta')).toHaveTextContent('2편 · 약 4분');
+    expect(container.querySelector('.blog-series-meta')).toHaveTextContent(`${published.length}편 · 약 ${published.length * 2}분`);
     const description = document.head.querySelector('meta[name="description"]')?.getAttribute('content');
     expect(description).toBe(series.description);
     expect(description).not.toMatch(/\d+\s*편/);
-    const intro = `${series.description.split('. ')[0]}.`;
-    expect(container.querySelector('.blog-subtitle')).toHaveTextContent(intro);
-    expect(container.querySelector('main#main')).not.toHaveTextContent(series.description.slice(intro.length).trim());
+    const intro = series.description.split(/(?<=[.!?])\s+/)[0];
+    expect(container.querySelector('.blog-subtitle')?.textContent).toBe(intro);
+    const remainder = series.description.slice(intro.length).trim();
+    if (remainder) expect(container.querySelector('main#main')).not.toHaveTextContent(remainder);
     expectNoSeriesResources(container);
     await waitFor(() => {
       const graph = JSON.parse(document.querySelector('script#seo-json-ld')!.textContent!)['@graph'];

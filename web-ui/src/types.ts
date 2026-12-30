@@ -124,6 +124,10 @@ export interface SearchResponse {
 // ── Conversations (home → /c/:id) ─────────────────────────────────────
 
 export interface ConversationSummary {
+  /** Only requested by the research library. */
+  last_question?: string | null;
+  bookmark_ids?: string[];
+  review_links?: { session_id: string; bookmark_id?: string | null; paper_key?: string | null }[];
   id: string;
   title: string;
   updated_at: string;
@@ -131,10 +135,24 @@ export interface ConversationSummary {
   last_intent: string | null;
 }
 
+export interface ResearchRef {
+  kind: 'review' | 'bookmark';
+  id: string;
+}
+
+export interface ResearchSource extends ResearchRef {
+  title: string;
+}
+
 export interface SearchResultsBlock {
+  summary_paper_indices?: number[];
+  fit_requirements?: string[];
+  fit_verdicts?: Record<string, 'yes' | 'partial' | 'no'>;
   type: 'search_results';
   query: string;
   executed_query?: string | null;
+  year_start?: number | null;
+  year_end?: number | null;
   total: number;
   query_hash: string;
   partial: boolean;
@@ -203,7 +221,15 @@ export interface BookmarkRefsBlock {
   bookmarks: BookmarkRef[];
 }
 
+export interface ReviewRefBlock {
+  type: 'review_ref';
+  session_id: string;
+  title: string;
+}
+
 export type TurnBlock =
+  | ReviewRefBlock
+  | (ResearchRef & { type: 'research_ref' })
   | SearchResultsBlock
   | GraphBlock
   | ReviewStartedBlock

@@ -1,32 +1,42 @@
-import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import AdminContentTab from '../components/AdminContentTab';
-import { fetchSampleConversations, getAdminDashboard } from '../api/client';
+import { fetchAdminContent, getAdminDashboard } from '../api/client';
 
-vi.mock('../api/client', async () => ({
-  ...await vi.importActual<typeof import('../api/client')>('../api/client'),
-  fetchSampleConversations: vi.fn(),
-  getAdminDashboard: vi.fn(() => new Promise(() => {})),
-}));
-
+vi.mock('../api/client', () => ({ fetchAdminContent: vi.fn(), getAdminDashboard: vi.fn() }));
+const summary = {
+  window: { start_date: '2026-12-01', end_date: '2026-12-07' }, measured: true, issues: { blog: 0, course: 0, sample: 1 },
+  items: [
+    { kind: 'sample', slug: 'sample-one', title: '샘플 대화 제목', count: 3, views: 4, clicks: 2, published: true },
+    { kind: 'review', slug: 'review', title: '검색 연구', views: 6, published: true },
+    { kind: 'blog', slug: 'draft', title: '작성 중인 글', views: null, published: false },
+    { kind: 'course', slug: 'course', title: '기본 강의', views: null, published: true },
+  ],
+};
+const open = () => render(<MemoryRouter><AdminContentTab days={7} onDays={vi.fn()} /></MemoryRouter>);
+beforeEach(() => vi.clearAllMocks());
 describe('AdminContentTab', () => {
-  it('links public samples without loading the retired paper catalog', async () => {
-    vi.mocked(fetchSampleConversations).mockResolvedValue([
-      { id: 's1', slug: 'sample-one', title: '샘플 대화 제목', question: 'q', asof: '2026-11-01', turn_count: 3 },
-    ]);
-    render(<MemoryRouter><AdminContentTab /></MemoryRouter>);
-    expect(await screen.findByText('샘플 대화 제목')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'sample-one' })).toHaveAttribute('href', '/samples/sample-one');
+  it('keeps published links, flags unreadable samples, and separates private drafts', async () => {
+    vi.mocked(fetchAdminContent).mockResolvedValue({ data: summary } as unknown as Awaited<ReturnType<typeof fetchAdminContent>>);
+    open();
+    expect(await screen.findByRole('link', { name: /샘플 대화 제목/ })).toHaveAttribute('href', '/samples/sample-one');
+    expect(screen.getByText('이어서 묻기 2회')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('샘플 대화 1건');
+    expect(screen.getByText('작성 중인 글').closest('a')).toBeNull();
+    expect(screen.getByRole('link', { name: /기본 강의/ })).toHaveAttribute('href', '/curriculum?course=course');
     expect(getAdminDashboard).not.toHaveBeenCalled();
-    for (const label of ['논문 카탈로그', '최근 수집 논문', '리뷰 작업', '북마크']) {
-      expect(screen.queryByText(label)).not.toBeInTheDocument();
-    }
+    fireEvent.click(screen.getByRole('button', { name: /논문 리뷰 1/ }));
+    expect(screen.getByRole('link', { name: /검색 연구/ })).toHaveAttribute('href', '/blog/review');
+    expect(screen.queryByText('작성 중인 글')).toBeNull();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '다른 제목' } });
+    expect(screen.getByText('조건에 맞는 콘텐츠가 없습니다.')).toBeInTheDocument();
   });
 
-  it('shows an empty sample list', async () => {
-    vi.mocked(fetchSampleConversations).mockResolvedValue([]);
-    render(<MemoryRouter><AdminContentTab /></MemoryRouter>);
-    expect(await screen.findByText('공개 샘플이 없습니다.')).toBeInTheDocument();
+  it('keeps an empty inventory separate from a damaged one', async () => {
+    vi.mocked(fetchAdminContent).mockResolvedValue({ data: { ...summary, items: [], issues: { blog: 0, course: 0, sample: 0 } } } as unknown as Awaited<ReturnType<typeof fetchAdminContent>>);
+    open();
+    expect(await screen.findByText('등록된 콘텐츠가 없습니다.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import type { ResearchSource } from '../../types';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import './HomeWorkspace.css';
+import './ResearchHome.css';
 import { useAuth } from '../../contexts/AuthContext';
 import HomeComposer from './HomeComposer';
 import { Icon, Row, type IconName } from './HomeRow';
@@ -13,7 +15,7 @@ import { useHomeData } from './useHomeData';
 
 interface HomeWorkspaceProps {
   attemptedQuery: string;
-  onSearch: (query: string) => void;
+  onSearch: (query: string, reference?: ResearchSource) => void;
   guidanceMessage: string | null;
   guidanceSticky: boolean;
   onQueryChange: () => void;
@@ -38,6 +40,11 @@ const DEGRADED_REASON_LABEL: Record<string, string> = {
 const describeDegradedReason = (code: string): string => (
   DEGRADED_REASON_LABEL[code] ?? '추천 일부를 불러오지 못했어요.'
 );
+const storedUsername = (): string | null => {
+  try {
+    return localStorage.getItem('username');
+  } catch { return null; }
+};
 
 
 // Starter rows put an editable question in the composer instead of submitting it.
@@ -57,19 +64,51 @@ function HomeWorkspace({
   guidanceSticky,
   onQueryChange,
 }: HomeWorkspaceProps) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, setShowLoginModal } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
   const data = useHomeData(isAuthenticated);
-  const [recentSearches] = useState(readRecentSearches);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  // Do not reuse the signed-out key when an authenticated identity is not yet available.
+  const username = storedUsername();
+  const draftOwner = isAuthenticated ? (username ? 'member:' + username : null) : 'guest';
+  const recentSearches = useMemo(() => {
+    return draftOwner ? readRecentSearches() : [];
+  }, [draftOwner]);
   const [resetKey, setResetKey] = useState(0);
+  const locationDraft = (location.state as { researchDraft?: string } | null)?.researchDraft;
+  const [handoff, setHandoff] = useState<ResearchSource | undefined>(() =>
+    isAuthenticated && locationDraft ? location.state?.researchRef : undefined);
+  const [draftSuggestion, setDraftSuggestion] = useState(() => {
+    if (!locationDraft) return '';
+    try {
+      return sessionStorage.getItem(`jh.composerDraft:home:${draftOwner}`) ? locationDraft : '';
+    } catch { return ''; }
+  });
   // What the composer starts with: the last submitted query, or a starter row's question,
   // whichever changed last.
-  const [draft, setDraft] = useState(attemptedQuery);
+  const [draft, setDraft] = useState(() => {
+    return draftSuggestion ? attemptedQuery : locationDraft || attemptedQuery;
+  });
   const [seenAttempt, setSeenAttempt] = useState(attemptedQuery);
+  const [seenOwner, setSeenOwner] = useState(draftOwner);
+  if (seenOwner !== draftOwner) {
+    setSeenOwner(draftOwner);
+    setHandoff(undefined);
+    setDraft('');
+    setDraftSuggestion('');
+    setResetKey(value => value + 1);
+  }
   if (seenAttempt !== attemptedQuery) {
     setSeenAttempt(attemptedQuery);
     setDraft(attemptedQuery);
   }
   const now = useMemo(() => new Date(), []);
+
+  useEffect(() => {
+    if (!locationDraft) return;
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location.pathname, locationDraft, navigate]);
 
   const lastSearch = recentSearches[0] ?? null;
   const latestReview = data.reviewSessions[0] ?? null;
@@ -83,16 +122,31 @@ function HomeWorkspace({
     : null;
 
   // Both remount the composer (and focus it): empty for 새 대화, with the question for a starter row.
-  const prefill = (text: string) => {
+  const prefill = (text: string, source?: ResearchSource) => {
+    setHandoff(source);
+    try {
+      const key = `jh.composerDraft:home:${draftOwner}`;
+      sessionStorage.removeItem(key + ':source');
+      if (text) sessionStorage.setItem(key, text);
+      else sessionStorage.removeItem(key);
+    } catch { /* The next mounted composer still receives the in-memory value. */ }
     setDraft(text);
     setResetKey(key => key + 1);
   };
-  const startNewSearch = () => prefill('');
+  const startNewSearch = () => { setDraftSuggestion(''); prefill(''); };
+  const offerDraft = (text: string) => {
+    const existing = composerRef.current?.value.trim();
+    if (existing && existing !== text) { setHandoff(undefined); setDraftSuggestion(text); }
+    else prefill(text);
+  };
 
   const composer = (
     <HomeComposer
-      key={`${attemptedQuery}#${resetKey}`}
+      key={`${draftOwner}:${attemptedQuery}#${resetKey}`}
+      inputRef={composerRef}
       initialQuery={draft}
+      initialReference={draftSuggestion ? undefined : handoff}
+      draftKey={draftOwner ? `home:${draftOwner}` : undefined}
       onSearch={onSearch}
       guidanceMessage={guidanceMessage}
       guidanceSticky={guidanceSticky}
@@ -102,16 +156,39 @@ function HomeWorkspace({
       placeholder={!isAuthenticated && data.samples[0] ? `예) ${data.samples[0].question}` : undefined}
     />
   );
+  const suggestion = draftSuggestion ? (
+    <aside className="research-draft-suggestion" aria-label="가져온 질문">
+      <span><strong>가져온 질문</strong>{draftSuggestion}</span>
+      <button type="button" onClick={() => {
+        prefill([composerRef.current?.value || '', draftSuggestion].filter(Boolean).join(' '), handoff);
+        setDraftSuggestion('');
+      }}>현재 초안에 추가</button>
+      <button type="button" aria-label="가져온 질문 닫기" onClick={() => setDraftSuggestion('')}>×</button>
+    </aside>
+  ) : null;
 
-  if (!isAuthenticated) {
-    return <GuestHome composer={composer} samples={data.samples} onAsk={onSearch} />;
-  }
+  const header = (
+    <header className="ws-home-top">
+      <strong>새 연구</strong>
+      <Link to="/ko/introduce/"><Icon name="info" />소개</Link>
+      {!isAuthenticated && <button type="button" aria-label="로그인 창 열기" onClick={() => setShowLoginModal(true)}>로그인</button>}
+    </header>
+  );
+
+  if (!isAuthenticated) return (
+    <div className="home-shell research-home-shell">
+      <HomeSidebar onNew={startNewSearch} onAsk={offerDraft} reviewSessions={[]} />
+      {header}
+      <GuestHome composer={composer} samples={data.samples} draftSuggestion={suggestion} />
+    </div>
+  );
 
   return (
-    <div className="home-shell">
-      <HomeSidebar onNew={startNewSearch} onAsk={onSearch} reviewSessions={data.reviewSessions} />
+    <div className="home-shell research-home-shell">
+      <HomeSidebar onNew={startNewSearch} onAsk={offerDraft} reviewSessions={data.reviewSessions} />
 
-      <section className="home-main" aria-labelledby="home-title">
+      {header}
+      <main id="main" className="home-main" aria-labelledby="home-title">
         <div className="home-main-inner">
           <div className="home-head">
             <div className="home-hero-top">
@@ -122,7 +199,10 @@ function HomeWorkspace({
             <p className="home-lead">주제나 논문 제목을 적으면 여러 소스에서 찾아 중복을 걷어내고, 근거까지 읽어 드려요.</p>
           </div>
 
-          {composer}
+          <div className="research-member-composer">
+            {composer}
+            {suggestion}
+          </div>
 
           <section className="home-tasks" aria-labelledby="home-tasks">
             <h2 id="home-tasks" className="home-label">집현전에 이런 걸 맡겨 보세요</h2>
@@ -133,7 +213,7 @@ function HomeWorkspace({
                   lead={<Icon name={question.icon} />}
                   label={question.text}
                   meta={question.meta}
-                  onClick={() => prefill(question.text)}
+                  onClick={() => offerDraft(question.text)}
                 />
               ))}
               <Row
@@ -152,9 +232,9 @@ function HomeWorkspace({
                 {lastSearch && (
                   <Row
                     lead={<Icon name="clock" />}
-                    label={<>{relativeLabel(lastSearch.at, now)} 검색 <em>{lastSearch.query}</em> 결과 다시 보기</>}
-                    meta="같은 검색어로 다시 찾습니다"
-                    onClick={() => onSearch(lastSearch.query)}
+                    label={<>{relativeLabel(lastSearch.at, now)} 검색 <em>{lastSearch.query}</em></>}
+                    meta="같은 질문으로 새 검색을 준비합니다"
+                    onClick={() => offerDraft(lastSearch.query)}
                   />
                 )}
                 {latestReview && (
@@ -166,13 +246,13 @@ function HomeWorkspace({
                       relativeLabel(latestReview.created_at, now),
                       `${latestReview.num_papers}편`,
                     ].filter(Boolean).join(' · ')}
-                    to="/mypage"
+                    to={`/mypage?review=${encodeURIComponent(latestReview.session_id)}`}
                   />
                 )}
                 {data.bookmarks.length > 0 && (
                   <Row
                     lead={<Icon name="clock" />}
-                    label="지금까지 북마크 정리 보기"
+                    label="내 연구 보관함 열기"
                     meta={`${data.bookmarks.length}편`}
                     to="/mypage"
                   />
@@ -240,8 +320,7 @@ function HomeWorkspace({
             )}
           </aside>
         </div>
-      </section>
-
+      </main>
     </div>
   );
 }

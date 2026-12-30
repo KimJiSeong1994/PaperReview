@@ -119,6 +119,10 @@ export default function AdminMcpReport({ days: sharedDays }: { days?: AdminMcpWi
   // 대기 나이의 기준 시각. 렌더 중 Date.now()를 부르면 리렌더마다 값이 흔들린다 —
   // 리포트를 받은 순간으로 고정한다.
   const [fetchedAt, setFetchedAt] = useState(0);
+  const [reload, setReload] = useState(0);
+  const [loadedQuery, setLoadedQuery] = useState('');
+  const query = days + ':' + includeInternal;
+  const refetch = () => setReload(n => n + 1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const requestId = useRef(0);
@@ -133,7 +137,11 @@ export default function AdminMcpReport({ days: sharedDays }: { days?: AdminMcpWi
 
       void fetchAdminMcpReport(days, includeInternal, controller.signal)
         .then(({ data }) => {
-          if (id === requestId.current) { setReport(data); setFetchedAt(Date.now()); }
+          if (id === requestId.current && !controller.signal.aborted) {
+            setReport(data);
+            setLoadedQuery(query);
+            setFetchedAt(Date.now());
+          }
         })
         .catch((err: unknown) => {
           if (controller.signal.aborted || id !== requestId.current) return;
@@ -146,17 +154,35 @@ export default function AdminMcpReport({ days: sharedDays }: { days?: AdminMcpWi
     });
 
     return () => controller.abort();
-  }, [days, includeInternal]);
+  }, [days, includeInternal, query, reload]);
 
-  if (loading && !report) return <div className="admin-loading">MCP 사용 리포트 로딩 중...</div>;
-  if (error && !report) return <div className="mcp-state mcp-state--error" role="alert"><strong>리포트 조회 실패</strong><p>{error}</p></div>;
-  if (!report) return null;
+  const current = loadedQuery === query;
+  const pending = current && report?.available && report.totals.jobs_pending > 0;
+  useEffect(() => {
+    if (!pending || loading || error) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') setReload(n => n + 1);
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [pending, loading, error]);
+
+  const retry = error && <div className="mcp-inline-error" role="alert">
+    {current && report ? '마지막 조회 결과를 표시합니다. ' : ''}새 데이터를 불러오지 못했습니다. {error}
+    <button type="button" className="mcp-zero-action" onClick={refetch}>다시 시도</button>
+  </div>;
+  if (!report || !current) return (
+    <section className="mcp-report visits-report" aria-labelledby="mcp-report-title" aria-busy={loading}>
+      <Header days={days} setDays={sharedDays === undefined ? setDays : undefined} includeInternal={includeInternal} setIncludeInternal={setIncludeInternal} />
+      {retry || <div aria-live="polite">MCP 사용 기록을 불러오는 중…</div>}
+    </section>
+  );
 
   if (!report.available) {
     const missing = isMissingInstrumentation(report.reason);
     return (
       <section className="mcp-report visits-report" aria-labelledby="mcp-report-title" aria-busy={loading}>
         <Header days={days} setDays={sharedDays === undefined ? setDays : undefined} includeInternal={includeInternal} setIncludeInternal={setIncludeInternal} report={report} />
+        {retry}
         <div className="mcp-state" role="status">
           <strong>{missing ? 'MCP 사용 측정 설정 없음' : 'MCP 사용 측정 조회 불가'}</strong>
           <p>{reasonCopy(report.reason)}</p>
@@ -188,7 +214,27 @@ export default function AdminMcpReport({ days: sharedDays }: { days?: AdminMcpWi
   return (
     <section className="mcp-report visits-report" aria-labelledby="mcp-report-title" aria-busy={loading}>
       <Header days={days} setDays={sharedDays === undefined ? setDays : undefined} includeInternal={includeInternal} setIncludeInternal={setIncludeInternal} report={report} />
-      {error && <div className="mcp-inline-error" role="alert">새 데이터를 불러오지 못했습니다: {error}</div>}
+      <div className="mcp-snapshot">
+        <span>마지막 조회 {kstDateTime(new Date(fetchedAt).toISOString())} · 한국 시간
+          {pending && !error && ' · 대기 작업이 있어 이 화면을 보는 동안 1분마다 갱신'}</span>
+        <button type="button" onClick={refetch} disabled={loading}>{loading ? '갱신 중…' : 'MCP 새로고침'}</button>
+      </div>
+      {retry}
+      {!!report.attention_jobs?.length && (
+        <section className="mcp-section">
+          <h2>확인할 작업</h2>
+          <p className="admin-note">최근 갱신한 미완료·실패 기록 최대 20건입니다. 번호는 내부 사용량 원장의 행 번호입니다.</p>
+          <Table label="확인할 작업 표" headings={['번호', '작업', '상태', '시작 · 한국 시간', '마지막 갱신']}>
+            {report.attention_jobs.map(job => <tr key={job.record}>
+              <th scope="row">#{job.record}</th><td data-label="작업">{job.name}</td>
+              <td data-label="상태" className={job.status === 'failed' ? 'mcp-fail' : undefined}>{job.status === 'started' ? waitingFor(job.started_at, fetchedAt) || '대기'
+                : job.status === 'cancelled' ? '취소' : job.status === 'failed' ? '실패' : '미확인'}</td>
+              <td data-label="시작 · 한국 시간">{kstDateTime(job.started_at) ?? '—'}</td>
+              <td data-label="마지막 갱신">{kstDateTime(job.updated_at) ?? '—'}</td>
+            </tr>)}
+          </Table>
+        </section>
+      )}
 
       {/* 지표가 전부 0일 때 관리자가 먼저 묻는 것은 "고장인가, 안 쓰는가"다. 이 줄은 전부
           선택 기간·관리자 필터와 무관한 원장 전체 기준이라 창 안 숫자들과 섞지 않는다. */}
@@ -379,7 +425,7 @@ export default function AdminMcpReport({ days: sharedDays }: { days?: AdminMcpWi
                       height: 320,
                       paper_bgcolor: 'transparent',
                       plot_bgcolor: 'transparent',
-                      font: { color: '#706d7d', size: 11, family: 'Pretendard, sans-serif' },
+                      font: { color: '#706d7d', size: 11, family: 'Pretendard Variable, Pretendard, sans-serif' },
                       margin: { t: 20, b: 68, l: 40, r: 12 },
                       hovermode: 'x unified',
                       hoverlabel: { bgcolor: 'rgba(255,255,255,0.98)', bordercolor: 'rgba(15,23,42,0.10)', font: { color: '#1e293b', size: 12 } },
@@ -448,9 +494,8 @@ function Header({
   return (
     <header className="visits-report-header mcp-header">
       <div className="visits-report-heading">
-        <span className="visits-report-kicker">MCP TELEMETRY</span>
-        <h1 id="mcp-report-title">MCP 사용 리포트</h1>
-        <p>{report ? `${report.window.start} — ${report.window.end} · ${report.window.timezone}` : 'MCP 사용 집계'}</p>
+        <h2 id="mcp-report-title">MCP 사용 리포트</h2>
+        <p>{report ? `${report.window.start} — ${report.window.end} · 한국 시간` : 'MCP 사용 집계'}</p>
       </div>
       <div className="mcp-controls">
         {setDays && (

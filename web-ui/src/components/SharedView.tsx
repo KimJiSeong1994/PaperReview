@@ -6,6 +6,7 @@ import { getSharedBookmark } from '../api/client';
 import type { SharedBookmarkData, HighlightItem } from '../api/client';
 import './MyPage.css';
 import SEOHead from './SEOHead';
+import { copyToClipboard } from '../utils/clipboard';
 
 type SharedError = 'not_found' | 'expired' | 'unknown' | null;
 const SITE_URL = 'https://jiphyeonjeon.kr';
@@ -13,6 +14,21 @@ interface SharedPaperSummary {
   title?: string;
   authors?: string[];
   year?: number;
+  url?: string;
+  pdf_url?: string;
+  doi?: string;
+}
+
+function publicPaperUrl(paper: SharedPaperSummary): string | null {
+  const candidates = [paper.pdf_url, paper.url, paper.doi ? `https://doi.org/${paper.doi}` : null];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      const url = new URL(candidate);
+      if (url.protocol === 'https:') return url.toString();
+    } catch { /* malformed public metadata has no action */ }
+  }
+  return null;
 }
 
 export default function SharedView() {
@@ -21,6 +37,7 @@ export default function SharedView() {
   const [data, setData] = useState<SharedBookmarkData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<SharedError>(null);
+  const [copiedPaper, setCopiedPaper] = useState<number | null>(null);
 
   useEffect(() => {
     if (!token) return;
@@ -238,6 +255,7 @@ export default function SharedView() {
               <div className="shared-view-papers-list">
                 {data.papers.map((p: SharedPaperSummary, i: number) => {
                   const authors = p.authors ?? [];
+                  const paperUrl = publicPaperUrl(p);
                   return (
                     <div key={i} className="shared-view-paper-item">
                       <span className="shared-view-paper-num">{i + 1}</span>
@@ -247,6 +265,20 @@ export default function SharedView() {
                           {authors.slice(0, 3).join(', ')}{authors.length > 3 ? ' et al.' : ''} {p.year && `(${p.year})`}
                         </span>
                       </div>
+                      {paperUrl ? (
+                        <a className="shared-view-paper-action" href={paperUrl} target="_blank" rel="noopener noreferrer">
+                          원문 보기 ↗
+                        </a>
+                      ) : p.title ? (
+                        <button type="button" className="shared-view-paper-action" onClick={() => {
+                          copyToClipboard(p.title!).then(() => {
+                            setCopiedPaper(i);
+                            window.setTimeout(() => setCopiedPaper(current => current === i ? null : current), 1500);
+                          }).catch(() => setCopiedPaper(null));
+                        }}>
+                          {copiedPaper === i ? '제목 복사됨' : '제목 복사'}
+                        </button>
+                      ) : null}
                     </div>
                   );
                 })}

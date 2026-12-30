@@ -81,6 +81,21 @@ export default function CurriculumPage() {
         </div>
       </div>
 
+      {cur.saveNotice && (
+        <div className="curriculum-save" role={cur.saveNotice.status === 'failed' ? 'alert' : 'status'}>
+          {cur.saveNotice.status === 'saving' && '리뷰 저장 중…'}
+          {cur.saveNotice.status === 'saved' && cur.saveNotice.id && (
+            <Link to={`/mypage?bookmark=${encodeURIComponent(cur.saveNotice.id)}`} state={{ fromLibrary: 'saved' }}>
+              저장한 리뷰 열기 →
+            </Link>
+          )}
+          {cur.saveNotice.status === 'failed' && (
+            <>리뷰는 완료됐지만 저장하지 못했습니다. <button onClick={cur.saveReport}>저장 다시 시도</button></>
+          )}
+          {cur.saveNotice.status === 'startError' && '리뷰 요청을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요.'}
+          {cur.saveNotice.status !== 'saving' && <button onClick={cur.dismissReview}>닫기</button>}
+        </div>
+      )}
       <div className="curriculum-content">
         <CourseSidebar
           presetCourses={cur.presetCourses}

@@ -1,5 +1,16 @@
 import type { HighlightItem } from '../../api/client';
 
+export interface SavedPaper {
+  title: string;
+  authors: string[];
+  year?: number | string | null;
+  venue?: string;
+  doi?: string;
+  arxiv_id?: string;
+  url?: string;
+  pdf_url?: string;
+}
+
 export interface Bookmark {
   id: string;
   title: string;
@@ -9,6 +20,14 @@ export interface Bookmark {
   created_at: string;
   tags: string[];
   topic: string;
+  source_conversation_ids?: string[];
+  manual_conversation_id?: string | null;
+  paper_key?: string | null;
+  paper_summary?: SavedPaper | null;
+  collection_index?: (Partial<SavedPaper> & { rank: number })[];
+  curriculum_origin?: { course: string; module?: string | null; paper?: string | null } | null;
+  has_memo?: boolean;
+  highlight_count?: number;
   has_notes?: boolean;
   has_citation_tree?: boolean;
   has_share?: boolean;

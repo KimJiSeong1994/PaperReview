@@ -11,9 +11,7 @@ const koreanDestinationPath = resolve(webUiDirectory, 'dist/ko/introduce/index.h
 const title = 'AI Paper Search & Review | About Jiphyeonjeon';
 // Same text as INTRODUCE_META in src/seo/structuredData.ts (structuredData.test checks).
 const description =
-  'Jiphyeonjeon is an AI research assistant for papers: ask a question, get an answer '
-  + 'numbered with the papers it came from across six scholarly sources, and check '
-  + 'important claims against the source in a full review.';
+  'Find relevant papers with Jiphyeonjeon, follow citations from an answer to its sources, and check claims against the text in a full review.';
 const canonical = 'https://jiphyeonjeon.kr/introduce/';
 const robots = 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
 
@@ -21,17 +19,17 @@ const robots = 'index, follow, max-image-preview:large, max-snippet:-1, max-vide
 // checks): the static FAQ and its FAQPage JSON-LD are both built from these.
 const faq = {
   en: [
-    ['What kind of AI paper search tool is Jiphyeonjeon?', 'It is a research assistant you ask about papers. It searches arXiv, Google Scholar, OpenAlex, DBLP, Connected Papers, and OpenAlex’s Korean-language filter, removes duplicates, and numbers each answer with the papers it came from. The results open as a relation graph and a list.'],
+    ['What kind of AI paper search tool is Jiphyeonjeon?', 'Ask a research question to find relevant papers. Follow numbered citations to check sources. The research panel separates cited papers from the full list and shows a graph when relationships are available.'],
     ['What can I use without signing in?', 'Sample answers and public paper reviews are open without an account. Sign in, free of charge, to ask your own questions and keep your conversations.'],
-    ['How are claims in an AI paper review verified?', 'In a full review. A full review finds the source passage behind each important claim and labels it as a direct quote, paraphrase, inference, or unverified. The fast review that conversations start by default summarizes within minutes but does not verify claims.'],
-    ['Which sources does it search?', 'arXiv, Google Scholar, OpenAlex, DBLP, Connected Papers, and OpenAlex filtered to Korean-language papers. Coverage differs by source, so results can vary with the question and the time of the search.'],
+    ['How are claims in an AI paper review verified?', 'In a full review. Each key claim is checked against the paper and marked as verified, partially verified, unverified, or contradicted. A fast review summarizes the paper without checking claims.'],
+    ['Which sources does it search?', 'Sources include arXiv, Google Scholar, OpenAlex, DBLP and Connected Papers. Korean research can also be found through KCI and the Korean-language filter in OpenAlex. Coverage depends on the question and source availability.'],
     ['Who is Jiphyeonjeon for?', 'Researchers and graduate students entering a new field, research engineers comparing methods, and readers who need to test a paper’s claims against its evidence.'],
   ],
   ko: [
-    ['집현전은 어떤 AI 논문 검색 도구인가요?', '논문에 대해 물어보면 답하는 연구 도우미입니다. arXiv, Google Scholar, OpenAlex, DBLP, Connected Papers와 OpenAlex 한국어 논문 필터에서 찾아 중복을 걷어내고, 답변마다 근거 논문을 번호로 달아 드립니다. 결과는 관계 그래프와 목록으로 볼 수 있습니다.'],
+    ['집현전은 어떤 AI 논문 검색 도구인가요?', '연구 질문에 맞는 논문을 찾고 인용 번호로 근거를 확인할 수 있는 AI 연구 도우미입니다. 연구 자료에서 답변 근거와 전체 목록을 나눠 보고, 논문 간 연결이 있으면 관계 그래프도 살펴볼 수 있습니다.'],
     ['로그인 없이 무엇을 사용할 수 있나요?', '샘플 답변과 공개 논문 리뷰는 로그인 없이 볼 수 있습니다. 직접 질문하고 대화를 저장하려면 로그인하세요. 로그인 후 무료로 이용합니다.'],
-    ['AI 논문 리뷰의 주장은 어떻게 검증하나요?', '정밀 리뷰에서 검증합니다. 정밀 리뷰는 중요한 주장마다 원문 구절을 찾아 직접 인용·의역·추론·미확인으로 구분합니다. 대화에서 기본으로 실행하는 빠른 리뷰는 몇 분 안에 요약하지만 주장 검증 단계는 없습니다.'],
-    ['어떤 출처에서 논문을 찾나요?', 'arXiv, Google Scholar, OpenAlex, DBLP, Connected Papers와 OpenAlex의 한국어 논문 필터를 함께 찾습니다. 출처마다 응답 범위가 달라 질문과 검색 시점에 따라 결과가 달라질 수 있습니다.'],
+    ['AI 논문 리뷰의 주장은 어떻게 검증하나요?', '정밀 리뷰에서 검증합니다. 주요 주장을 원문과 대조하고 근거와 함께 확인·부분·미확인·반박 상태를 표시합니다. 빠른 리뷰는 핵심 내용을 요약하며 주장 검증 단계는 없습니다.'],
+    ['어떤 출처에서 논문을 찾나요?', 'arXiv, Google Scholar, OpenAlex, DBLP, Connected Papers 등을 검색합니다. 국내 연구는 KCI와 OpenAlex의 한국어 논문 필터도 활용합니다. 검색 범위는 질문과 출처의 응답에 따라 달라집니다.'],
     ['누구에게 적합한 연구 도구인가요?', '새 주제의 핵심 논문을 찾는 연구자와 대학원생, 여러 방법론을 비교하는 리서치 엔지니어, 논문의 주장을 실제 근거와 대조해야 하는 독자에게 맞습니다.'],
   ],
 };
@@ -53,57 +51,66 @@ const faqPage = (locale, url) => ({
   })),
 });
 
-// The sample answer excerpt shown in the hero (data/samples/conversations/graphrag-vs-rag.json).
-const samplePapers = [
-  'Is GraphRAG Needed? From Basic RAG to Graph-/Agentic Solutions with Context Optimization (2026 · OpenAlex)',
-  'RAG vs. GraphRAG: A Systematic Evaluation and Key Insights (2026 · OpenAlex)',
-  'Structured Knowledge for Multi-hop QA: A Comparative Study of GraphRAG and RAG (2025 · OpenAlex)',
-].map(paper => `<li>${paper}</li>`).join('');
+// Keep this small excerpt in sync with the public conversation via tests/test_introduce_claims.py.
+const sample = JSON.parse(await readFile(resolve(webUiDirectory, 'src/seo/introduceSample.json'), 'utf8'));
+const escapeText = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
-// Both CTAs point at "/" here: a direct load of /samples needs the production nginx route.
+function sampleHtml(locale) {
+  const ko = locale === 'ko';
+  const papers = sample.papers.map(paper => `
+          <li value="${paper.rank}">${escapeText(paper[locale])} ·
+            <a lang="en" href="${escapeText(paper.url)}">${escapeText(paper.title)}</a>
+            (${escapeText(paper.author)} ${ko ? '외' : 'et al.'} · ${paper.year} · ${escapeText(paper.venue)})
+          </li>`).join('');
+  return `
+        <section id="sample">
+          <h2>${escapeText(sample[locale].question)}</h2>
+          <p>${ko ? '공개 답변 요약' : 'Public answer translated from Korean'} · ${sample.asof}</p>
+          <p>${escapeText(sample[locale].answer)}</p>
+          <h3>${ko ? '이 문장의 인용 논문' : 'Cited papers for this sentence'}</h3>
+          <ol>${papers}</ol>
+        </section>`;
+}
+
 const staticContent = `
-      <main data-static-route="introduce">
+      <main id="main" data-static-route="introduce">
         <header>
           <p>AI for paper research · free after sign-in</p>
           <h1>Find the papers. Read the evidence.</h1>
-          <p>Ask about a topic or a paper title. Jiphyeonjeon searches six scholarly sources, removes duplicates, and numbers each answer with the papers it came from. Important claims are checked against the source in a full review.</p>
-          <p><a href="/">Ask for free</a> · <a href="/">See a sample answer</a></p>
-          <p>Sample answers and public reviews are open without signing in.</p>
+          <p>Ask about a topic or a paper. Follow citations to the papers behind the answer, then use a full review to check claims against the text.</p>
+          <p><a href="/">Ask in Korean</a> · <a href="#sample">View sample answer</a></p>
+          <p>Read sample answers and public reviews without signing in.</p>
+          <nav><a href="#outputs">Evidence check</a> · <a href="#faq">FAQ</a></nav>
         </header>
-        <section>
-          <h2>A conversation with Jiphyeonjeon</h2>
-          <p>Sample answer · as of 2026-11-02 · translated from Korean</p>
-          <p>When is GraphRAG better than standard RAG?</p>
-          <p>I’ll find the relevant papers and answer with the evidence.</p>
-          <ol>${samplePapers}</ol>
-          <p>GraphRAG helps most when a question has to connect several clues<sup>3,8</sup>. Its strength is largest when structured knowledge or relationships inside documents matter and hallucinations must be kept down<sup>3,7,8</sup>. For simple lookup questions the gap to standard RAG is small, and building the graph is the cost<sup>2,4</sup>.</p>
+        ${sampleHtml('en')}
+        <section id="outputs">
+          <h2>What does the paper support?</h2>
+          <h3>Separate example · Full review · CausalRAG2 · arXiv:2602.05143v2</h3>
+          <p><strong>Review claim</strong> The paper’s “causal gate” is not a validated directed causal edge. It is an undirected binary connection that opens a retrieval path.</p>
+          <p>In Algorithm 1, lines 6–7 create an undirected binary gate when the module pair passes the LLM check. <a href="https://arxiv.org/pdf/2602.05143v2#page=4">Open paper at page 4, Algorithm 1</a></p>
+          <p><strong>Verdict</strong> The gate opens a retrieval path between modules. This alone does not establish causal direction or effect size.</p>
+          <p><a href="/blog/causalrag2-hugrag-hierarchical-causal-gating">Read the full evidence review (in Korean)</a></p>
+          <p><a href="/blog/category/paper-review">Browse all public reviews (in Korean)</a></p>
         </section>
         <section id="workflow">
           <h2>What happens in one conversation</h2>
           <ol>
             <li><strong>Ask</strong> — In your own words. Write dates and conditions as part of the sentence.</li>
-            <li><strong>Find</strong> — Six scholarly sources are searched and deduplicated; the results open as a graph and a list in the side panel.</li>
-            <li><strong>Read</strong> — Tap a number in the answer to reach its paper. Open the PDF and get its key sentences highlighted.</li>
-            <li><strong>Go deeper</strong> — A fast review takes minutes; a full review also checks claims against the source.</li>
+            <li><strong>Find</strong> — Relevant papers are gathered from multiple scholarly sources and deduplicated. Coverage varies with the question and source availability.</li>
+            <li><strong>Read</strong> — Tap a citation number to open its paper. When the source text is available, you can ask Jiphyeonjeon to highlight key sentences in the PDF.</li>
+            <li><strong>Go deeper</strong> — A fast review summarizes the main points. A full review checks important claims against the paper and reports the result.</li>
           </ol>
           <p>Bookmarks, curricula, and daily recommendations decide what to read next.</p>
-        </section>
-        <section id="outputs">
-          <h2>See how a claim connects to its source</h2>
-          <h3>Evidence check from a full review: CausalRAG2</h3>
-          <p>Review claim: The paper’s “causal gate” is not a validated directed causal edge. It is an undirected binary connection that opens a retrieval path.</p>
-          <p>Source check: The method and algorithm assign neither direction nor effect size to the gate; an LLM judges causal or logical dependence.</p>
-          <p>Verdict: We limit the interpretation to what the source supports.</p>
-          <p><a href="/blog/causalrag2-hugrag-hierarchical-causal-gating">Read the full evidence review</a></p>
-          <p><a href="/blog/category/paper-review">Browse all public reviews</a></p>
         </section>
         <section id="faq">
           <h2>Questions about AI paper search and review</h2>
 ${faqHtml('en')}
         </section>
+        <p><a href="/">Ask in Korean</a> · <a href="#sample">View sample answer</a></p>
         <section id="claude">
           <h2>Use Jiphyeonjeon with Claude</h2>
           <p>Jiphyeonjeon Agent is an optional open-source extension installed separately from the web app.</p>
+          <p>On a new machine, install uv and Claude Code first. The terminal setup asks you to sign in and then registers the MCP server.</p>
           <p><a href="https://github.com/KimJiSeong1994/jiphyeonjeon-agent">View installation instructions and source</a></p>
         </section>
         <p id="maker">Built and run by Jiseong (AI Researcher @ BIGVALUE) · <a href="https://github.com/KimJiSeong1994" rel="me noopener noreferrer">GitHub</a> · <a href="https://www.linkedin.com/in/jiseong-kim-868218193/" rel="me noopener noreferrer">LinkedIn</a></p>
@@ -121,52 +128,47 @@ ${faqHtml('en')}
 
 const koreanTitle = 'AI 논문 검색·리뷰 도구 | 집현전 소개';
 const koreanDescription =
-  '집현전은 논문에 대해 묻고 답을 받는 AI 연구 도우미입니다. 여섯 개 학술 출처에서 찾은 논문을 '
-  + '번호로 달아 답하고, 정밀 리뷰에서 중요한 주장을 원문과 대조합니다.';
+  '집현전은 관련 논문을 찾고 답변의 인용 근거를 확인할 수 있는 AI 연구 도우미입니다. 정밀 리뷰에서는 주요 주장을 원문과 대조합니다.';
 const koreanCanonical = 'https://jiphyeonjeon.kr/ko/introduce/';
 const koreanStaticContent = `
-      <main data-static-route="introduce-ko">
+      <main id="main" data-static-route="introduce-ko">
         <header>
           <p>논문 연구 AI · 로그인 후 무료</p>
           <h1>논문을 찾은 뒤, 근거까지 읽습니다.</h1>
-          <p>궁금한 주제나 논문 제목을 물어보면 여섯 개 학술 출처에서 찾아 중복을 걷어내고, 답변마다 어느 논문에서 왔는지 번호로 달아 드립니다. 중요한 주장은 정밀 리뷰에서 원문과 다시 대조합니다.</p>
-          <p><a href="/">무료로 물어보기</a> · <a href="/">샘플 답변 보기</a></p>
+          <p>주제나 논문 제목을 물어보세요. 답변의 인용 번호를 누르면 근거가 된 논문을 볼 수 있어요. 정밀 리뷰에서는 주요 주장을 원문과 대조합니다.</p>
+          <p><a href="/">내 질문 작성하기</a> · <a href="#sample">샘플 답변 보기</a></p>
           <p>샘플 답변과 공개 리뷰는 로그인 없이 볼 수 있어요.</p>
+          <nav><a href="#outputs">원문 검토 예시</a> · <a href="#faq">자주 묻는 질문</a></nav>
         </header>
-        <section>
-          <h2>집현전과의 대화</h2>
-          <p>2026-11-02 기준 · 상담 예시</p>
-          <p>GraphRAG가 기존 RAG보다 나은 경우는 언제야?</p>
-          <p>관련 논문을 찾아 근거와 함께 답해 볼게요.</p>
-          <ol>${samplePapers}</ol>
-          <p>GraphRAG는 질문이 여러 단서를 연결해야 할 때 더 유리합니다<sup>3,8</sup>. 특히 구조화된 지식이나 문서 내부 관계가 중요하고, 환각을 줄여야 할 때 강점이 큽니다<sup>3,7,8</sup>. 반면 단순 검색형 질문에서는 기존 RAG와 차이가 작고, 그래프 구축 비용이 문제입니다<sup>2,4</sup>.</p>
+        ${sampleHtml('ko')}
+        <section id="outputs">
+          <h2>논문 원문은 어디까지 뒷받침할까요?</h2>
+          <h3>별도 사례 · 정밀 리뷰 · CausalRAG2 · arXiv:2602.05143v2</h3>
+          <p><strong>리뷰 주장</strong> 논문이 말하는 “인과 게이트”는 검증된 방향성 인과 간선이 아니라, 검색 경로를 여는 무방향 이진 연결입니다.</p>
+          <p>알고리즘 1의 6~7행은 LLM 판정을 통과한 모듈 쌍에 무방향 이진 게이트를 생성합니다. <a href="https://arxiv.org/pdf/2602.05143v2#page=4">원문 4쪽 · 알고리즘 1 열기</a></p>
+          <p><strong>판정</strong> 이 게이트는 모듈 사이의 검색 경로를 엽니다. 이 연결만으로 인과의 방향이나 효과 크기를 알 수는 없습니다.</p>
+          <p><a href="/blog/causalrag2-hugrag-hierarchical-causal-gating">검토 과정이 담긴 리뷰 읽기</a></p>
+          <p><a href="/blog/category/paper-review">공개 리뷰 전체 보기</a></p>
         </section>
         <section id="workflow">
           <h2>대화 한 번에 일어나는 일</h2>
           <ol>
             <li><strong>묻기</strong> — 평소 말투 그대로. 기간·조건도 문장으로 적으면 됩니다.</li>
-            <li><strong>찾기</strong> — 여섯 개 학술 출처에서 찾아 중복을 걷어내고, 결과는 오른쪽 패널의 그래프와 목록으로 봅니다.</li>
-            <li><strong>읽기</strong> — 답변의 번호를 누르면 근거 논문으로. PDF를 열고 핵심 문장을 자동 하이라이트합니다.</li>
-            <li><strong>깊이</strong> — 빠른 리뷰는 몇 분, 정밀 리뷰는 주장을 원문과 대조하는 검증까지 합니다.</li>
+            <li><strong>찾기</strong> — 여러 학술 출처에서 관련 논문을 찾아 중복을 정리합니다. 검색 범위는 질문과 출처의 응답에 따라 달라집니다.</li>
+            <li><strong>읽기</strong> — 답변의 인용 번호를 누르면 해당 논문을 볼 수 있습니다. 원문을 읽어 올 수 있으면 핵심 문장 표시를 요청할 수 있습니다.</li>
+            <li><strong>깊이</strong> — 빠른 리뷰는 핵심 내용을 요약합니다. 정밀 리뷰는 중요한 주장을 논문 원문과 대조하고 판정 결과를 보여 줍니다.</li>
           </ol>
           <p>북마크·커리큘럼·일일 추천으로 다음 읽기를 정합니다.</p>
-        </section>
-        <section id="outputs">
-          <h2>주장과 원문이 어떻게 연결되는지 먼저 보세요</h2>
-          <h3>정밀 리뷰의 검토 예시: CausalRAG2</h3>
-          <p>리뷰 주장: 논문이 말하는 “인과 게이트”는 검증된 방향성 인과 간선이 아니라, 검색 경로를 여는 무방향 이진 연결입니다.</p>
-          <p>원문 확인: 원문 방법과 알고리즘을 대조하면 게이트에는 방향과 효과 크기가 없고, LLM이 인과 또는 논리적 의존성을 판정합니다.</p>
-          <p>판정: 원문이 뒷받침하는 범위로 해석을 제한했습니다.</p>
-          <p><a href="/blog/causalrag2-hugrag-hierarchical-causal-gating">검토 과정이 담긴 리뷰 읽기</a></p>
-          <p><a href="/blog/category/paper-review">공개 리뷰 전체 보기</a></p>
         </section>
         <section id="faq">
           <h2>AI 논문 검색과 리뷰, 자주 묻는 질문</h2>
 ${faqHtml('ko')}
         </section>
+        <p><a href="/">내 질문 작성하기</a> · <a href="#sample">공개 답변 보기</a></p>
         <section id="claude">
           <h2>Claude에서 집현전 활용하기</h2>
           <p>집현전 Agent는 웹 서비스와 별도로 설치하는 오픈소스 확장입니다.</p>
+          <p>새 환경에서는 uv와 Claude Code를 먼저 설치하세요. 터미널 설치 중 집현전 로그인을 진행하고 MCP 서버를 등록합니다.</p>
           <p><a href="https://github.com/KimJiSeong1994/jiphyeonjeon-agent">집현전 Agent 설치와 소스 보기</a></p>
         </section>
         <p id="maker">만들고 운영하는 사람: Jiseong (AI Researcher @ BIGVALUE) · <a href="https://github.com/KimJiSeong1994" rel="me noopener noreferrer">GitHub</a> · <a href="https://www.linkedin.com/in/jiseong-kim-868218193/" rel="me noopener noreferrer">LinkedIn</a></p>

@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import BlogPage from '../components/BlogPage';
-import { fetchBlogPosts } from '../api/client';
+import { deleteBlogPost, fetchBlogPosts } from '../api/client';
 import { BLOG_SERIES } from '../seo/series';
 
 vi.mock('../api/client', async () => {
   const actual = await vi.importActual<typeof import('../api/client')>('../api/client');
-  return { ...actual, fetchBlogPosts: vi.fn(), fetchBlogPost: vi.fn() };
+  return { ...actual, fetchBlogPosts: vi.fn(), fetchBlogPost: vi.fn(), deleteBlogPost: vi.fn() };
 });
 
 /** `day` drives created_at, so recency is explicit rather than positional. */
@@ -106,7 +106,7 @@ describe('BlogPage list rows', () => {
     expect(within(list()).getAllByRole('link')).toHaveLength(5);
   });
 
-  it('lazy-loads every image at a sized figure URL with explicit dimensions', async () => {
+  it('sizes every image and lazy-loads all but the first hero slide', async () => {
     renderBlog();
     await screen.findByRole('region', { name: '전체 아티클' });
 
@@ -121,8 +121,11 @@ describe('BlogPage list rows', () => {
       expect(img.getAttribute('src')).toContain('?w=456');
     }
 
-    const heroImage = document.querySelector<HTMLImageElement>('.blog-hero-media img');
-    expect(heroImage).toHaveAttribute('loading', 'lazy');
+    const [heroImage, ...laterSlides] = document.querySelectorAll<HTMLImageElement>('.blog-hero-media img');
+    expect(heroImage).toHaveAttribute('loading', 'eager');
+    expect(heroImage).toHaveAttribute('fetchpriority', 'high');
+    expect(laterSlides.length).toBeGreaterThan(0);
+    for (const img of laterSlides) expect(img).toHaveAttribute('loading', 'lazy');
     expect(heroImage).toHaveAttribute('decoding', 'async');
     expect(heroImage).toHaveAttribute('width', '520');
     expect(heroImage).toHaveAttribute('height', '280');
@@ -235,6 +238,126 @@ describe('BlogPage right rail', () => {
     // Series live in the bottom section only — not in the rail as well.
     expect(screen.queryByRole('region', { name: '시리즈' })).toBeNull();
     expect(screen.queryByRole('navigation', { name: '카테고리' })).toBeNull();
+  });
+});
+
+describe('BlogPage first response', () => {
+  const batch = (prefix: string, n: number, day: string, extra = {}) => (
+    Array.from({ length: n }, (_, i) => post(`${prefix}${i}`, day, extra)));
+  const recent = batch('recent', 100, '09', { category: 'paper-review' });
+  const older = batch('older', 6, '02', { tags: ['Old'] });
+
+  /** Page 1 of 3 answers at once; pages 2 and 3 wait for `settle`. */
+  function serve() {
+    const waiting: Array<[(value: PostsResponse) => void, (reason: Error) => void]> = [];
+    vi.mocked(fetchBlogPosts).mockImplementation((_tag, _category, page = 1) => (page === 1
+      ? Promise.resolve(respond(recent, 1, 3))
+      : new Promise<PostsResponse>((resolve, reject) => { waiting[page - 2] = [resolve, reject]; })));
+    return {
+      waiting,
+      settle: () => act(async () => {
+        waiting[0][0](respond(older.slice(0, 3), 2, 3));
+        waiting[1][0](respond(older.slice(3), 3, 3));
+      }),
+    };
+  }
+  const pageLabels = () => within(screen.getByRole('navigation', { name: '페이지' }))
+    .getAllByRole('button').map((b) => b.getAttribute('aria-label'));
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('paints from page 1 and changes nothing on screen when the rest lands', async () => {
+    const { settle, waiting } = serve();
+    renderBlog();
+    await screen.findByRole('region', { name: '주요 글' });
+    // Both older pages are already in flight, not chained.
+    expect(waiting).toHaveLength(2);
+    const before = [hero().innerHTML, list().innerHTML];
+    // 100 of 106 posts would give wrong counts, so there are none yet.
+    expect(screen.queryByRole('region', { name: '인기 태그' })).toBeNull();
+
+    await settle();
+    expect([hero().innerHTML, list().innerHTML]).toEqual(before);
+    expect(within(screen.getByRole('region', { name: '인기 태그' })).getByText('100')).toBeInTheDocument();
+  });
+
+  it('waits when page 1 has too few posts of the category', async () => {
+    const { settle } = serve();
+    renderBlog('/blog/category/engineering', false, 'engineering');
+    await waitFor(() => expect(fetchBlogPosts).toHaveBeenCalledTimes(3));
+    expect(screen.queryByText('개발 노트가 아직 없습니다')).toBeNull();
+    expect(screen.queryByRole('region', { name: '전체 아티클' })).toBeNull();
+    await settle();
+    expect(row('Post older0')).toBeInTheDocument();
+  });
+
+  it('does not let a negative ?page= skip that wait', async () => {
+    serve();
+    renderBlog('/blog/category/engineering?page=-10', false, 'engineering');
+    await waitFor(() => expect(fetchBlogPosts).toHaveBeenCalledTimes(3));
+    expect(screen.queryByText('개발 노트가 아직 없습니다')).toBeNull();
+  });
+
+  it('waits when a #fragment has to be scrolled to', async () => {
+    const original = Element.prototype.scrollIntoView;
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    const { settle } = serve();
+    renderBlog('/blog#series-index');
+    await waitFor(() => expect(fetchBlogPosts).toHaveBeenCalledTimes(3));
+    expect(screen.queryByRole('region', { name: '아티클 시리즈' })).toBeNull();
+    await settle();
+    Element.prototype.scrollIntoView = original;
+    expect(scrolled).toHaveBeenCalledTimes(1);
+  });
+
+  // Page 20 has its rows in the first response, but its pager window does not.
+  it.each([20, 21])('waits when ?page=%i needs more than the first response', async (page) => {
+    const { settle } = serve();
+    renderBlog(`/blog?page=${page}`);
+    await waitFor(() => expect(fetchBlogPosts).toHaveBeenCalledTimes(3));
+    expect(screen.queryByRole('region', { name: '전체 아티클' })).toBeNull();
+    await settle();
+    expect(within(list()).getAllByRole('link')).toHaveLength(5);
+    expect(pageLabels()).toContain('22페이지');
+  });
+
+  it('keeps an admin deletion made while older pages load, and adds no duplicate', async () => {
+    const { waiting } = serve();
+    vi.mocked(deleteBlogPost).mockResolvedValue({} as Awaited<ReturnType<typeof deleteBlogPost>>);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderBlog('/blog', true);
+    await screen.findByRole('region', { name: '주요 글' });
+    await act(async () => { fireEvent.click(within(list()).getAllByRole('button', { name: 'Delete post' })[0]); });
+    expect(within(list()).queryByRole('link', { name: 'Post recent0' })).toBeNull();
+    await act(async () => {
+      // A post published meanwhile shifts recent1 onto the second page.
+      waiting[0][0](respond([recent[1], ...older.slice(0, 3)], 2, 3));
+      waiting[1][0](respond(older.slice(3), 3, 3));
+    });
+    expect(within(list()).queryByRole('link', { name: 'Post recent0' })).toBeNull();
+    // 99 + 6 posts; the repeated one would make the GraphRAG count 100.
+    expect(within(screen.getByRole('region', { name: '인기 태그' })).getByText('99')).toBeInTheDocument();
+  });
+
+  it('drops older pages of a tag the reader has left', async () => {
+    const { settle } = serve();
+    renderBlog('/blog?tag=RAG');
+    await screen.findByRole('region', { name: '주요 글' });
+    vi.mocked(fetchBlogPosts).mockResolvedValue(respond([post('untagged', '10')]));
+    fireEvent.click(screen.getByRole('button', { name: '태그 필터 해제' }));
+    await screen.findByRole('link', { name: 'Post untagged' });
+    await settle();
+    expect(within(list()).getAllByRole('link')).toHaveLength(1);
+  });
+
+  it('keeps the painted rows and says so when an older page fails', async () => {
+    const { waiting } = serve();
+    renderBlog();
+    await screen.findByRole('region', { name: '주요 글' });
+    await act(async () => { waiting[1][1](new Error('page three failed')); });
+    expect(screen.getByText('page three failed')).toBeInTheDocument();
+    expect(row('Post recent0')).toBeInTheDocument();
   });
 });
 
@@ -408,49 +531,30 @@ describe('BlogPage series index', () => {
   });
 
   it('renders one card per series with its title, count and link', async () => {
+    vi.mocked(fetchBlogPosts).mockResolvedValue(respond([
+      ...POSTS,
+      post('tape-gnn', '02', { category: 'paper-review' }),
+      post('glem', '01', { category: 'paper-review' }),
+    ]));
     renderBlog();
     await screen.findByRole('region', { name: '아티클 시리즈' });
 
     const cards = within(section()).getAllByRole('link');
     expect(cards).toHaveLength(entries.length);
-    expect(cards.map(card => card.getAttribute('href'))).toEqual([
-      '/blog/series/jiphyeonjeon-build',
-      '/blog/series/gnn',
-      '/blog/series/dwe',
-      '/blog/series/graphrag',
-      '/blog/series/graph-causality',
-      '/blog/series/agent-skills',
-      '/blog/series/agent-harness',
-      '/blog/series/agent-memory',
-      '/blog/series/efficient-attention',
-      '/blog/series/upstage-solar',
-      '/blog/series/minimax',
-      '/blog/series/qwen',
-      '/blog/series/deepseek',
-      '/blog/series/google-research',
-      '/blog/series/sakana-ai',
-      '/blog/series/moonshot-ai',
-    ]);
+    // The Python/SPA sync tests independently check the catalog. Here every
+    // configured series must render in order with its own title and chapter count.
+    entries.forEach(([id, series], index) => {
+      const card = cards[index];
+      expect(card).toHaveAttribute('href', `/blog/series/${id}`);
+      expect(within(card).getByRole('heading', { name: series.title })).toBeInTheDocument();
+      expect(within(card).getByText(`아티클 ${series.slugs.length}개`)).toBeInTheDocument();
+    });
 
-    const [sid, series] = entries[0];
-    const card = cards[0];
-    expect(card).toHaveAttribute('href', `/blog/series/${sid}`);
-    expect(within(card).getByRole('heading', { name: series.title })).toBeInTheDocument();
-    expect(within(card).getByText(`아티클 ${series.slugs.length}개`)).toBeInTheDocument();
-
-    const sakanaCard = cards.find(card => card.getAttribute('href') === '/blog/series/sakana-ai')!;
-    expect(sakanaCard).toHaveAttribute('href', '/blog/series/sakana-ai');
-    expect(within(sakanaCard).getByRole('heading', {
-      name: 'Sakana AI GNN·LLM·에이전트 논문 리뷰 시리즈',
-    })).toBeInTheDocument();
-    expect(within(sakanaCard).getByText('아티클 7개')).toBeInTheDocument();
-
-    const moonshotCard = cards.at(-1)!;
-    expect(moonshotCard).toHaveAttribute('href', '/blog/series/moonshot-ai');
-    expect(within(moonshotCard).getByRole('heading', {
-      name: 'Moonshot AI LLM 에이전트·어텐션 논문 리뷰 시리즈',
-    })).toBeInTheDocument();
-    expect(within(moonshotCard).getByText('아티클 3개')).toBeInTheDocument();
+    const deepmindCard = section().querySelector('a[href="/blog/series/deepmind-gnn"]')!;
+    expect(deepmindCard.querySelector('img')).toHaveAttribute('src', '/series/google-research.webp');
+    const gnnLlmCard = section().querySelector('a[href="/blog/series/gnn-llm"]')!;
+    expect(gnnLlmCard.querySelector('img')).toHaveAttribute('src', '/api/blog/figures/glem.png?w=456');
+    expect(gnnLlmCard.querySelector('.blog-series-cover--hero')).toBeNull();
   });
 
   it('loads older pages so every series can use its actual first-chapter image', async () => {
@@ -503,13 +607,12 @@ describe('BlogPage series index', () => {
     let resolve!: (value: PostsResponse) => void;
     const pending = new Promise<PostsResponse>((done) => { resolve = done; });
     vi.mocked(fetchBlogPosts)
-      .mockResolvedValueOnce(respond([post('partial', '01')], 1, 3))
       .mockReturnValueOnce(pending);
     const view = renderBlog();
-    await waitFor(() => expect(fetchBlogPosts).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(fetchBlogPosts).toHaveBeenCalledTimes(1));
     view.unmount();
-    await act(async () => { resolve(respond([post('late', '02')], 2, 3)); });
-    expect(fetchBlogPosts).toHaveBeenCalledTimes(2);
+    await act(async () => { resolve(respond([post('late', '02')], 1, 3)); });
+    expect(fetchBlogPosts).toHaveBeenCalledTimes(1);
   });
 
   it('covers a card with its first chapter thumbnail, or with nothing at all', async () => {

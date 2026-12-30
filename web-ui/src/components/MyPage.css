@@ -74,7 +74,7 @@
   font-weight: 600;
   color: var(--text-hi);
   letter-spacing: -0.5px;
-  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 .mypage-header-actions {
@@ -105,9 +105,56 @@
   text-decoration: none;
 }
 
+.mypage-library-return {
+  color: var(--indigo);
+  font-weight: 600;
+}
+
 .mypage-nav-btn:hover {
   background: var(--wov-05);
   color: var(--text);
+}
+
+@media (max-width: 560px) {
+  .mypage-app-header {
+    padding-inline: 16px;
+  }
+
+  .mypage-brand-name {
+    display: none;
+  }
+
+  .mypage-header-actions {
+    gap: 4px;
+  }
+
+  .mypage-library-return {
+    padding-inline: 9px;
+  }
+
+  .mypage-header-actions > .mypage-nav-link:not(.mypage-library-return) {
+    width: 44px;
+    padding-inline: 0;
+    justify-content: center;
+  }
+
+  .mypage-agent-key {
+    font-size: 13px;
+    padding-inline: 6px;
+  }
+
+  .mypage-agent-key svg {
+    margin-right: 0 !important;
+  }
+
+  .mypage-nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
 }
 
 /* ===== 3-Panel Content ===== */
@@ -787,6 +834,10 @@
 }
 
 .mypage-report-heading {
+  max-height: 22dvh;
+  overflow: auto;
+  scrollbar-width: thin;
+  overflow-wrap: anywhere;
   flex: 1;
   min-width: 0;
 }
@@ -1053,161 +1104,6 @@
   font-size: 12px;
 }
 
-/* ===== LightRAG in report panel ===== */
-.mypage-kg-badge {
-  font-size: 10px;
-  font-weight: 500;
-  color: var(--green);
-  background: rgba(52, 211, 153, 0.1);
-  padding: 2px 8px;
-  border-radius: 10px;
-  text-transform: none;
-  letter-spacing: 0;
-}
-
-.mypage-lightrag-form {
-  margin-bottom: 8px;
-}
-
-.mypage-lightrag-input-row {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-
-.mypage-lightrag-input {
-  flex: 1;
-  background: var(--wov-05);
-  border: 1px solid var(--wov-10);
-  border-radius: 6px;
-  padding: 7px 10px;
-  font-size: 12px;
-  color: var(--text);
-  font-family: inherit;
-  outline: none;
-  transition: border-color 0.15s ease;
-  min-width: 0;
-}
-
-.mypage-lightrag-input:focus {
-  border-color: rgba(99, 102, 241, 0.5);
-}
-
-.mypage-lightrag-input::placeholder {
-  color: var(--text-faint);
-}
-
-.mypage-lightrag-input:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.mypage-lightrag-mode {
-  background: var(--wov-05);
-  border: 1px solid var(--wov-10);
-  border-radius: 6px;
-  padding: 7px 6px;
-  font-size: 11px;
-  color: var(--text-soft);
-  font-family: inherit;
-  outline: none;
-  cursor: pointer;
-  appearance: none;
-  -webkit-appearance: none;
-  width: 70px;
-  flex-shrink: 0;
-}
-
-.mypage-lightrag-mode:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.mypage-lightrag-submit {
-  background: rgba(99, 102, 241, 0.8);
-  border: none;
-  border-radius: 6px;
-  padding: 7px 12px;
-  font-size: 12px;
-  font-weight: 500;
-  color: white;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  flex-shrink: 0;
-  font-family: inherit;
-}
-
-.mypage-lightrag-submit:hover:not(:disabled) {
-  background: rgba(99, 102, 241, 1);
-}
-
-.mypage-lightrag-submit:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.mypage-lightrag-result {
-  margin-top: 8px;
-}
-
-.mypage-lightrag-result-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.mypage-lightrag-badge {
-  font-size: 10px;
-  font-weight: 500;
-  color: var(--indigo);
-  background: rgba(99, 102, 241, 0.15);
-  padding: 2px 8px;
-  border-radius: 10px;
-  text-transform: uppercase;
-}
-
-.mypage-lightrag-stats {
-  font-size: 11px;
-  color: var(--text-faint);
-}
-
-.mypage-lightrag-keywords {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-bottom: 8px;
-}
-
-.mypage-kw-chip {
-  font-size: 10px;
-  padding: 2px 8px;
-  border-radius: 10px;
-  font-weight: 500;
-}
-
-.mypage-kw-low {
-  color: var(--blue);
-  background: rgba(59, 130, 246, 0.1);
-}
-
-.mypage-kw-high {
-  color: var(--violet);
-  background: rgba(139, 92, 246, 0.1);
-}
-
-.mypage-lightrag-answer {
-  background: var(--wov-02);
-  border: 1px solid var(--wov-06);
-  border-radius: 8px;
-  padding: 10px 12px;
-  font-size: 13px;
-  color: var(--text-soft);
-  line-height: 1.6;
-  max-height: 300px;
-  overflow-y: auto;
-}
-
 /* ===== Collapsible Papers Section ===== */
 .mypage-papers-section {
   border-bottom: 1px solid var(--wov-06);
@@ -1320,7 +1216,8 @@
   transform: rotate(90deg);
 }
 
-.mypage-notes-saving {
+.mypage-notes-saving,
+.mypage-notes-unsaved {
   font-size: 10px;
   color: var(--indigo);
   font-weight: 400;
@@ -1328,6 +1225,11 @@
   letter-spacing: 0;
   margin-left: auto;
   animation: notes-saving-pulse 1s ease-in-out infinite;
+}
+
+.mypage-notes-unsaved {
+  color: var(--text-muted);
+  animation: none;
 }
 
 .mypage-notes-saved {
@@ -1341,13 +1243,27 @@
 }
 
 .mypage-notes-error {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
   font-size: 10px;
   color: var(--danger);
   font-weight: 500;
   text-transform: none;
   letter-spacing: 0;
   margin-left: auto;
-  animation: notes-status-fade 2s ease-out forwards;
+  animation: none;
+}
+
+.mypage-notes-error:hover { text-decoration: underline; }
+
+.mypage-notes-conflict {
+  margin-left: auto;
+  color: var(--amber);
+  font-size: 10px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
 }
 
 @keyframes notes-status-fade {
@@ -2260,10 +2176,39 @@
   }
 }
 
+.mypage-list-toggle, .mypage-narrow-action { display: none; }
+
 /* Small tablet and below: one column, the rail no longer earns its width. */
 @media (max-width: 900px) {
+  .mypage-content.library-reader {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .library-reader:has(.mypage-list-toggle[aria-expanded=true]) {
+    grid-template-rows: auto minmax(155px, 24vh) minmax(320px, 1fr);
+  }
+
+  .mypage-list-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 14px;
+    min-height: 44px;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--indigo);
+    border: 1px solid var(--wov-08);
+    border-radius: 9px;
+    background: var(--bg-elev);
+    cursor: pointer;
+  }
+
+  .mypage-list-toggle[aria-expanded=false] ~ .mypage-bookmarks-panel { display: none; }
+
   .mypage-content {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 24vh 1fr;
     padding: 0 8px 8px;
   }
@@ -2289,11 +2234,8 @@
 /* Mobile: single column, compact */
 @media (max-width: 600px) {
   .mypage-content {
-    padding: 0 4px 4px;
-    gap: 4px;
-  }
-
-  .mypage-content {
+    padding: 0 8px 8px;
+    gap: 6px;
     grid-template-rows: 20vh 1fr;
   }
 
@@ -2324,6 +2266,77 @@
     flex-wrap: wrap;
     gap: 4px;
   }
+
+  .mypage-report-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 14px 14px 10px;
+  }
+
+  .mypage-report-heading { flex: auto; max-height: 6.2rem; }
+
+  .mypage-report-title,
+  .mypage-report-title-input {
+    font-size: 16px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+
+  .mypage-notes-textarea {
+    font-size: 16px;
+    line-height: 1.65;
+  }
+
+  .mypage-wide-action { display: none; }
+  .mypage-narrow-action { display: inline; }
+
+  .mypage-detail-export-btns {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .mypage-export-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 6px;
+    font-size: 12px;
+    justify-content: center;
+    border-radius: 8px;
+  }
+
+  .mypage-report-panel { min-height: 370px; overflow-y: auto; }
+  .mypage-report-header, .mypage-report-tabs { flex-shrink: 0; }
+  .mypage-report-scroll { min-height: 152px; }
+
+  .mypage-report-tabs {
+    padding-inline: 10px;
+  }
+
+  .mypage-report-tab {
+    flex: 1;
+    justify-content: center;
+    padding-inline: 8px;
+  }
+
+  .mypage-papers-header,
+  .mypage-notes-header {
+    min-height: 44px;
+    padding-inline: 14px;
+  }
+
+  .mypage-notes-header {
+    flex-wrap: wrap;
+  }
+
+  .mypage-notes-body {
+    padding-inline: 14px;
+  }
+}
+
+@media (max-width: 379px) {
+  .mypage-detail-export-btns .mypage-export-btn:not([aria-label="제목 수정"]) svg { display: none; }
 }
 
 /* ===== Share Button & Panel ===== */
@@ -2620,6 +2633,25 @@
   flex-direction: column;
   gap: 3px;
   min-width: 0;
+}
+.shared-view-paper-action {
+  flex: none;
+  align-self: center;
+  border: 0;
+  background: transparent;
+  color: var(--indigo-mid);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  text-underline-offset: 3px;
+}
+.shared-view-paper-action:hover { text-decoration: underline; }
+.shared-view-paper-action:focus-visible { outline: 2px solid var(--indigo); outline-offset: 3px; border-radius: 4px; }
+.mypage-direct-review {
+  width: min(920px, calc(100% - 32px));
+  margin: 28px auto 60px;
 }
 .shared-view-paper-title {
   font-size: 0.84rem;
@@ -3026,8 +3058,6 @@
 .mypage-bulk-move-select:focus-visible,
 .mypage-add-topic-input:focus-visible,
 .mypage-report-title-input:focus-visible,
-.mypage-lightrag-input:focus-visible,
-.mypage-lightrag-mode:focus-visible,
 .mypage-notes-textarea:focus-visible,
 .mypage-memo-input:focus-visible,
 .mypage-share-url-input:focus-visible,
@@ -3126,3 +3156,18 @@
   font-size: 12px;
   color: var(--text-muted);
 }
+
+.mypage-recovered-note { padding: 12px 0; font-size: 14px; line-height: 1.6; }
+.mypage-recovered-note p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mypage-recovered-note button, .mypage-recovered-note summary { cursor: pointer; min-height: 36px; padding-block: 7px; }
+.mypage-recovered-note button {
+  padding: 8px 10px;
+  min-height: 40px;
+  margin: 4px 8px 4px 0;
+  border-radius: 8px;
+  border: 1px solid var(--wov-08);
+  background: var(--bg-elev);
+  color: var(--text);
+  font-size: 13px;
+}
+.mypage-recovered-note button:first-of-type { font-weight: 650; color: #fff; background: #514aca; }

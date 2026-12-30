@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useMemo, useRef, Suspense, lazy } from 'react';
+import type { ResearchSource } from '../types';
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Suspense, lazy, type ReactNode } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import PaperList from './PaperList';
 import DetailPanel from './DetailPanel';
@@ -103,7 +104,7 @@ const clearPerformanceEntry = (type: 'mark' | 'measure', name: string): void => 
   }
 };
 
-function SearchPage() {
+function SearchPage({ header }: { header?: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { isAuthenticated, setShowLoginModal, showLoginModal } = useAuth();
@@ -203,7 +204,6 @@ function SearchPage() {
   const [prevAuthenticated, setPrevAuthenticated] = useState(isAuthenticated);
   if (prevAuthenticated !== isAuthenticated) {
     setPrevAuthenticated(isAuthenticated);
-    invalidateSearchLifetime();
     setPapers([]);
     setSelectedPaper(null);
     setGraphData(null);
@@ -219,9 +219,6 @@ function SearchPage() {
     setGuidanceSticky(false);
     setPosterHtml(null);
     setPosterOpen(false);
-    // A PDF request already in flight would otherwise land as a download on
-    // the next user's device, which is exactly what this block exists to stop.
-    posterPdfAbortRef.current?.abort();
     setPosterPdfLoading(false);
     setPosterPdfError(null);
     resetReview();
@@ -279,9 +276,12 @@ function SearchPage() {
     return () => clearTimeout(timer);
   }, [guidanceMessage]);
 
-  useEffect(() => () => {
+  // Keep render pure. Cancel work for the outgoing session at commit,
+  // before a new user's UI can paint or a pending download can complete.
+  useLayoutEffect(() => () => {
     invalidateSearchLifetime();
-  }, [invalidateSearchLifetime]);
+    posterPdfAbortRef.current?.abort();
+  }, [invalidateSearchLifetime, isAuthenticated]);
 
   const newImpressionId = () => (
     globalThis.crypto?.randomUUID?.() ?? `s_${Math.random().toString(36).slice(2)}`
@@ -723,19 +723,24 @@ function SearchPage() {
   };
 
   // The home composer starts a conversation; /?q= and the results bar keep the direct search.
-  const startConversation = async (searchQuery: string) => {
+  const startConversation = async (searchQuery: string, reference?: ResearchSource) => {
     const trimmed = searchQuery.trim();
     // Guests go through handleSearch's sign-in gate, which replays here after login.
     if (!trimmed || !isAuthenticated) {
       handleSearch(searchQuery, 'home');
       return;
     }
-    rememberRecentSearch(trimmed);
+    if (!reference) rememberRecentSearch(trimmed);
     try {
-      const created = await createConversation(trimmed);
+      const created = reference ? await createConversation(trimmed, reference) : await createConversation(trimmed);
       trackConversationStart('home');
       navigate(`/c/${created.id}`, { state: { run: true } });
     } catch {
+      if (reference) {
+        setGuidanceSticky(true);
+        setGuidanceMessage('선택한 자료로 대화를 시작하지 못했어요. 자료를 다시 확인해 주세요.');
+        return;
+      }
       // ponytail: any create failure falls back to the classic results page, so the home never dead-ends.
       handleSearch(trimmed, 'home');
     }
@@ -1083,18 +1088,22 @@ function SearchPage() {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [posterOpen, closePoster]);
 
-  return (
-    <main id="main" className="main-content">
-      {!loading && papers.length === 0 && !query && (
-        <HomeWorkspace
-          attemptedQuery={attemptedQuery}
-          onSearch={startConversation}
-          guidanceMessage={guidanceMessage}
-          guidanceSticky={guidanceSticky}
-          onQueryChange={() => setGuidanceMessage(null)}
-        />
-      )}
+  if (!loading && papers.length === 0 && !query) {
+    return (
+      <HomeWorkspace
+        attemptedQuery={attemptedQuery}
+        onSearch={startConversation}
+        guidanceMessage={guidanceMessage}
+        guidanceSticky={guidanceSticky}
+        onQueryChange={() => setGuidanceMessage(null)}
+      />
+    );
+  }
 
+  return (
+    <>
+    {header}
+    <main id="main" className="main-content">
       {loading && (
         <div className="loading-screen">
           {/* A search can run for up to 100s (_SEARCH_TIMEOUT). Until now every
@@ -1688,6 +1697,7 @@ function SearchPage() {
         </div>
       )}
     </main>
+    </>
   );
 }
 

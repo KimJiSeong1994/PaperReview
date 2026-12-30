@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
-import { createRef, type ComponentProps, type ReactNode } from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createRef, useState, type ComponentProps, type ReactNode } from 'react';
 import ReportViewer from '../components/mypage/ReportViewer';
 
 const detail = {
@@ -38,7 +38,15 @@ afterEach(() => setClipboard(undefined));
 describe('ReportViewer without a chat panel or PDF tab', () => {
   it('points the empty state at conversations for questions about bookmarks', () => {
     render(<ReportViewer {...base} hasSelectedBookmark={false} />);
-    expect(screen.getByText(/북마크에 대해 묻고 싶으면 ‘대화에서 열기’를 누르거나 홈에서 ‘내 북마크에서 …’라고 물어보세요/)).toBeTruthy();
+    expect(screen.getByText(/북마크에 대해 묻고 싶으면 ‘이 리포트로 새 대화’를 누르거나 홈에서 ‘내 북마크에서 …’라고 물어보세요/)).toBeTruthy();
+  });
+
+  it('allows retrying an unavailable selection without opening the previous memo', () => {
+    const retry = vi.fn();
+    render(<ReportViewer {...base} bookmarkDetail={null} openNotes onRetryDetail={retry} />);
+    fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 
   it('opens each listed paper in the standalone viewer, in a new tab', () => {
@@ -52,15 +60,40 @@ describe('ReportViewer without a chat panel or PDF tab', () => {
     expect(href.searchParams.get('authors')).toBe('B. Gutiérrez;Y. Shu');
     expect(href.searchParams.get('year')).toBe('2024');
     expect(href.searchParams.get('source')).toBe('bookmark');
+    expect(href.searchParams.get('bookmarkId')).toBe('bm_1');
     expect(link.getAttribute('target')).toBe('_blank');
   });
 });
 
 describe('ReportViewer header', () => {
-  it('offers 대화에서 열기 beside the export actions and shows its error inline', () => {
+  it('keeps a failed memo save visible and offers retry', () => {
+    render(<ReportViewer {...base} notesCollapsed={false} saveStatus="error" />);
+    fireEvent.click(screen.getByRole('button', { name: '저장 실패 · 다시 시도' }));
+    expect(base.onSaveNotes).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains that a conflicting server edit did not overwrite the local draft', () => {
+    render(<ReportViewer {...base} notesCollapsed={false} saveStatus="conflict" />);
+    expect(screen.getByText('다른 화면의 변경 감지 · 현재 초안 보관')).toBeInTheDocument();
+  });
+
+  it('opens and focuses notes once when the library requests it', async () => {
+    const consumed = vi.fn();
+    function Harness() {
+      const [collapsed, setCollapsed] = useState(true);
+      return <ReportViewer {...base} notesCollapsed={collapsed} setNotesCollapsed={setCollapsed}
+        openNotes onOpenNotesConsumed={consumed} />;
+    }
+    render(<Harness />);
+    expect(screen.getByRole('region', { name: '메모와 하이라이트' })).toHaveAttribute('aria-label', '메모와 하이라이트');
+    await waitFor(() => expect(screen.getByPlaceholderText('메모를 남겨 보세요...')).toHaveFocus());
+    expect(consumed).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers 이 리포트로 새 대화 beside the export actions and shows its error inline', () => {
     const onOpenInConversation = vi.fn();
     const { rerender } = render(<ReportViewer {...base} onOpenInConversation={onOpenInConversation} />);
-    fireEvent.click(screen.getByRole('button', { name: /대화에서 열기/ }));
+    fireEvent.click(screen.getByRole('button', { name: /이 리포트로 새 대화/ }));
     expect(onOpenInConversation).toHaveBeenCalledTimes(1);
     rerender(<ReportViewer {...base} onOpenInConversation={onOpenInConversation} openingConversation />);
     expect(screen.getByRole('button', { name: /여는 중/ })).toBeDisabled();

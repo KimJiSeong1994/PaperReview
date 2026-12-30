@@ -91,14 +91,6 @@
   border: 0;
 }
 
-.graph-primary-actions {
-  grid-column: 2;
-  grid-row: 2;
-  flex-shrink: 0;
-  display: flex;
-  gap: 6px;
-}
-
 .graph-mode-switcher {
   flex-shrink: 0;
   width: min(304px, 100%);
@@ -191,7 +183,6 @@
   outline-offset: 1px;
 }
 
-.graph-primary-actions button,
 .graph-controls-header button {
   min-height: 36px;
   padding: 7px 11px;
@@ -204,15 +195,12 @@
   cursor: pointer;
 }
 
-.graph-primary-actions button:hover,
-.graph-primary-actions button.active,
 .graph-controls-header button:hover {
   border-color: var(--ibd-30);
   background: var(--ibd-08);
   color: var(--indigo);
 }
 
-.graph-primary-actions button:focus-visible,
 .graph-controls button:focus-visible,
 .graph-controls input:focus-visible {
   outline: 2px solid var(--indigo);
@@ -505,13 +493,6 @@ select.control-input {
   background: var(--graph-violet);
 }
 
-.legend-year-gradient {
-  width: 62px;
-  height: 5px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, rgb(74, 139, 148), rgb(94, 171, 127));
-}
-
 .legend-community-dot {
   width: 7px;
   height: 7px;
@@ -541,10 +522,6 @@ select.control-input {
 .legend-hop-1 { border-color: var(--graph-cyan); }
 .legend-hop-2 { border-color: var(--graph-violet); }
 .legend-hop-3 { border-color: var(--graph-pink); }
-
-:root[data-theme='light'] .legend-year-gradient {
-  background: linear-gradient(90deg, rgb(53, 123, 128), rgb(71, 148, 108));
-}
 
 .legend-edge-line {
   width: 26px;
@@ -650,13 +627,6 @@ select.control-input {
     flex-basis: 100%;
   }
 
-  .graph-primary-actions {
-    width: 100%;
-    display: grid;
-    grid-template-columns: 1fr;
-  }
-
-  .graph-primary-actions button,
   .graph-mode-switcher button,
   .graph-base-layer {
     min-height: 44px;

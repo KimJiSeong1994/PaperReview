@@ -154,6 +154,7 @@ python -m scripts.collect_papers -q "graph learning" -n 5
 | `OPENAI_API_KEY` | Yes | OpenAI API key for GPT-4.1, embeddings |
 | `JWT_SECRET` | Yes | JWT signing secret (min 32 chars) |
 | `S2_API_KEY` | No | Semantic Scholar API key (relaxes rate limits) |
+| `OPENALEX_API_KEY` | No | Free OpenAlex key: 1,000 searches a day instead of the 100 an IP shares without one |
 | `GOOGLE_API_KEY` | No | Google Gemini API key (poster/diagram generation) |
 | `GOOGLE_CLIENT_ID` | For Google sign-in | Google **Web application** OAuth client ID; separate from the Gemini API key |
 | `CORS_ORIGINS` | No | Allowed origins, comma-separated |

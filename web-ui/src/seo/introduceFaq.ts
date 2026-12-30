@@ -19,7 +19,7 @@ export const INTRODUCE_FAQ: Record<'en' | 'ko', IntroduceFaqItem[]> = {
   en: [
     {
       question: 'What kind of AI paper search tool is Jiphyeonjeon?',
-      answer: 'It is a research assistant you ask about papers. It searches arXiv, Google Scholar, OpenAlex, DBLP, Connected Papers, and OpenAlex’s Korean-language filter, removes duplicates, and numbers each answer with the papers it came from. The results open as a relation graph and a list.',
+      answer: 'Ask a research question to find relevant papers. Follow numbered citations to check sources. The research panel separates cited papers from the full list and shows a graph when relationships are available.',
     },
     {
       question: 'What can I use without signing in?',
@@ -27,11 +27,11 @@ export const INTRODUCE_FAQ: Record<'en' | 'ko', IntroduceFaqItem[]> = {
     },
     {
       question: 'How are claims in an AI paper review verified?',
-      answer: 'In a full review. A full review finds the source passage behind each important claim and labels it as a direct quote, paraphrase, inference, or unverified. The fast review that conversations start by default summarizes within minutes but does not verify claims.',
+      answer: 'In a full review. Each key claim is checked against the paper and marked as verified, partially verified, unverified, or contradicted. A fast review summarizes the paper without checking claims.',
     },
     {
       question: 'Which sources does it search?',
-      answer: 'arXiv, Google Scholar, OpenAlex, DBLP, Connected Papers, and OpenAlex filtered to Korean-language papers. Coverage differs by source, so results can vary with the question and the time of the search.',
+      answer: 'Sources include arXiv, Google Scholar, OpenAlex, DBLP and Connected Papers. Korean research can also be found through KCI and the Korean-language filter in OpenAlex. Coverage depends on the question and source availability.',
     },
     {
       question: 'Who is Jiphyeonjeon for?',
@@ -41,7 +41,7 @@ export const INTRODUCE_FAQ: Record<'en' | 'ko', IntroduceFaqItem[]> = {
   ko: [
     {
       question: '집현전은 어떤 AI 논문 검색 도구인가요?',
-      answer: '논문에 대해 물어보면 답하는 연구 도우미입니다. arXiv, Google Scholar, OpenAlex, DBLP, Connected Papers와 OpenAlex 한국어 논문 필터에서 찾아 중복을 걷어내고, 답변마다 근거 논문을 번호로 달아 드립니다. 결과는 관계 그래프와 목록으로 볼 수 있습니다.',
+      answer: '연구 질문에 맞는 논문을 찾고 인용 번호로 근거를 확인할 수 있는 AI 연구 도우미입니다. 연구 자료에서 답변 근거와 전체 목록을 나눠 보고, 논문 간 연결이 있으면 관계 그래프도 살펴볼 수 있습니다.',
     },
     {
       question: '로그인 없이 무엇을 사용할 수 있나요?',
@@ -49,11 +49,11 @@ export const INTRODUCE_FAQ: Record<'en' | 'ko', IntroduceFaqItem[]> = {
     },
     {
       question: 'AI 논문 리뷰의 주장은 어떻게 검증하나요?',
-      answer: '정밀 리뷰에서 검증합니다. 정밀 리뷰는 중요한 주장마다 원문 구절을 찾아 직접 인용·의역·추론·미확인으로 구분합니다. 대화에서 기본으로 실행하는 빠른 리뷰는 몇 분 안에 요약하지만 주장 검증 단계는 없습니다.',
+      answer: '정밀 리뷰에서 검증합니다. 주요 주장을 원문과 대조하고 근거와 함께 확인·부분·미확인·반박 상태를 표시합니다. 빠른 리뷰는 핵심 내용을 요약하며 주장 검증 단계는 없습니다.',
     },
     {
       question: '어떤 출처에서 논문을 찾나요?',
-      answer: 'arXiv, Google Scholar, OpenAlex, DBLP, Connected Papers와 OpenAlex의 한국어 논문 필터를 함께 찾습니다. 출처마다 응답 범위가 달라 질문과 검색 시점에 따라 결과가 달라질 수 있습니다.',
+      answer: 'arXiv, Google Scholar, OpenAlex, DBLP, Connected Papers 등을 검색합니다. 국내 연구는 KCI와 OpenAlex의 한국어 논문 필터도 활용합니다. 검색 범위는 질문과 출처의 응답에 따라 달라집니다.',
     },
     {
       question: '누구에게 적합한 연구 도구인가요?',

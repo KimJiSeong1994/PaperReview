@@ -1,0 +1,325 @@
+[
+  {
+    "id": "explicit-number-comparison",
+    "description": "명시한 두 번호를 비교 대상으로 유지한다",
+    "papers": [
+      {"title": "Sparse Graph Retrieval", "abstract": "A sparse graph retriever reduces indexing cost."},
+      {"title": "Dense RAG Baseline", "abstract": "A dense retrieval baseline for question answering."},
+      {"title": "Agentic Graph Search", "abstract": "An agentic graph search uses multiple planning steps."}
+    ],
+    "history": [],
+    "message": "1번과 3번을 비교해줘",
+    "expected": {"action": "answer", "refs": [1, 3], "note": "두 명시 번호를 그대로 비교한다."}
+  },
+  {
+    "id": "comparison-followup-cost",
+    "description": "비교 답변 뒤 그중 질문은 비교 후보 모두를 유지한다",
+    "papers": [
+      {"title": "Sparse Graph Retrieval", "abstract": "The method reports low indexing cost."},
+      {"title": "Dense RAG Baseline", "abstract": "The method reports a dense baseline."},
+      {"title": "Agentic Graph Search", "abstract": "The method reports higher planning cost."}
+    ],
+    "history": [
+      {"role": "user", "content": "1번과 3번을 비교해줘", "status": "done", "blocks": []},
+      {"role": "assistant", "content": "두 방법은 검색 구조와 실행 비용이 다릅니다 [1][3].", "status": "done", "blocks": []}
+    ],
+    "message": "그중 계산 비용이 더 낮은 방법은?",
+    "expected": {"action": "answer", "refs": [1, 3], "note": "근거를 비교해야 하므로 후보를 모두 넘기고 라우터가 승자를 추측하지 않는다."}
+  },
+  {
+    "id": "comparison-followup-two-methods",
+    "description": "둘 중이라는 지시어는 직전 비교 후보를 복원한다",
+    "papers": [
+      {"title": "Sparse Graph Retrieval", "abstract": "Sparse graph retrieval."},
+      {"title": "Dense RAG Baseline", "abstract": "Dense retrieval."},
+      {"title": "Agentic Graph Search", "abstract": "Agentic graph retrieval."}
+    ],
+    "history": [
+      {"role": "assistant", "content": "1번은 희소 그래프, 3번은 에이전트 검색입니다 [1][3].", "status": "done", "blocks": []}
+    ],
+    "message": "둘 중 재현하기 쉬운 건 뭐야?",
+    "expected": {"action": "answer", "refs": [1, 3], "note": "재현성 근거를 두 후보에서 비교한다."}
+  },
+  {
+    "id": "english-comparison-pronoun",
+    "description": "영어 복수 지시어도 직전 비교 후보를 유지한다",
+    "papers": [
+      {"title": "Sparse Graph Retrieval", "abstract": "Sparse graph retrieval."},
+      {"title": "Dense RAG Baseline", "abstract": "Dense retrieval."},
+      {"title": "Agentic Graph Search", "abstract": "Agentic graph retrieval."}
+    ],
+    "history": [
+      {"role": "assistant", "content": "The main trade-off is between [1] and [3].", "status": "done", "blocks": []}
+    ],
+    "message": "Which of them is more efficient?",
+    "expected": {"action": "answer", "refs": [1, 3], "note": "Efficiency winner is grounded from both candidates."}
+  },
+  {
+    "id": "explicit-number-overrides-pronoun",
+    "description": "지시어와 번호가 함께 나오면 명시한 번호가 우선한다",
+    "papers": [
+      {"title": "Sparse Graph Retrieval", "abstract": "Sparse graph retrieval."},
+      {"title": "Dense RAG Baseline", "abstract": "Dense retrieval."},
+      {"title": "Agentic Graph Search", "abstract": "Agentic graph retrieval."}
+    ],
+    "history": [
+      {"role": "assistant", "content": "1번과 3번의 결과가 엇갈립니다 [1][3].", "status": "done", "blocks": []}
+    ],
+    "message": "그중 3번의 한계만 설명해줘",
+    "expected": {"action": "answer", "refs": [3], "note": "명시 번호로 비교 후보를 좁힌다."}
+  },
+  {
+    "id": "single-paper-pronoun",
+    "description": "한 논문을 설명한 뒤 단수 지시어가 그 논문을 가리킨다",
+    "papers": [
+      {"title": "Sparse Graph Retrieval", "abstract": "Sparse graph retrieval."},
+      {"title": "Dense RAG Baseline", "abstract": "Dense retrieval."},
+      {"title": "Agentic Graph Search", "abstract": "Agentic graph retrieval."}
+    ],
+    "history": [
+      {"role": "assistant", "content": "Dense RAG의 평가 설정은 이렇습니다 [2].", "status": "done", "blocks": []}
+    ],
+    "message": "그 논문 더 자세히 설명해줘",
+    "expected": {"action": "answer", "refs": [2], "note": "직전 단일 인용을 복원한다."}
+  },
+  {
+    "id": "ambiguous-singular-after-comparison",
+    "description": "비교 뒤 단수 지시어는 어느 논문인지 되묻는다",
+    "papers": [
+      {"title": "Sparse Graph Retrieval", "abstract": "Sparse graph retrieval."},
+      {"title": "Dense RAG Baseline", "abstract": "Dense retrieval."},
+      {"title": "Agentic Graph Search", "abstract": "Agentic graph retrieval."}
+    ],
+    "history": [
+      {"role": "assistant", "content": "1번과 3번을 비교했습니다 [1][3].", "status": "done", "blocks": []}
+    ],
+    "message": "그 논문 더 자세히 설명해줘",
+    "expected": {"action": "clarify", "refs": [1, 3], "note": "두 후보 중 하나를 임의로 선택하지 않는다."}
+  },
+  {
+    "id": "plural-cited-papers",
+    "description": "이 논문들은 직전 답변에서 인용한 소수 후보를 가리킨다",
+    "papers": [
+      {"title": "Sparse Graph Retrieval", "abstract": "Sparse graph retrieval."},
+      {"title": "Dense RAG Baseline", "abstract": "Dense retrieval."},
+      {"title": "Agentic Graph Search", "abstract": "Agentic graph retrieval."}
+    ],
+    "history": [
+      {"role": "assistant", "content": "핵심 결과는 1번과 3번에서 확인됩니다 [1][3].", "status": "done", "blocks": []}
+    ],
+    "message": "이 논문들 요지가 뭐야?",
+    "expected": {"action": "answer", "refs": [1, 3], "note": "직전 인용 후보를 요약한다."}
+  },
+  {
+    "id": "whole-results-synthesis",
+    "description": "전체 결과 요청은 특정 인용으로 좁히지 않는다",
+    "papers": [
+      {"title": "Sparse Graph Retrieval", "abstract": "Sparse graph retrieval."},
+      {"title": "Dense RAG Baseline", "abstract": "Dense retrieval."},
+      {"title": "Agentic Graph Search", "abstract": "Agentic graph retrieval."}
+    ],
+    "history": [
+      {"role": "assistant", "content": "직전에는 2번을 설명했습니다 [2].", "status": "done", "blocks": []}
+    ],
+    "message": "검색 결과 전체 요지를 정리해줘",
+    "expected": {"action": "answer", "refs": [], "note": "전체 검색 결과 종합이며 직전 단일 인용을 재사용하지 않는다."}
+  },
+  {
+    "id": "invalid-number-only",
+    "description": "범위를 벗어난 번호는 답변 대상으로 사용하지 않는다",
+    "papers": [
+      {"title": "Sparse Graph Retrieval", "abstract": "Sparse graph retrieval."},
+      {"title": "Dense RAG Baseline", "abstract": "Dense retrieval."},
+      {"title": "Agentic Graph Search", "abstract": "Agentic graph retrieval."}
+    ],
+    "history": [],
+    "message": "9번 논문의 핵심 내용을 설명해줘",
+    "expected": {"action": "clarify", "refs": [], "note": "1–3번 범위를 안내하고 내용을 생성하지 않는다."}
+  },
+  {
+    "id": "mixed-valid-invalid-numbers",
+    "description": "유효 번호와 잘못된 번호를 섞어도 부분 비교하지 않는다",
+    "papers": [
+      {"title": "Sparse Graph Retrieval", "abstract": "Sparse graph retrieval."},
+      {"title": "Dense RAG Baseline", "abstract": "Dense retrieval."},
+      {"title": "Agentic Graph Search", "abstract": "Agentic graph retrieval."}
+    ],
+    "history": [],
+    "message": "2번과 9번을 비교해줘",
+    "expected": {"action": "clarify", "refs": [2], "note": "2번만 비교하는 대신 잘못된 9번을 알린다."}
+  },
+  {
+    "id": "pronoun-without-antecedent",
+    "description": "선행 후보가 없으면 그중을 추측하지 않는다",
+    "papers": [
+      {"title": "Sparse Graph Retrieval", "abstract": "Sparse graph retrieval."},
+      {"title": "Dense RAG Baseline", "abstract": "Dense retrieval."},
+      {"title": "Agentic Graph Search", "abstract": "Agentic graph retrieval."}
+    ],
+    "history": [],
+    "message": "그중 비용이 더 낮은 건 뭐야?",
+    "expected": {"action": null, "refs": [], "note": "후보를 임의로 만들지 않고 LLM 라우터에 보낸다."}
+  },
+  {
+    "id": "cancelled-turn-does-not-own-context",
+    "description": "취소된 답변의 인용은 다음 질문의 선행사가 되지 않는다",
+    "papers": [
+      {"title": "Sparse Graph Retrieval", "abstract": "Sparse graph retrieval."},
+      {"title": "Dense RAG Baseline", "abstract": "Dense retrieval."},
+      {"title": "Agentic Graph Search", "abstract": "Agentic graph retrieval."}
+    ],
+    "history": [
+      {"role": "assistant", "content": "완료한 비교입니다 [1][2].", "status": "done", "blocks": []},
+      {"role": "assistant", "content": "중단된 설명입니다 [3].", "status": "error", "blocks": []}
+    ],
+    "message": "그중 데이터가 더 작은 건 뭐야?",
+    "expected": {"action": "answer", "refs": [1, 2], "note": "마지막 완료 답변의 후보만 복원한다."}
+  },
+  {
+    "id": "latest-search-context-wins",
+    "description": "검색을 다시 한 뒤에는 최신 검색과 최신 답변의 번호를 사용한다",
+    "papers": [
+      {"title": "Current Sparse Index", "abstract": "Current result one."},
+      {"title": "Current Dense Index", "abstract": "Current result two."},
+      {"title": "Current Hybrid Index", "abstract": "Current result three."}
+    ],
+    "history": [
+      {"role": "assistant", "content": "이전 검색에서는 1번과 3번을 비교했습니다 [1][3].", "status": "done", "blocks": [{"type": "search_results", "query": "이전 검색", "papers": [{"title": "Old A"}, {"title": "Old B"}, {"title": "Old C"}]}]},
+      {"role": "assistant", "content": "새 검색에서는 2번과 3번이 핵심입니다 [2][3].", "status": "done", "blocks": [{"type": "search_results", "query": "새 검색", "papers": [{"title": "Current Sparse Index"}, {"title": "Current Dense Index"}, {"title": "Current Hybrid Index"}]}]}
+    ],
+    "message": "그중 지연 시간이 낮은 쪽은?",
+    "expected": {"action": "answer", "refs": [2, 3], "note": "이전 검색의 같은 번호를 재사용하지 않는다."}
+  },
+  {
+    "id": "unique-title-reference",
+    "description": "고유한 제목으로 현재 검색 논문을 찾는다",
+    "papers": [
+      {"title": "Sparse Graph Retrieval", "abstract": "Sparse graph retrieval."},
+      {"title": "Dense RAG Baseline", "abstract": "Dense retrieval."},
+      {"title": "Agentic Graph Search", "abstract": "Agentic graph retrieval."}
+    ],
+    "history": [],
+    "message": "Dense RAG Baseline의 계산 비용을 설명해줘",
+    "expected": {"action": "answer", "refs": [2], "note": "고유 제목 머리로 대상을 찾는다."}
+  },
+  {
+    "id": "ambiguous-title-reference",
+    "description": "같은 제목 머리가 여러 개면 어느 논문인지 되묻는다",
+    "papers": [
+      {"title": "Graph Memory: Efficient Index", "abstract": "An efficient index."},
+      {"title": "Graph Memory: Long Context", "abstract": "A long-context memory."},
+      {"title": "Dense RAG Baseline", "abstract": "Dense retrieval."}
+    ],
+    "history": [],
+    "message": "Graph Memory의 핵심 내용을 설명해줘",
+    "expected": {"action": "clarify", "refs": [1, 2], "note": "제목 머리가 같은 두 논문 중 하나를 임의 선택하지 않는다."}
+  },
+  {
+    "id": "number-disambiguates-title",
+    "description": "모호한 제목과 명시 번호가 함께 나오면 번호로 좁힌다",
+    "papers": [
+      {"title": "Graph Memory: Efficient Index", "abstract": "An efficient index."},
+      {"title": "Graph Memory: Long Context", "abstract": "A long-context memory."},
+      {"title": "Dense RAG Baseline", "abstract": "Dense retrieval."}
+    ],
+    "history": [],
+    "message": "Graph Memory 중 2번의 핵심 내용을 설명해줘",
+    "expected": {"action": "answer", "refs": [2], "note": "명시 번호가 제목 후보를 좁힌다."}
+  },
+  {
+    "id": "apply-comparison-to-user-research",
+    "description": "비교 뒤 적용 질문은 비교 후보의 근거를 유지한다",
+    "papers": [
+      {"title": "Sparse Graph Retrieval", "abstract": "Sparse graph retrieval."},
+      {"title": "Dense RAG Baseline", "abstract": "Dense retrieval."},
+      {"title": "Agentic Graph Search", "abstract": "Agentic graph retrieval."}
+    ],
+    "history": [
+      {"role": "assistant", "content": "1번과 3번은 데이터 구조와 비용이 다릅니다 [1][3].", "status": "done", "blocks": []}
+    ],
+    "message": "그 방법들을 내 연구에 적용한다면 무엇을 먼저 확인해야 해?",
+    "expected": {"action": "answer", "refs": [1, 3], "note": "사용자 맥락을 적용하되 두 논문의 근거 범위를 유지한다."}
+  },
+  {
+    "id": "apply-single-paper-to-project",
+    "description": "단일 논문 뒤 적용 질문은 같은 논문을 유지한다",
+    "papers": [
+      {"title": "Sparse Graph Retrieval", "abstract": "Sparse graph retrieval."},
+      {"title": "Dense RAG Baseline", "abstract": "Dense retrieval."},
+      {"title": "Agentic Graph Search", "abstract": "Agentic graph retrieval."}
+    ],
+    "history": [
+      {"role": "assistant", "content": "2번의 평가 설정을 설명했습니다 [2].", "status": "done", "blocks": []}
+    ],
+    "message": "이 방법을 내 프로젝트에 적용하려면 어떤 데이터가 필요해?",
+    "expected": {"action": "answer", "refs": [2], "note": "단일 후보를 적용 질문의 대상으로 유지한다."}
+  },
+  {
+    "id": "new-topic-not-forced-onto-results",
+    "description": "현재 결과에 없는 새 기술 질문은 새 검색으로 보낸다",
+    "papers": [
+      {"title": "Sparse Graph Retrieval", "abstract": "Sparse graph retrieval."},
+      {"title": "Dense RAG Baseline", "abstract": "Dense retrieval."},
+      {"title": "Agentic Graph Search", "abstract": "Agentic graph retrieval."}
+    ],
+    "history": [
+      {"role": "assistant", "content": "GraphRAG 결과를 설명했습니다 [1][3].", "status": "done", "blocks": []}
+    ],
+    "message": "Mamba는 어떻게 동작해?",
+    "expected": {"action": "search", "refs": [], "note": "새 주제를 기존 GraphRAG 논문에 억지로 연결하지 않는다."}
+  },
+  {
+    "id": "bookmark-request-keeps-bookmark-route",
+    "description": "북마크 요청은 검색 결과 후속 질문으로 오인하지 않는다",
+    "papers": [
+      {"title": "Sparse Graph Retrieval", "abstract": "Sparse graph retrieval."},
+      {"title": "Dense RAG Baseline", "abstract": "Dense retrieval."},
+      {"title": "Agentic Graph Search", "abstract": "Agentic graph retrieval."}
+    ],
+    "history": [
+      {"role": "assistant", "content": "현재 검색 결과입니다 [1][2].", "status": "done", "blocks": []}
+    ],
+    "message": "내 북마크에 저장한 논문들 요지를 정리해줘",
+    "expected": {"action": "answer_from_bookmarks", "refs": [], "note": "북마크 도구의 소유권 필터를 유지한다."}
+  },
+  {
+    "id": "three-way-followup",
+    "description": "세 후보를 인용한 뒤 셋 중 질문은 세 후보를 유지한다",
+    "papers": [
+      {"title": "Sparse Graph Retrieval", "abstract": "Sparse graph retrieval."},
+      {"title": "Dense RAG Baseline", "abstract": "Dense retrieval."},
+      {"title": "Agentic Graph Search", "abstract": "Agentic graph retrieval."}
+    ],
+    "history": [
+      {"role": "assistant", "content": "세 계열을 함께 봐야 합니다 [1][2][3].", "status": "done", "blocks": []}
+    ],
+    "message": "셋 중 작은 데이터셋에 적합한 건 뭐야?",
+    "expected": {"action": "answer", "refs": [1, 2, 3], "note": "세 후보의 근거를 비교한 뒤 판단한다."}
+  },
+  {
+    "id": "english-single-pronoun",
+    "description": "영어 단수 지시어는 직전 단일 논문을 유지한다",
+    "papers": [
+      {"title": "Sparse Graph Retrieval", "abstract": "Sparse graph retrieval."},
+      {"title": "Dense RAG Baseline", "abstract": "Dense retrieval."},
+      {"title": "Agentic Graph Search", "abstract": "Agentic graph retrieval."}
+    ],
+    "history": [
+      {"role": "assistant", "content": "Dense RAG is the second result [2].", "status": "done", "blocks": []}
+    ],
+    "message": "What are its limitations?",
+    "expected": {"action": "answer", "refs": [2], "note": "영어 단수 소유격의 선행사를 복원한다."}
+  },
+  {
+    "id": "english-explicit-paper-number",
+    "description": "영어 paper 번호를 명시하면 그 결과를 선택한다",
+    "papers": [
+      {"title": "Sparse Graph Retrieval", "abstract": "Sparse graph retrieval."},
+      {"title": "Dense RAG Baseline", "abstract": "Dense retrieval."},
+      {"title": "Agentic Graph Search", "abstract": "Agentic graph retrieval."}
+    ],
+    "history": [],
+    "message": "Explain paper #3 in more detail",
+    "expected": {"action": "answer", "refs": [3], "note": "영어 번호 형식을 지원한다."}
+  }
+]

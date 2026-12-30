@@ -1,4 +1,6 @@
-@import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css');
+/* Self-hosted and split by unicode-range: the static CDN build shipped every
+   weight whole (~750KB each) and held back the largest paint on mobile. */
+@import '@fontsource-variable/pretendard/dynamic-subset.css';
 
 * {
   margin: 0;
@@ -7,7 +9,7 @@
 }
 
 body {
-  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
   background: var(--bg);
   color: var(--text);
 }
@@ -68,7 +70,7 @@ body {
   font-weight: 600;
   color: var(--text-hi);
   letter-spacing: -0.5px;
-  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 .header-actions {
@@ -244,6 +246,100 @@ body {
     flex-basis: 36px;
   }
 
+}
+
+/* The script-free introduction cannot load the lazy route's stylesheet.
+   Keep the original 3 and 8 list markers inside the reading column. */
+[data-static-route^="introduce"] {
+  max-width: 48rem;
+  margin-inline: auto;
+  padding: 2rem 1.25rem;
+  line-height: 1.75;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+[data-static-route^="introduce"] :is(section, footer) {
+  margin-block: 2rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--wov-15);
+}
+
+[data-static-route^="introduce"] :is(h1, h2, h3) {
+  margin-block: 1rem 0.5rem;
+  line-height: 1.35;
+}
+
+[data-static-route^="introduce"] :is(p, li, nav) {
+  margin-block: 0.75rem;
+}
+
+[data-static-route^="introduce"] ol {
+  padding-inline-start: 1.75rem;
+}
+
+[data-static-route^="introduce"] a,
+[data-static-route^="introduce"] li::marker {
+  color: var(--indigo);
+}
+
+/* Let the introduction header and the consent notice reserve their own height. */
+.app-introduce > .app-header {
+  position: sticky;
+}
+
+.app-introduce .introduce-shell {
+  padding-top: 0;
+  scroll-margin-top: 80px;
+}
+
+@media (max-width: 760px) {
+  .app-introduce .app-header {
+    padding: 8px 10px;
+  }
+
+  .app-introduce .header-nav {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .app-introduce .header-right {
+    display: contents;
+  }
+
+  .app-introduce .header-actions {
+    margin-left: auto;
+  }
+
+  .app-introduce .header-utilities {
+    margin-left: 2px;
+  }
+
+  .app-introduce :is(.logo, .nav-btn, .language-tab, .theme-toggle) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .app-introduce .language-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px;
+    font-size: 11px;
+  }
+
+  .app-introduce .site-footer-column a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+/* On small screens the About icon would just reopen the current page. */
+@media (max-width: 379px) {
+  .app-introduce .nav-btn[aria-current="page"] {
+    display: none;
+  }
 }
 
 /* Below ~340px the six items an authenticated admin sees stop fitting once the
@@ -865,7 +961,7 @@ body {
   color: var(--text-muted);
   background: transparent;
   border-bottom: 1px solid var(--wov-06);
-  font-family: 'Pretendard', sans-serif;
+  font-family: 'Pretendard Variable', 'Pretendard', sans-serif;
   display: flex;
   align-items: center;
 }
@@ -1008,7 +1104,7 @@ body {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  font-family: 'Pretendard', sans-serif;
+  font-family: 'Pretendard Variable', 'Pretendard', sans-serif;
   letter-spacing: 0.2px;
   white-space: nowrap;
   backdrop-filter: blur(8px);
@@ -1085,7 +1181,7 @@ body {
   align-items: center;
   justify-content: flex-start;
   gap: 12px;
-  font-family: 'Pretendard', sans-serif;
+  font-family: 'Pretendard Variable', 'Pretendard', sans-serif;
   letter-spacing: 0.2px;
   text-align: left;
 }
@@ -1544,71 +1640,6 @@ body {
   background: var(--wov-20);
 }
 
-/* ─── LightRAG Answer Panel ─── */
-
-.lightrag-answer-panel {
-  border-bottom: 1px solid var(--wov-06);
-  padding: 16px;
-  margin-bottom: 8px;
-}
-
-.lightrag-answer-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
-}
-
-.lightrag-badge {
-  background: rgba(99, 102, 241, 0.15);
-  color: var(--indigo);
-  font-size: 11px;
-  font-weight: 600;
-  padding: 3px 8px;
-  border-radius: 4px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.lightrag-stats {
-  font-size: 11px;
-  color: var(--text-faint);
-}
-
-.lightrag-keywords {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-bottom: 12px;
-}
-
-.keyword-chip {
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 10px;
-  font-weight: 500;
-}
-
-.keyword-low {
-  background: rgba(52, 211, 153, 0.1);
-  color: var(--green);
-  border: 1px solid rgba(52, 211, 153, 0.15);
-}
-
-.keyword-high {
-  background: rgba(251, 191, 36, 0.1);
-  color: var(--amber);
-  border: 1px solid rgba(251, 191, 36, 0.15);
-}
-
-.lightrag-answer-body {
-  font-size: 13px;
-  line-height: 1.65;
-  color: var(--text-soft);
-  max-height: 300px;
-  overflow-y: auto;
-}
-
 /* ==================== Bookmarks ==================== */
 
 .bookmark-save-button {
@@ -1696,4 +1727,67 @@ body {
 .bookmark-delete-button:hover {
   color: var(--danger-strong);
   background: rgba(239, 68, 68, 0.1);
+}
+
+
+/* Reserve space for the choice on app screens so it never covers the composer. */
+.analytics-choice {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 1000;
+  width: min(360px, calc(100% - 32px));
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--wov-15);
+  background: var(--bg-elev);
+  color: var(--text-soft);
+  font-size: 13px;
+  line-height: 1.55;
+  box-shadow: var(--card-shadow-hover);
+}
+.analytics-choice strong { color: var(--text-hi); margin-right: 4px; }
+.analytics-choice-actions { display: flex; gap: 8px; flex: none; justify-content: flex-end; margin-top: 10px; }
+.analytics-choice-actions button {
+  padding: 7px 12px;
+  border: 1px solid var(--wov-20);
+  border-radius: 9px;
+  color: var(--text-hi);
+  font: inherit;
+  font-weight: 550;
+  background: var(--bg);
+  min-height: 40px;
+  cursor: pointer;
+}
+.analytics-choice-actions button:hover { border-color: var(--indigo); color: var(--indigo); }
+.app:has(.home-shell) {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+.app-introduce > .analytics-choice,
+.app:has(.home-shell) > .analytics-choice {
+  position: static;
+  display: flex;
+  flex: none;
+  width: 100%;
+  padding: 10px max(18px, 3vw);
+  gap: 16px;
+  justify-content: space-between;
+  align-items: center;
+  border-radius: 0;
+  border: 0;
+  box-shadow: none;
+}
+.app-introduce > .analytics-choice { border-bottom: 1px solid var(--wov-15); }
+.app:has(.home-shell) > .analytics-choice { order: 2; border-top: 1px solid var(--wov-15); }
+.app-introduce .analytics-choice-actions,
+.app:has(.home-shell) .analytics-choice-actions { margin-top: 0; }
+@media (max-width: 720px) {
+  .app-introduce > .analytics-choice,
+  .app:has(.home-shell) > .analytics-choice { flex-direction: column; align-items: stretch; gap: 6px; font-size: 12.5px; padding: 9px 16px; }
+  .analytics-choice-actions button { flex: 1; min-height: 44px; }
+}
+@media (max-height: 540px) {
+  .app:has(.home-shell) > .analytics-choice { max-height: 30dvh; overflow-y: auto; }
 }

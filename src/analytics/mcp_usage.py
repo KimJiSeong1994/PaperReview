@@ -576,6 +576,17 @@ def build_mcp_usage_report(
         r for r in started_jobs
         if r["status"] == "started" and not is_stale_job(r)
     ]
+    # A ledger row number is sufficient for internal log correlation. Keep the
+    # account, invocation, and document/session identifiers out of this view.
+    exceptions = [r for r in jobs if r["status"] != "succeeded"]
+    report["attention_jobs"] = [
+        {
+            "record": r["id"], "name": r["name"],
+            "status": "unknown" if is_stale_job(r) or not r["started_at"] else r["status"],
+            "started_at": r["started_at"], "updated_at": r["updated_at"],
+        }
+        for r in sorted(exceptions, key=lambda r: (r["updated_at"], r["id"]), reverse=True)[:20]
+    ]
     report["measurement"].update(
         {
             "claimed_adapter_requests": len(requests),

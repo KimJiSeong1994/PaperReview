@@ -1,40 +1,51 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import './MyPage.css';
 import { useBookmarks } from '../hooks/useBookmarks';
 import { useHighlights } from '../hooks/useHighlights';
 import { useExploration } from '../hooks/useExploration';
 import { createShareLink, revokeShareLink } from '../api/client';
 import { createConversation } from '../api/conversations';
-import type { ShareInfo } from '../api/client';
 import type { Bookmark } from './mypage/types';
 import BookmarkSidebar from './mypage/BookmarkSidebar';
 import ReportViewer from './mypage/ReportViewer';
+import { paramsWithBookmark } from './mypage/urlState';
 import AgentKeyButton from './AgentKeyButton';
+import ReviewTab from './conversation/ReviewTab';
+import './conversation/ConversationPage.css';
 
 interface MyPageProps {
   onBack: () => void;
 }
 
-const CURRICULUM_ICON = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></svg>;
+type LibraryView = 'history' | 'saved' | 'reviews';
 
-/** Records the open bookmark in the URL; carries the rest of the query string through. */
-export function paramsWithBookmark(prev: URLSearchParams, id: string): URLSearchParams {
-  const next = new URLSearchParams(prev);
-  next.set('bookmark', id);
+function libraryViewFromState(state: unknown): LibraryView | null {
+  if (!state || typeof state !== 'object' || !('fromLibrary' in state)) return null;
+  const value = state.fromLibrary;
+  return value === 'history' || value === 'saved' || value === 'reviews' ? value : null;
+}
+
+function withoutOpenNotes(state: unknown): unknown {
+  if (!state || typeof state !== 'object' || !('openNotes' in state)) return state;
+  const next = { ...state } as Record<string, unknown>;
+  delete next.openNotes;
   return next;
 }
 
+const CURRICULUM_ICON = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></svg>;
+
 function MyPage({ onBack }: MyPageProps) {
   const reportScrollRef = useRef<HTMLDivElement>(null);
+  const [showLibraryList, setShowLibraryList] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
   // ── "대화에서 열기" ──
   // The error belongs to the bookmark it was raised on, so selecting another one hides it.
   const [conversationAttempt, setConversationAttempt] = useState<{ bookmarkId: string; error: string | null } | null>(null);
 
   // ── Share state ──
-  const [shareInfo, setShareInfo] = useState<ShareInfo | null>(null);
   const [shareLoading, setShareLoading] = useState(false);
 
   // ── Hooks ──
@@ -46,16 +57,62 @@ function MyPage({ onBack }: MyPageProps) {
   const selectBookmarkAndInitHighlights = useCallback(async (bookmark: Bookmark) => {
     const result = await bm.handleSelectBookmark(bookmark);
     if (result) {
-      hl.initFromDetail(result.notes, result.highlights);
+      hl.initFromDetail(result.notes, result.highlights, result.detail.id);
     }
     return result;
   }, [bm.handleSelectBookmark, hl.initFromDetail]);
 
   // Direct bookmark selection
   const handleSelectBookmarkDirect = useCallback(async (bookmark: Bookmark) => {
-    setSearchParams((prev) => paramsWithBookmark(prev, bookmark.id), { replace: true });
-    await selectBookmarkAndInitHighlights(bookmark);
-  }, [selectBookmarkAndInitHighlights, setSearchParams]);
+    setSearchParams((prev) => paramsWithBookmark(prev, bookmark.id), {
+      replace: true,
+      state: withoutOpenNotes(location.state),
+    });
+    if (await selectBookmarkAndInitHighlights(bookmark)) setShowLibraryList(false);
+  }, [location.state, selectBookmarkAndInitHighlights, setSearchParams]);
+
+  // Research-library links identify a completed review by session. Once the
+  // bookmark list arrives, resolve it to the existing canonical bookmark URL.
+  const wantedReview = searchParams.get('review');
+  const wantedBookmark = searchParams.get('bookmark');
+  const fromLibrary = libraryViewFromState(location.state);
+  const returnView: LibraryView = fromLibrary ?? (wantedReview ? 'reviews' : wantedBookmark ? 'saved' : 'history');
+  const returnCopy = ({
+    history: '내 연구로',
+    saved: '저장 자료로',
+    reviews: '딥리뷰로',
+  } satisfies Record<LibraryView, string>)[returnView];
+  const returnTo = `/mypage?library=${returnView}`;
+  const libraryReader = Boolean(fromLibrary && wantedBookmark && bm.selectedBookmark);
+  const openNotes = Boolean(
+    location.state && typeof location.state === 'object' && 'openNotes' in location.state && location.state.openNotes &&
+    wantedBookmark && bm.selectedBookmark?.id === wantedBookmark && bm.bookmarkDetail?.id === wantedBookmark
+  );
+  const consumeOpenNotes = useCallback(() => {
+    navigate(`${location.pathname}${location.search}`, {
+      replace: true,
+      state: withoutOpenNotes(location.state),
+    });
+  }, [location.pathname, location.search, location.state, navigate]);
+  const reviewBookmark = wantedReview
+    ? bm.bookmarks.find((bookmark: Bookmark) => bookmark.session_id === wantedReview)
+    : null;
+  const unbookmarkedReview = !bm.loadingBookmarks && wantedReview && !reviewBookmark ? wantedReview : null;
+  const restoredReviewFromUrl = useRef(false);
+  useEffect(() => {
+    if (restoredReviewFromUrl.current || searchParams.get('bookmark')) return;
+    if (!wantedReview || bm.loadingBookmarks || !reviewBookmark) return;
+    restoredReviewFromUrl.current = true;
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('review');
+      next.set('bookmark', reviewBookmark.id);
+      return next;
+    }, {
+      replace: true,
+      state: fromLibrary ? location.state : { fromLibrary: 'reviews' },
+    });
+  }, [bm.loadingBookmarks, fromLibrary, location.state, reviewBookmark, searchParams, setSearchParams, wantedReview]);
 
   /**
    * Reopen whatever the URL names, once the list it has to be found in has
@@ -72,22 +129,16 @@ function MyPage({ onBack }: MyPageProps) {
     if (found) selectBookmarkAndInitHighlights(found);
   }, [bm.bookmarks, searchParams, selectBookmarkAndInitHighlights]);
 
-  // Sync share info when bookmark detail loads
-  useEffect(() => {
-    if (bm.bookmarkDetail?.share) {
-      setShareInfo(bm.bookmarkDetail.share);
-    } else {
-      setShareInfo(null);
-    }
-  }, [bm.bookmarkDetail]);
+  // Share mutations update bookmarkDetail, so the displayed value can stay a
+  // direct projection of the selected bookmark instead of synchronized state.
+  const shareInfo = bm.bookmarkDetail?.share ?? null;
 
   const handleCreateShare = useCallback(async () => {
     if (!bm.selectedBookmark || shareLoading) return;
     setShareLoading(true);
     try {
       const info = await createShareLink(bm.selectedBookmark.id);
-      setShareInfo(info);
-      bm.setBookmarkDetail((prev: any) => prev ? { ...prev, share: info } : prev);
+      bm.setBookmarkDetail((prev: any) => prev?.id === bm.selectedBookmark?.id ? { ...prev, share: info } : prev);
       bm.setBookmarks((prev: Bookmark[]) => prev.map(b =>
         b.id === bm.selectedBookmark!.id ? { ...b, has_share: true } : b
       ));
@@ -104,7 +155,7 @@ function MyPage({ onBack }: MyPageProps) {
     if (!bookmarkId || !title || conversationAttempt?.error === null) return;
     setConversationAttempt({ bookmarkId, error: null });
     try {
-      const created = await createConversation(`북마크 "${title}"의 리포트를 바탕으로 이야기해 줘`);
+      const created = await createConversation(`북마크 "${title}"의 리포트를 바탕으로 이야기해 줘`, { kind: 'bookmark', id: bookmarkId });
       // The bookmark's review opens in the conversation's 리뷰 tab straight away.
       navigate(`/c/${created.id}`, {
         state: { run: true, openReview: bm.selectedBookmark?.session_id || null, openReviewTitle: title },
@@ -122,11 +173,11 @@ function MyPage({ onBack }: MyPageProps) {
     setShareLoading(true);
     try {
       await revokeShareLink(bm.selectedBookmark.id);
-      setShareInfo(null);
       bm.setBookmarkDetail((prev: any) => {
-        if (!prev) return prev;
-        const { share: _, ...rest } = prev;
-        return rest;
+        if (!prev || prev.id !== bm.selectedBookmark?.id) return prev;
+        const next = { ...prev };
+        delete next.share;
+        return next;
       });
       bm.setBookmarks((prev: Bookmark[]) => prev.map(b =>
         b.id === bm.selectedBookmark!.id ? { ...b, has_share: false } : b
@@ -204,19 +255,38 @@ function MyPage({ onBack }: MyPageProps) {
             <span className="mypage-brand-name">Jiphyeonjeon</span>
           </div>
           <div className="mypage-header-actions">
-            <AgentKeyButton />
+            <Link className="mypage-nav-btn mypage-nav-link mypage-library-return" to={returnTo}
+              state={location.state?.libraryContext}>
+              <span aria-hidden="true">←</span>
+              {returnCopy}
+            </Link>
+            <AgentKeyButton className="mypage-nav-btn mypage-agent-key" />
             <Link className="mypage-nav-btn mypage-nav-link" to="/curriculum">
               {CURRICULUM_ICON}
-              커리큘럼
+              <span className="mypage-nav-label">커리큘럼</span>
             </Link>
           </div>
         </div>
       </div>
 
       {/* Bookmarks: the sidebar and the selected bookmark's report. */}
-        <div className="mypage-content" role="region" aria-label="북마크">
-          {bookmarkSidebar}
-          <ReportViewer
+        {unbookmarkedReview ? (
+          <main className="mypage-direct-review" aria-label="딥리뷰">
+            <ReviewTab key={unbookmarkedReview} sessionId={unbookmarkedReview} title="딥리뷰"
+              onReplacement={sessionId => navigate('/mypage?review=' + encodeURIComponent(sessionId),
+                { replace: true, state: location.state })} />
+          </main>
+        ) : (
+          <div className={`mypage-content${libraryReader ? ' library-reader' : ''}`} role="region" aria-label="북마크">
+            {libraryReader && (
+              <button type="button" className="mypage-list-toggle" aria-expanded={showLibraryList}
+                onClick={() => setShowLibraryList(open => !open)}>
+                저장 목록 {showLibraryList ? '접기' : '펼치기'}
+                <span aria-hidden="true">{showLibraryList ? '↑' : '↓'}</span>
+              </button>
+            )}
+            {bookmarkSidebar}
+            <ReportViewer
             bookmarkDetail={bm.bookmarkDetail}
             loadingDetail={bm.loadingDetail}
             hasSelectedBookmark={!!bm.selectedBookmark}
@@ -232,6 +302,7 @@ function MyPage({ onBack }: MyPageProps) {
             notesText={hl.notesText}
             setNotesText={hl.setNotesText}
             notesSaving={hl.notesSaving}
+            recoveredBase={hl.recoveredBase}
             notesCollapsed={hl.notesCollapsed}
             setNotesCollapsed={hl.setNotesCollapsed}
             saveStatus={hl.saveStatus}
@@ -273,8 +344,14 @@ function MyPage({ onBack }: MyPageProps) {
             onOpenInConversation={handleOpenInConversation}
             openingConversation={attemptForSelected?.error === null}
             conversationError={attemptForSelected?.error ?? null}
-          />
-        </div>
+            openNotes={openNotes}
+            onOpenNotesConsumed={consumeOpenNotes}
+            onRetryDetail={() => {
+              if (bm.selectedBookmark) void selectBookmarkAndInitHighlights(bm.selectedBookmark);
+            }}
+            />
+          </div>
+        )}
     </div>
   );
 }

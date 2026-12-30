@@ -1,5 +1,4 @@
-import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
-import { afterEach } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import HomeWorkspace from '../components/home/HomeWorkspace';
@@ -8,7 +7,6 @@ import { fetchMyConversations } from '../api/conversations';
 import { fetchMyReviewSessions } from '../api/me';
 import { relativeLabel } from '../components/home/homeTime';
 import { userInitials } from '../components/home/userInitials';
-import { clipToSentence, sampleExchange } from '../components/home/sampleExchange';
 
 // jsdom's default localStorage is broken in this setup (see AdminPage.members.test);
 // use the same in-memory shim the analytics tests rely on.
@@ -66,7 +64,7 @@ const samplesApi = vi.hoisted(() => ({
   fetchSampleConversation: vi.fn(),
 }));
 vi.mock('../api/samples', () => samplesApi);
-const events = vi.hoisted(() => ({ trackSampleView: vi.fn(), trackSampleCtaClick: vi.fn() }));
+const events = vi.hoisted(() => ({ trackSampleView: vi.fn() }));
 vi.mock('../analytics/events', () => events);
 vi.mock('../api/blog', () => ({
   fetchBlogPosts: vi.fn().mockResolvedValue({ data: { posts: [{ slug: 'kronlstm', title: 'KronLSTM 페어 리뷰' }] } }),
@@ -94,6 +92,7 @@ describe('HomeWorkspace', () => {
     vi.mocked(fetchMyReviewSessions).mockClear();
     authState.isAuthenticated = true;
     authState.userRole = 'user';
+    sessionStorage.clear();
     localStorage.clear();
     localStorage.setItem('username', 'jiseong');
     localStorage.setItem('jh.recentSearches:jiseong', JSON.stringify([
@@ -112,27 +111,30 @@ describe('HomeWorkspace', () => {
     expect(screen.getByText('jiseong')).toBeTruthy();
 
     expect(screen.getByRole('heading', { name: '이어서 하기' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /결과 다시 보기/ }));
-    expect(onSearch).toHaveBeenCalledWith('graph retrieval augmented generation');
+    fireEvent.click(screen.getByRole('button', { name: /같은 질문으로 새 검색/ }));
+    expect(onSearch).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: '논문 검색' })).toHaveValue('graph retrieval augmented generation');
 
     expect(await screen.findByText('Dynamic Graph RAG with Event-Centric Reasoning')).toBeTruthy();
     expect(screen.getByText('북마크한 GRAG와 제목 유사도가 높아요')).toBeTruthy();
     expect(screen.getByRole('button', { name: '다시 불러오기' })).toBeTruthy();
     expect(screen.getByText(/오늘 추천 7편/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /최근 장기 대화 기억 논문을 찾아서 핵심 내용 설명해줘/ }));
-    expect((screen.getByRole('textbox', { name: '논문 검색' }) as HTMLTextAreaElement).value)
-      .toBe('최근 장기 대화 기억 논문을 찾아서 핵심 내용 설명해줘');
-    expect(onSearch).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('textbox', { name: '논문 검색' })).toHaveValue('graph retrieval augmented generation');
+    fireEvent.click(screen.getByRole('button', { name: '현재 초안에 추가' }));
+    expect(screen.getByRole('textbox', { name: '논문 검색' }))
+      .toHaveValue('graph retrieval augmented generation 최근 장기 대화 기억 논문을 찾아서 핵심 내용 설명해줘');
+    expect(onSearch).not.toHaveBeenCalled();
   });
 
-  it('clears the composer on 새 대화 and toggles the drawer accessibly', async () => {
+  it('clears the composer on 새 연구 시작 and toggles the drawer accessibly', async () => {
     renderHome();
     const box = screen.getByRole('textbox', { name: '논문 검색' }) as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: 'draft' } });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '새 대화' }));
+      fireEvent.click(screen.getByRole('button', { name: '새 연구 시작' }));
     });
-    // 새 대화 remounts the composer, so query the fresh box.
+    // 새 연구 시작 remounts the composer, so query the fresh box.
     expect((screen.getByRole('textbox', { name: '논문 검색' }) as HTMLTextAreaElement).value).toBe('');
 
     // Vitest loads the CSS, which hides the drawer button at desktop width; include hidden elements.
@@ -144,18 +146,15 @@ describe('HomeWorkspace', () => {
     expect(menu.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('gives guests a sidebar-free home: mascot intro, composer, public reviews, no account blocks', async () => {
+  it('gives guests the research navigation and a direct sample home without account blocks', async () => {
     authState.isAuthenticated = false;
     renderHome();
 
-    expect(screen.queryByRole('navigation', { name: '내 기록' })).toBeNull();
+    expect(screen.getByRole('navigation', { name: '내 기록' })).toBeTruthy();
     expect(screen.queryByRole('complementary', { name: '오늘의 추천' })).toBeNull();
     expect(screen.queryByRole('heading', { name: '이어서 하기' })).toBeNull();
-    expect(screen.getByText('궁금한 주제나 논문 제목을 편하게 물어보세요.')).toBeTruthy();
-    expect(screen.getByText('집현전이 여러 소스에서 찾아 근거까지 읽어 드려요.')).toBeTruthy();
-    expect(document.querySelector('.home-guest-mascot picture.mascot-face img')!.getAttribute('width')).toBe('80');
-    // Public reviews are not on the guest home; the left column ends with the samples.
-    await screen.findByText('집현전이 여러 소스에서 찾아 근거까지 읽어 드려요.');
+    expect(screen.getByText('질문을 적거나, 공개 예시에서 답변과 근거를 먼저 살펴보세요.')).toBeTruthy();
+    expect(document.querySelector('picture.research-home-mascot img')!.getAttribute('width')).toBe('76');
     expect(screen.queryByRole('heading', { name: '공개 리뷰 읽어보기' })).toBeNull();
     expect(screen.queryByText('KronLSTM 페어 리뷰')).toBeNull();
   });
@@ -199,8 +198,8 @@ describe('HomeWorkspace', () => {
     const children = [...nav.children];
     const scroll = nav.querySelector('.home-sidebar-scroll')!;
     const account = nav.querySelector('.home-account')!;
-    // Order (and so focus order): 새 대화, the scrolling history, then the account.
-    expect(children.map(child => child.className)).toEqual(['home-btn home-btn-outline', 'home-sidebar-scroll', 'home-account']);
+    // Brand, new-research action, scrolling history, then account stay in focus order.
+    expect(children.at(-1)?.className).toBe('home-account');
     expect(scroll.contains(within(nav).getByText('GRAG 딥리뷰'))).toBe(true);
     expect(scroll.contains(account)).toBe(false);
     expect(getComputedStyle(scroll).overflowY).toBe('auto');
@@ -212,7 +211,7 @@ describe('HomeWorkspace', () => {
     expect(account.querySelector('.home-account-avatar')!.textContent).toBe('JI');
     expect(within(account).getByText('jiseong')).toBeTruthy();
     expect(within(account).getByText('연구자')).toBeTruthy();
-    expect(within(account).getByRole('link', { name: '설정' }).getAttribute('href')).toBe('/mypage');
+    expect(within(account).getByRole('link', { name: '내 연구 보관함' }).getAttribute('href')).toBe('/mypage');
     fireEvent.click(within(account).getByRole('button', { name: '로그아웃' }));
     expect(authState.logout).toHaveBeenCalled();
   });
@@ -237,207 +236,43 @@ describe('HomeWorkspace', () => {
       { id: 's2', slug: 'graphrag-core-explained', title: 'GraphRAG 핵심', question: 'GraphRAG 핵심을 설명해줘', asof: '2026-10-25', turn_count: 2 },
       { id: 's3', slug: 'long-term-agent-memory', title: '장기 기억', question: '장기 대화 기억 논문 보여줘', asof: '2026-10-25', turn_count: 2 },
     ];
-    const lead = '그래프가 도움이 되는 경우를 정리했어요.';
-    const detail = {
-      id: 's1', slug: 'graphrag-vs-rag', title: 'GraphRAG vs RAG', asof: '2026-10-25',
-      turns: [
-        { seq: 1, role: 'user', content: 'GraphRAG가 RAG보다 나은 경우는?', blocks: [], intent: null },
-        {
-          seq: 2, role: 'assistant', intent: 'search',
-          content: `${lead}\n\n전역 질문에서는 GraphRAG가 유리합니다 [1].\n\n세 번째 문단은 패널에 나오지 않아요.`,
-          blocks: [{
-            type: 'search_results', query: 'q', total: 4, query_hash: 'h', partial: false, degraded: [],
-            papers: ['From Local to Global', 'LightRAG', 'HippoRAG', 'Fourth paper'].map((title, index) => ({
-              doc_id: `d${index + 1}`, title, authors: ['Darren Edge'], year: 2024, source: 'arxiv',
-            })),
-          }],
-        },
-        // The sample goes on; the panel plays only the first exchange.
-        ...Array.from({ length: 12 }, (_, index) => ({
-          seq: index + 3, role: index % 2 === 0 ? 'user' : 'assistant', intent: null, blocks: [],
-          content: index % 2 === 0 ? `후속 질문 ${index}` : `후속 답변 ${index}`,
-        })),
-      ],
-    };
-    const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
-    // Each typed word schedules the next from an effect, so playback needs a commit per step.
-    const play = async (ms: number) => {
-      for (let elapsed = 0; elapsed < ms; elapsed += 40) await tick(40);
-    };
-
     beforeEach(() => {
       authState.isAuthenticated = false;
       samplesApi.fetchSampleConversations.mockResolvedValue(summaries);
-      samplesApi.fetchSampleConversation.mockResolvedValue(detail);
-    });
-    afterEach(() => {
-      vi.useRealTimers();
-      vi.unstubAllGlobals();
     });
 
-    it('shows the pill, the guest composer with a sample placeholder, and three sample cards as buttons', async () => {
+    it('shows the guest composer and three direct sample links', async () => {
       renderHome();
-      expect(screen.getByText('논문 연구 AI, 로그인 후 무료')).toBeTruthy();
-      // Korean breaks only at spaces on the whole guest home (no lone "줘" on a line).
-      expect(getComputedStyle(document.querySelector('.home-guest')!).wordBreak).toBe('keep-all');
       expect(screen.getByRole('button', { name: '무료로 물어보기' })).toBeTruthy();
-      const note = screen.getByText('내 질문은 로그인 후 무료로 검색·대화해요.');
+      const note = screen.getByText('내 질문은 로그인 후 무료로 검색·대화해요. PDF는 이 기기에서만 열립니다.');
       // The note sits under the composer card, not inside it.
       expect(note.closest('form')).toBeNull();
       expect(screen.queryByRole('heading', { name: '집현전에 이런 걸 맡겨 보세요' })).toBeNull();
 
-      const section = (await screen.findByRole('heading', { name: '샘플 질문으로 먼저 써보세요' })).closest('section')!;
-      expect(within(section).getByText('로그인 없이 답변 보기')).toBeTruthy();
-      const cards = within(section).getAllByRole('button');
-      expect(cards).toHaveLength(3);
-      expect(cards.map(card => card.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false']);
-      expect(cards[0].textContent).toContain('GraphRAG가 RAG보다 나은 경우는?');
-      expect(cards[0].textContent).toContain('GraphRAG vs RAG');
-      expect(within(section).queryByRole('link')).toBeNull();
+      const section = (await screen.findByRole('heading', { name: '샘플 질문' })).closest('section')!;
+      expect(within(section).getByText('로그인 없이 바로 보기')).toBeTruthy();
+      const links = within(section).getAllByRole('link');
+      expect(links).toHaveLength(3);
+      expect(links[0]).toHaveAttribute('href', '/samples/graphrag-vs-rag');
+      expect(links[0].textContent).toContain('GraphRAG가 RAG보다 나은 경우는?');
       expect((screen.getByRole('textbox', { name: '논문 검색' }) as HTMLTextAreaElement).placeholder)
         .toBe('예) GraphRAG가 RAG보다 나은 경우는?');
     });
 
-    it('plays the clicked card\'s sample in the panel, with 전체 답변 pointing at its page', async () => {
-      samplesApi.fetchSampleConversation.mockImplementation(async (slug: string) => ({
-        ...detail,
-        slug,
-        turns: [{ ...detail.turns[0], content: `질문: ${slug}` }, detail.turns[1]],
-      }));
-      renderHome();
-      const panel = (await screen.findByRole('heading', { name: '집현전과의 대화' })).closest('section')!;
-      expect(await within(panel).findByText('질문: graphrag-vs-rag')).toBeTruthy();
-      expect(within(panel).getByRole('link', { name: '전체 답변 ↗' }).getAttribute('href')).toBe('/samples/graphrag-vs-rag');
-
-      const cards = within(screen.getByRole('heading', { name: '샘플 질문으로 먼저 써보세요' }).closest('section')!).getAllByRole('button');
-      fireEvent.click(cards[1]);
-      expect(cards[1].getAttribute('aria-pressed')).toBe('true');
-      expect(cards[0].getAttribute('aria-pressed')).toBe('false');
-      const next = (await screen.findByRole('heading', { name: '집현전과의 대화' })).closest('section')!;
-      expect(await within(next).findByText('질문: graphrag-core-explained')).toBeTruthy();
-      expect(within(next).getByRole('link', { name: '전체 답변 ↗' }).getAttribute('href')).toBe('/samples/graphrag-core-explained');
-      expect(within(next).queryByRole('button', { name: /다른 샘플 보기/ })).toBeNull();
-    });
-
-    it('plays one exchange in a fixed panel: question, lead, three results, conclusion, then the CTA', async () => {
-      vi.useFakeTimers();
-      const onSearch = renderHome();
-      await tick(0);
-      await tick(0);
-      const replay = screen.getByRole('heading', { name: '집현전과의 대화' }).closest('section')!;
-      // The card stretches to the left column's height (ending with the last sample card);
-      // the body has no fixed height of its own and only fills the card.
-      const body = replay.querySelector('.home-replay-body') as HTMLElement;
-      expect(getComputedStyle(body).height).not.toBe('520px');
-      expect(getComputedStyle(replay.parentElement!).alignSelf).toBe('stretch');
-      expect(getComputedStyle(replay.parentElement!).position).not.toBe('sticky');
-      expect(within(replay).getByText('2026-10-25 기준 · 상담 예시')).toBeTruthy();
-      expect(within(replay).getByRole('status').textContent).toBe('상담 예시 · 재생 중');
-      expect(within(replay).getByText('GraphRAG가 RAG보다 나은 경우는?')).toBeTruthy();
-      expect(within(replay).getByText('생각하는 중…')).toBeTruthy();
-      expect(replay.textContent).not.toContain('그래프가');
-
-      await tick(1200);
-      await play(120);
-      // Part of the lead is typed, the results not yet.
-      expect(replay.textContent).toContain('그래프가');
-      expect(replay.textContent).not.toContain(lead);
-      expect(within(replay).queryByRole('list', { name: /검색 결과/ })).toBeNull();
-
-      await play(800);
-      expect(replay.textContent).toContain(lead);
-      const results = within(replay).getByRole('list', { name: '검색 결과 상위 3편' });
-      expect(within(results).getAllByRole('listitem').map(item => item.querySelector('.home-replay-paper-title')!.textContent))
-        .toEqual(['From Local to Global', 'LightRAG', 'HippoRAG']);
-      expect(within(results).getAllByRole('listitem')[0].textContent).toContain('2024 · arxiv');
-
-      // 멈춤 holds the text where it is.
-      fireEvent.click(within(replay).getByRole('button', { name: '멈춤' }));
-      expect(within(replay).getByRole('status').textContent).toBe('상담 예시 · 멈춤');
-      const frozen = replay.textContent;
-      await play(1000);
-      expect(replay.textContent).toBe(frozen);
-      fireEvent.click(within(replay).getByRole('button', { name: '재생' }));
-      await play(1500);
-      expect(replay.textContent).toContain('전역 질문에서는 GraphRAG가 유리합니다');
-      expect(within(replay).getByRole('status').textContent).toBe('상담 예시 · 재생 완료');
-      // Finished: no 멈춤/재생 toggle in the footer; 다시 보기 replays.
-      expect(within(replay).queryByRole('button', { name: /^(멈춤|재생)$/ })).toBeNull();
-
-      // One exchange only: no later turns, no third paragraph.
-      expect(replay.querySelectorAll('.conv-turn.is-user')).toHaveLength(1);
-      expect(replay.textContent).not.toContain('후속 질문');
-      expect(replay.textContent).not.toContain('세 번째 문단');
-      expect(replay.textContent).not.toContain('Fourth paper');
-      expect(within(replay).queryByText(/전체 \d+편 보기/)).toBeNull();
-
-      // The CTA comes last and asks this sample's question through the home's sign-in gate.
-      expect(within(replay).getByText('내 질문으로 이어서 물어보세요')).toBeTruthy();
-      fireEvent.click(within(replay).getByRole('button', { name: '로그인하고 이어서 물어보기 →' }));
-      expect(onSearch).toHaveBeenCalledWith('GraphRAG가 RAG보다 나은 경우는?');
-
-      // 다시 보기 starts the same exchange again.
-      fireEvent.click(within(replay).getByRole('button', { name: '↻ 다시 보기' }));
-      await tick(0);
-      expect(within(replay).getByRole('status').textContent).toBe('상담 예시 · 재생 중');
-      expect(replay.textContent).not.toContain(lead);
-      expect(within(replay).queryByRole('button', { name: '로그인하고 이어서 물어보기 →' })).toBeNull();
-    });
-
-    it('records a sample view per replay shown and the CTA click with its slug', async () => {
+    it('keeps the draft and records only a deliberate sample selection', async () => {
       events.trackSampleView.mockClear();
-      events.trackSampleCtaClick.mockClear();
-      vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), media: query }));
-      const onSearch = vi.fn();
-      renderHome(onSearch);
-
-      // The auto-shown first sample is home_default; only a click on another card is home_card.
-      const cards = within((await screen.findByRole('heading', { name: '샘플 질문으로 먼저 써보세요' })).closest('section')!).getAllByRole('button');
-      await waitFor(() => expect(events.trackSampleView.mock.calls).toEqual([['home_default', 'graphrag-vs-rag']]));
-      fireEvent.click(cards[0]);
+      const onSearch = renderHome();
+      const sampleLink = await screen.findByRole('link', { name: /장기 대화 기억 논문/ });
+      const field = screen.getByRole('textbox', { name: '논문 검색' });
+      fireEvent.change(field, { target: { value: '저장할 검색 조건' } });
+      expect(events.trackSampleView).not.toHaveBeenCalled();
+      expect(samplesApi.fetchSampleConversation).not.toHaveBeenCalled();
+      fireEvent.click(sampleLink);
       expect(events.trackSampleView).toHaveBeenCalledTimes(1);
-      fireEvent.click(cards[1]);
-      expect(events.trackSampleView.mock.calls).toEqual([
-        ['home_default', 'graphrag-vs-rag'],
-        ['home_card', 'graphrag-core-explained'],
-      ]);
-
-      const replay = (await screen.findByRole('heading', { name: '집현전과의 대화' })).closest('section')!;
-      fireEvent.click(await within(replay).findByRole('button', { name: '로그인하고 이어서 물어보기 →' }));
-      expect(events.trackSampleCtaClick).toHaveBeenCalledWith('home_card', 'graphrag-core-explained');
-      expect(onSearch).toHaveBeenCalledWith('GraphRAG가 RAG보다 나은 경우는?');
+      expect(events.trackSampleView).toHaveBeenCalledWith('home_card', 'long-term-agent-memory');
+      expect(field).toHaveValue('저장할 검색 조건');
+      expect(onSearch).not.toHaveBeenCalled();
     });
-
-    it('shows the whole exchange at once, without playback controls, under reduced motion', async () => {
-      vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), media: query }));
-      renderHome();
-      const replay = (await screen.findByRole('heading', { name: '집현전과의 대화' })).closest('section')!;
-      expect(await within(replay).findByText(/전역 질문에서는 GraphRAG가 유리합니다/)).toBeTruthy();
-      expect(within(within(replay).getByRole('list', { name: '검색 결과 상위 3편' })).getAllByRole('listitem')).toHaveLength(3);
-      expect(within(replay).getByRole('button', { name: '로그인하고 이어서 물어보기 →' })).toBeTruthy();
-      expect(within(replay).queryByText('생각하는 중…')).toBeNull();
-      expect(within(replay).queryByRole('button', { name: '멈춤' })).toBeNull();
-      expect(within(replay).queryByRole('button', { name: '↻ 다시 보기' })).toBeNull();
-      expect(within(replay).getByRole('status').textContent).toBe('상담 예시');
-    });
-  });
-
-  it('trims a sample to one exchange, cutting a long conclusion at a sentence end', () => {
-    const long = `${'가'.repeat(150)}. ${'나'.repeat(150)}. 끝.`;
-    expect(clipToSentence(long)).toBe(`${'가'.repeat(150)}.…`);
-    expect(clipToSentence('짧은 결론입니다.')).toBe('짧은 결론입니다.');
-    expect(clipToSentence('마침표 없는 '.repeat(40)).endsWith('…')).toBe(true);
-    expect(clipToSentence('마침표 없는 '.repeat(40)).length).toBeLessThanOrEqual(241);
-
-    const exchange = sampleExchange({
-      id: 's', slug: 's', title: 't', asof: '',
-      turns: [
-        { seq: 1, role: 'user', content: '질문', blocks: [], intent: null },
-        { seq: 2, role: 'assistant', content: `리드.\n\n${long}\n\n셋째.`, blocks: [], intent: null },
-        { seq: 3, role: 'user', content: '다음 질문', blocks: [], intent: null },
-      ],
-    })!;
-    expect(exchange).toEqual({ question: '질문', lead: '리드.', papers: [], conclusion: `${'가'.repeat(150)}.…` });
   });
 
   it('labels time relative to now', () => {

@@ -10,6 +10,7 @@ import { useAuth } from './contexts/AuthContext';
 import { INTRODUCE_KO_URL, INTRODUCE_META, INTRODUCE_URL, OG_DEFAULT_IMAGE, introduceGraph } from './seo/structuredData';
 import { preloadBlogPage } from './utils/blogPageLoader';
 
+const ResearchLibrary = lazy(() => import('./components/home/ResearchLibrary'));
 const MyPage = lazy(() => import('./components/MyPage'));
 const CurriculumPage = lazy(() => import('./components/CurriculumPage'));
 const AdminPage = lazy(() => import('./components/AdminPage'));
@@ -23,6 +24,9 @@ const SeriesPage = lazy(() => import('./components/SeriesPage'));
 const IntroducePage = lazy(() => import('./components/IntroducePage'));
 const ConversationPage = lazy(() => import('./components/conversation/ConversationPage'));
 const SampleConversationPage = lazy(() => import('./components/conversation/SampleConversationPage'));
+// A viewport tall, so the shared footer waits below the fold instead of being
+// pushed down when the page replaces this line.
+const BLOG_FALLBACK = <div className="app-loading" style={{ minHeight: '100vh' }}>Loading...</div>;
 
 const HOME_TITLE = 'AI 논문 검색·리뷰 도구 | 집현전';
 const HOME_DESCRIPTION = '집현전은 여러 학술 소스의 AI 논문 검색, 다중 논문 비교·딥리뷰, 원문 근거 검증, 인용 그래프와 다음 읽기를 한곳에서 잇는 연구 도구입니다.';
@@ -77,8 +81,9 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
   const navigate = useNavigate();
   const location = useLocation();
   const { isAuthenticated, userRole, showLoginModal, setShowLoginModal, login, logout } = useAuth();
-  const isKoreanIntroduce = location.pathname.startsWith('/ko/introduce');
-  const isIntroduceRoute = isKoreanIntroduce || location.pathname.startsWith('/introduce');
+  const isLibrary = location.pathname === '/mypage' && new URLSearchParams(location.search).has('library');
+  const isKoreanIntroduce = location.pathname === '/ko/introduce' || location.pathname === '/ko/introduce/';
+  const isIntroduceRoute = isKoreanIntroduce || location.pathname === '/introduce' || location.pathname === '/introduce/';
   // The site is Korean-first everywhere except the separately-indexed English
   // /introduce/ page, which keeps its own locale — SEOHead sets
   // documentElement.lang to match, so English chrome there is correct rather
@@ -141,7 +146,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
               Admin
             </button>
           )}
-          <Link className="nav-btn" to={englishChrome ? '/introduce/' : '/ko/introduce/'}>
+          <Link className="nav-btn" aria-current={isIntroduceRoute ? 'page' : undefined} to={englishChrome ? '/introduce/' : '/ko/introduce/'}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16" style={{ marginRight: '6px', verticalAlign: 'middle' }}>
               <circle cx="12" cy="12" r="10"></circle>
               <line x1="12" y1="16" x2="12" y2="12"></line>
@@ -214,13 +219,15 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
   );
 
   return (
-    <div className="app">
+    <div className={isIntroduceRoute ? 'app app-introduce' : 'app'}>
       {/* First focusable thing on the page. Without it a keyboard or screen
           reader user walks the consent banner, the logo and every nav button
           before reaching the search field — the one control the page exists
           for. Visually hidden until focused. */}
-      <a href="#main" className="skip-link">본문 바로가기</a>
-      <AnalyticsConsentBanner />
+      <a href="#main" className="skip-link">
+        {englishChrome ? 'Skip to main content' : '본문 바로가기'}
+      </a>
+      {!isIntroduceRoute && <AnalyticsConsentBanner />}
       {/* Global login modal overlay */}
       {showLoginModal && !isAuthenticated && (
         <LoginModal
@@ -251,7 +258,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
           element={
             isAuthenticated ? (
               <Suspense fallback={<div className="app-loading">Loading...</div>}>
-                <MyPage onBack={() => navigate('/')} />
+                {isLibrary ? <ResearchLibrary /> : <MyPage onBack={() => navigate('/')} />}
               </Suspense>
             ) : (
               <Navigate to="/" />
@@ -293,7 +300,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
         <Route
           path="/blog"
           element={
-            <Suspense fallback={<div className="app-loading">Loading...</div>}>
+            <Suspense fallback={BLOG_FALLBACK}>
               <BlogPage isAdmin={userRole === 'admin'} />
             </Suspense>
           }
@@ -301,7 +308,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
         <Route
           path="/blog/category/:category"
           element={
-            <Suspense fallback={<div className="app-loading">Loading...</div>}>
+            <Suspense fallback={BLOG_FALLBACK}>
               <BlogCategoryRoute isAdmin={userRole === 'admin'} Page={BlogPage} />
             </Suspense>
           }
@@ -309,7 +316,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
         <Route
           path="/blog/series/:seriesId"
           element={
-            <Suspense fallback={<div className="app-loading">Loading...</div>}>
+            <Suspense fallback={BLOG_FALLBACK}>
               <BlogSeriesRoute />
             </Suspense>
           }
@@ -318,7 +325,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
         <Route
           path="/blog/tags"
           element={
-            <Suspense fallback={<div className="app-loading">Loading...</div>}>
+            <Suspense fallback={BLOG_FALLBACK}>
               <BlogTagsPage />
             </Suspense>
           }
@@ -326,7 +333,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
         <Route
           path="/blog/:slug"
           element={
-            <Suspense fallback={<div className="app-loading">Loading...</div>}>
+            <Suspense fallback={BLOG_FALLBACK}>
               <BlogPostRoute isAdmin={userRole === 'admin'} Page={BlogPage} />
             </Suspense>
           }
@@ -335,12 +342,9 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
           path="/c/:id"
           element={
             isAuthenticated ? (
-              <>
-                {header}
-                <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
-                  <ConversationRoute />
-                </Suspense>
-              </>
+              <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
+                <ConversationRoute />
+              </Suspense>
             ) : (
               <SignInRedirect />
             )
@@ -358,7 +362,6 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
                 locale="ko_KR"
                 robots="noindex,follow"
               />
-              {header}
               <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
                 <SampleRoute />
               </Suspense>
@@ -380,6 +383,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
                 alternates={INTRODUCE_ALTERNATES}
               />
               {header}
+              <AnalyticsConsentBanner locale={englishChrome ? 'en' : 'ko'} />
               <Suspense fallback={<div className="app-loading">Loading...</div>}>
                 <IntroducePage locale="en" />
               </Suspense>
@@ -401,6 +405,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
                 alternates={INTRODUCE_ALTERNATES}
               />
               {header}
+              <AnalyticsConsentBanner locale={englishChrome ? 'en' : 'ko'} />
               <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
                 <IntroducePage locale="ko" />
               </Suspense>
@@ -423,16 +428,17 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
                 locale="ko_KR"
                 robots={INDEX_ROBOTS}
               />
-              {header}
               <Suspense fallback={<div className="app-loading">Loading...</div>}>
-                <SearchPage />
+                <SearchPage header={header} />
               </Suspense>
             </>
           }
         />
       </Routes>
       {/* The home/search workspace and conversations are app surfaces; the site footer lives on the introduce, blog and other reading pages. */}
-      {location.pathname !== '/' && !location.pathname.startsWith('/c/') && !location.pathname.startsWith('/samples/') && <SiteFooter />}
+      {location.pathname !== '/' && location.pathname !== '/admin' && !isLibrary && !location.pathname.startsWith('/c/') && !location.pathname.startsWith('/samples/') && (
+        <SiteFooter locale={englishChrome ? 'en' : 'ko'} />
+      )}
     </div>
   );
 }

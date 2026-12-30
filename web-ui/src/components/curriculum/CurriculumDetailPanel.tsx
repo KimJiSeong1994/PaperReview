@@ -148,7 +148,7 @@ export default function CurriculumDetailPanel({
           onClick={() => onSearchPaper(paper)}
         >
           <SearchIcon />
-          집현전에서 검색
+          이 논문으로 질문 작성
         </button>
         {onViewPaper ? (
           <button
@@ -185,7 +185,7 @@ export default function CurriculumDetailPanel({
             ) : isReviewingThis && !isModuleReview && reviewStatus === 'completed' ? (
               <>
                 <CheckIcon />
-                북마크에 저장됨
+                분석 완료
               </>
             ) : isReviewingThis && !isModuleReview && reviewStatus === 'failed' ? (
               '실패'
@@ -217,7 +217,7 @@ export default function CurriculumDetailPanel({
       {isModuleReview && reviewStatus === 'completed' && (
         <div className="curriculum-review-progress" style={{ color: '#22c55e' }}>
           <CheckIcon />
-          <span>모든 논문을 북마크에 저장했습니다</span>
+          <span>모듈 분석을 마쳤습니다</span>
         </div>
       )}
     </div>

@@ -3,6 +3,7 @@ import type { HighlightItem } from './base';
 
 export const saveBookmark = async (request: {
   session_id: string;
+  curriculum_origin?: { course: string; module?: string; paper?: string };
   title: string;
   query: string;
   papers: any[];
@@ -15,6 +16,7 @@ export const saveBookmark = async (request: {
 };
 
 export const saveBookmarkFromPaper = async (request: {
+  conversation_id?: string;
   title: string;
   authors: string[];
   year?: number;
@@ -35,13 +37,23 @@ export const saveBookmarkFromPaper = async (request: {
   return response.data;
 };
 
-export const getBookmarks = async () => {
-  const response = await api.get('/api/bookmarks');
+export const setBookmarkConversation = async (
+  bookmarkId: string, conversationId: string | null, source: 'manual' | 'save' = 'manual',
+): Promise<void> => {
+  await api.patch(`/api/bookmarks/${encodeURIComponent(bookmarkId)}/conversation`, {
+    conversation_id: conversationId, source,
+  });
+};
+
+export const getBookmarks = async (signal?: AbortSignal, includeLinks = false) => {
+  const response = await api.get('/api/bookmarks', {
+    signal, params: includeLinks ? { include_links: true } : undefined,
+  });
   return response.data;
 };
 
-export const getBookmarkDetail = async (bookmarkId: string) => {
-  const response = await api.get(`/api/bookmarks/${bookmarkId}`);
+export const getBookmarkDetail = async (bookmarkId: string, signal?: AbortSignal) => {
+  const response = await api.get(`/api/bookmarks/${encodeURIComponent(bookmarkId)}`, { signal });
   return response.data;
 };
 
@@ -64,11 +76,15 @@ export const updateBookmarkNotes = async (
   bookmarkId: string,
   notes?: string,
   highlights?: HighlightItem[],
+  expectedNotes?: string,
+  expectedHighlightIds?: string[],
 ) => {
   const body: Record<string, unknown> = {};
   if (notes !== undefined) body.notes = notes;
   if (highlights !== undefined) body.highlights = highlights;
-  const response = await api.patch(`/api/bookmarks/${bookmarkId}/notes`, body);
+  if (expectedNotes !== undefined) body.expected_notes = expectedNotes;
+  if (expectedHighlightIds !== undefined) body.expected_highlight_ids = expectedHighlightIds;
+  const response = await api.patch(`/api/bookmarks/${encodeURIComponent(bookmarkId)}/notes`, body);
   return response.data;
 };
 

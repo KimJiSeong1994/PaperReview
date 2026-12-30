@@ -16,6 +16,7 @@ vi.mock('../api/client', async () => ({
 }));
 
 beforeEach(() => {
+  window.history.replaceState({}, '', '/');
   plotSpy.mockClear();
   vi.mocked(fetchAdminConversationStats).mockReset().mockResolvedValue(response(CONVERSATIONS));
 });
@@ -39,7 +40,7 @@ describe('AdminConversationsTab — operational summary', () => {
   it('defers all 90 daily rows until requested and names the partial day and combined failures', async () => {
     renderTab();
     await screen.findByRole('group', { name: '대화 운영 요약' });
-    for (const label of ['일별 상세', '유형별 응답 상세', '리뷰 상세', '집계 기준']) {
+    for (const label of ['일별 상세', '유형별 응답 상세', '근거·조건 연속성', '딥리뷰 상태·검증', '집계 기준']) {
       expect(disclosure(label).closest('details')).not.toHaveAttribute('open');
     }
     expect(screen.queryByRole('region', { name: '일별 대화 이용', hidden: true })).not.toBeInTheDocument();
@@ -138,6 +139,44 @@ describe('AdminConversationsTab — operational summary', () => {
     expect(within(review).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([
       '2', '0', '0', '1.2초', '—', '2건',
     ]);
+    const grounded = within(intents).getByRole('rowheader', { name: '딥리뷰 근거 답변' }).closest('tr')!;
+    expect(within(grounded).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([
+      '4', '0', '0', '—', '—', '0건',
+    ]);
+  });
+
+  it('separates exact source continuity and fit metadata from semantic accuracy', async () => {
+    renderTab();
+    await screen.findByRole('group', { name: '대화 운영 요약' });
+    fireEvent.click(disclosure('근거·조건 연속성'));
+    const source = await screen.findByRole('region', { name: '선택 자료 일치율' });
+    const fit = await screen.findByRole('region', { name: '선별 논문의 조건 충족률' });
+    expect(source).toHaveTextContent('80.0%');
+    expect(source).toHaveTextContent('저장 자료3 / 3');
+    expect(source).toHaveTextContent('딥리뷰1 / 2');
+    expect(fit).toHaveTextContent('62.5%');
+    expect(fit).toHaveTextContent('확인 필요 포함87.5%');
+    expect(fit).toHaveTextContent('충족 5 · 확인 필요 2 · 부적합 1');
+    expect(screen.getByText(/답변의 의미 정확도와 후속 인용 범위는 별도 평가가 필요합니다/)).toBeInTheDocument();
+  });
+
+  it('uses the verifiable-claim denominator and exposes durable review outcomes', async () => {
+    renderTab();
+    await screen.findByRole('group', { name: '대화 운영 요약' });
+    fireEvent.click(disclosure('딥리뷰 상태·검증'));
+    const details = document.getElementById('review-quality')!;
+    await waitFor(() => expect(details).toHaveAttribute('open'));
+    expect(details).toHaveTextContent('완료 1 · 실패 0 · 중단 0 · 진행 0 · 알 수 없음 1');
+    expect(details).toHaveTextContent('검증 가능 4 · 해석 1');
+    expect(details).toHaveTextContent('완전 50.0% · 부분 포함 75.0%');
+    expect(details).toHaveTextContent('모델 판정 3 · 유사도 보조 1');
+  });
+
+  it('opens a named quality detail when linked from the overview', async () => {
+    window.history.replaceState({}, '', '/admin?tab=conversations#answer-quality');
+    renderTab();
+    await screen.findByRole('group', { name: '대화 운영 요약' });
+    expect(document.getElementById('answer-quality')).toHaveAttribute('open');
   });
 
   it('shows a concise empty state without zero-filled charts or detail tables', async () => {

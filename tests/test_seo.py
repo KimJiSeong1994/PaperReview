@@ -500,7 +500,8 @@ def test_llms_txt_has_geo_sections(client: TestClient) -> None:
     assert "[한국어](https://jiphyeonjeon.kr/ko/introduce/)" in body
     assert "[Claude extension overview](https://jiphyeonjeon.kr/introduce/#claude)" in body
     assert "github.com/KimJiSeong1994/jiphyeonjeon-agent" in body
-    assert "quotation, paraphrase, inference, and unverified claims" in body
+    assert "verified, partially verified, unverified or contradicted claims" in body
+    assert "PDF highlights on request when paper text is available" in body
     # Published posts carry an ISO date (from created_at 2026-01-15).
     assert "(2026-01-15)" in body
 
@@ -908,8 +909,17 @@ def test_google_research_series_preserves_agent_rag_order() -> None:
     from routers.seo import BLOG_SERIES
 
     series = BLOG_SERIES["google-research"]
-    assert series["slugs"] == ["recast", "earth-ai-gra", "deepsearchqa"]
+    assert series["slugs"] == [
+        "recast",
+        "earth-ai-gra",
+        "deepsearchqa",
+        "facts-grounding",
+        "self-improvement-memory",
+    ]
+    assert len(series["slugs"]) == 5
     assert "검색 증강 생성(RAG)" in series["description"]
+    assert "FACTS Grounding" in series["description"]
+    assert "에이전트의 자기 개선을 위한 메모리" in series["description"]
     assert series["hero"]["src"] == "/series/google-research.webp"
 
 
@@ -921,8 +931,8 @@ def test_sakana_ai_series_preserves_model_and_agent_research_order() -> None:
     assert series["description"] == (
         "그래프 신경망(GNN)과 대규모 언어 모델(LLM), 에이전트를 포함한 Sakana AI의 연구를 살펴봅니다. "
         "진화적 모델 병합부터 Transformer Squared와 HiLB-Nets까지, 모델 조합과 구조를 바꾸는 접근을 순서대로 비교합니다. "
-        "이어 Evolutionary Context Search, Agentic Scientist, AutoSim, Darwin Gödel Machine을 차례로 읽으며 "
-        "에이전트의 문맥 탐색, 자동화된 과학 연구, 시뮬레이션과 자기 개선을 다룹니다."
+        "이어 Evolutionary Context Search, Agentic Scientist, AutoSim, Darwin Gödel Machine, CoffeeBench를 차례로 읽으며 "
+        "에이전트의 문맥 탐색, 자동화된 과학 연구, 시뮬레이션과 자기 개선, 연구 평가를 다룹니다."
     )
     assert series["slugs"] == [
         "evolutionary-model-merge",
@@ -932,7 +942,9 @@ def test_sakana_ai_series_preserves_model_and_agent_research_order() -> None:
         "agentic-scientist",
         "autosim",
         "darwin-godel-machine",
+        "coffeebench",
     ]
+    assert len(series["slugs"]) == 8
     assert series["hero"]["src"] == "/series/sakana-ai.webp"
     assert list(BLOG_SERIES).index("sakana-ai") == list(BLOG_SERIES).index("google-research") + 1
 
@@ -946,12 +958,118 @@ def test_moonshot_ai_series_preserves_agent_and_depth_attention_order() -> None:
         "Moonshot AI의 대규모 언어 모델과 어텐션 연구를 살펴봅니다. "
         "Kimi K2는 도구 사용을 바탕으로 에이전트 능력을 확장하고, Kimi K2.5는 여러 에이전트가 작업을 병렬로 나누어 수행하는 방식을 다룹니다. "
         "Attention Residuals는 토큰 위치 사이에서 가중치를 계산하는 일반 어텐션과 달리, 층의 깊이 방향으로 이전 표현을 선택해 더하는 잔차 연결을 제안합니다. "
-        "세 논문을 통해 도구를 쓰는 에이전트, 병렬 협업, 토큰 축과 깊이 축의 정보 전달을 구분해 읽습니다."
+        "도구를 쓰는 에이전트, 병렬 협업, 토큰 축과 깊이 축의 정보 전달을 구분하고 "
+        "Kimi-Dev의 코드 연구와 Kimi K3 기술 보고서도 살펴봅니다."
     )
-    assert series["slugs"] == ["kimi-k2", "kimi-k2-5", "attention-residuals"]
+    assert series["slugs"] == ["kimi-k2", "kimi-k2-5", "attention-residuals", "kimi-dev", "kimi-k3"]
+    assert len(series["slugs"]) == 5
     assert series["hero"]["src"] == "/series/moonshot-ai.webp"
     assert list(BLOG_SERIES).index("moonshot-ai") == list(BLOG_SERIES).index("sakana-ai") + 1
     assert "kimi-linear" in BLOG_SERIES["efficient-attention"]["slugs"]
+
+
+def test_deepmind_gnn_series_distinguishes_simulation_forecast_and_materials_evaluations() -> None:
+    from routers.seo import BLOG_SERIES
+
+    series = BLOG_SERIES["deepmind-gnn"]
+    assert series["title"] == "Google DeepMind GNN 논문 리뷰 시리즈"
+    assert series["slugs"] == ["meshgraphnets", "graphcast", "gencast", "gnome"]
+    assert list(BLOG_SERIES).index("deepmind-gnn") == list(BLOG_SERIES).index("moonshot-ai") + 1
+    assert series["hero"] == {"src": "/series/google-research.webp", "alt": "Google 로고"}
+    assert "시뮬레이션 궤적의 오차" in series["description"]
+    assert "HRES와 비교한 결정론적 예보 정확도" in series["description"]
+    assert "ECMWF ENS와 비교한 확률적 예보 성능" in series["description"]
+    assert "GNoME는 결정 구조를 그래프로 표현" in series["description"]
+    assert "(DFT) 계산으로 평가한 결정의 열역학적 안정성" in series["description"]
+
+
+def test_gnn_llm_series_distinguishes_language_model_roles_and_prediction_targets() -> None:
+    from routers.seo import BLOG_SERIES
+
+    series = BLOG_SERIES["gnn-llm"]
+    assert series["title"] == "GNN과 언어 모델 논문 리뷰 시리즈"
+    assert series["slugs"] == [
+        "glem",
+        "tape-gnn",
+        "graphgpt",
+        "llaga",
+        "g-retriever",
+        "gfm-rag",
+        "qa-gnn",
+        "greaselm",
+    ]
+    assert list(BLOG_SERIES).index("gnn-llm") == list(BLOG_SERIES).index("deepmind-gnn") + 1
+    assert "hero" not in series
+    description = series["description"]
+    assert "인코더 언어 모델(LM)" in description
+    assert "생성형 대규모 언어 모델(LLM)" in description
+    assert "최종 목표는 여전히 노드 분류" in description
+    assert "노드 분류와 링크 예측의 결과를 텍스트로" in description
+    assert "그 내용을 바탕으로 자연어 답변을 생성" in description
+
+
+@pytest.mark.parametrize(
+    ("series_id", "slugs", "description_phrase"),
+    [
+        (
+            "minimax",
+            [
+                "minimax-01",
+                "minimax-m1",
+                "minimax-m2",
+                "minimax-sparse-attention",
+                "minimax-sparse-attention-2",
+                "minimax-m4",
+                "minimax-code",
+                "tree-msa",
+            ],
+            "MiniMax-Code와 Tree-MSA",
+        ),
+        (
+            "qwen",
+            [
+                "qwen",
+                "qwen2",
+                "qwen2-5",
+                "qwen2-5-1m",
+                "qwen3",
+                "gated-attention",
+                "qwen3-8-next",
+                "tongyi-deepresearch",
+                "recall-or-recheck",
+            ],
+            "Qwen 계열과 별도로 Alibaba의 Tongyi DeepResearch 연구 보고서와 "
+            "Tongyi가 공동으로 수행한 모바일 에이전트 메모리 연구인 Recall or Recheck",
+        ),
+        (
+            "deepseek",
+            [
+                "deepseek-llm",
+                "deepseekmoe",
+                "deepseekmath",
+                "deepseek-v3",
+                "deepseek-r1",
+                "native-sparse-attention",
+                "deepseek-v3-2",
+                "mhc",
+                "engram",
+                "deepseek-v4",
+                "deepseek-v4-1-flash",
+                "deepseekmath-v2",
+            ],
+            "DeepSeekMath-V2",
+        ),
+    ],
+)
+def test_frontier_ai_series_appends_reports_without_reordering(
+    series_id: str, slugs: list[str], description_phrase: str
+) -> None:
+    from routers.seo import BLOG_SERIES
+
+    series = BLOG_SERIES[series_id]
+    assert series["slugs"] == slugs
+    assert len(series["slugs"]) == len(slugs)
+    assert description_phrase in series["description"]
 
 
 @pytest.mark.parametrize(
@@ -969,6 +1087,9 @@ def test_moonshot_ai_series_preserves_agent_and_depth_attention_order() -> None:
         "deepseek",
         "google-research",
         "sakana-ai",
+        "moonshot-ai",
+        "deepmind-gnn",
+        "gnn-llm",
     ],
 )
 def test_published_series_order_discovery_and_continuation(monkeypatch, series_id) -> None:
@@ -1023,7 +1144,8 @@ def test_series_hero_renders_only_for_series_that_declare_one(monkeypatch) -> No
 
     posts = [
         {**_FIXED_POSTS[0], "id": slug, "slug": slug, "title": slug}
-        for slug in BLOG_SERIES["upstage-solar"]["slugs"] + BLOG_SERIES["gnn"]["slugs"]
+        for series_id in ("upstage-solar", "gnn", "gnn-llm")
+        for slug in BLOG_SERIES[series_id]["slugs"]
     ]
     monkeypatch.setattr("routers.seo._load_posts", lambda: posts)
     monkeypatch.setattr("routers.seo._load_deleted", lambda: set())
@@ -1037,8 +1159,8 @@ def test_series_hero_renders_only_for_series_that_declare_one(monkeypatch) -> No
     ) in header
     assert header.index('class="blog-series-hero"') < header.index('class="blog-series-kicker"')
 
-    gnn = client.get("/blog/series/gnn").text
-    assert "blog-series-hero" not in gnn
+    for series_id in ("gnn", "gnn-llm"):
+        assert "blog-series-hero" not in client.get(f"/blog/series/{series_id}").text
 
 
 def test_graph_causality_series_follows_foundational_order() -> None:
@@ -1852,3 +1974,144 @@ def test_tags_hub_url_encodes_published_tag_values(monkeypatch) -> None:
 
 def test_tags_hub_head_request(client: TestClient) -> None:
     assert client.head("/blog/tags").status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("path", "title"),
+    [
+        ("/blog", "AI 논문 리뷰 블로그 | 집현전"),
+        ("/blog/category/engineering", "AI 연구 도구 개발 기록 | 집현전"),
+        ("/blog/tags", "태그별 논문 리뷰 | 집현전"),
+    ],
+)
+def test_blog_hubs_declare_korean(client: TestClient, path: str, title: str) -> None:
+    body = client.get(path).text
+    assert '<html lang="ko"' in body
+    assert '<meta property="og:locale" content="ko_KR">' in body
+    assert f"<title>{title}</title>" in body
+
+
+def test_blog_hub_copy_matches_frontend() -> None:
+    """The client rewrites the head on boot, so both sides must agree."""
+    from routers import seo
+
+    root = Path(__file__).resolve().parents[1] / "web-ui" / "src"
+    hubs = " ".join((root / "seo" / "structuredData.ts").read_text(encoding="utf-8").split())
+    tags = (root / "components" / "BlogTagsPage.tsx").read_text(encoding="utf-8")
+    assert f"BLOG_TITLE = '{seo.BLOG_TITLE}';" in hubs
+    assert f"BLOG_DESCRIPTION = '{seo.BLOG_DESCRIPTION}';" in hubs
+    for category, (_label, description) in seo.BLOG_CATEGORIES.items():
+        entry = f"{{ title: '{seo.CATEGORY_TITLES[category]}', description: '{description}', }}"
+        assert re.search(rf"'?{category}'?: {re.escape(entry)}", hubs), category
+    assert f"TAGS_TITLE = '{seo.TAGS_TITLE}';" in tags
+    assert f"TAGS_DESCRIPTION = '{seo.TAGS_DESCRIPTION}';" in tags
+
+
+def test_article_figures_carry_their_dimensions(monkeypatch, tmp_path) -> None:
+    from PIL import Image
+
+    (tmp_path / "figures").mkdir()
+    Image.new("RGB", (800, 600)).save(tmp_path / "figures" / "a.png")
+    (tmp_path / "figures" / "broken.png").write_bytes(b"not an image")
+    monkeypatch.setattr("routers.blog.BLOG_DIR", tmp_path)
+    figure = "/api/blog/figures/"
+    post = {
+        **_FIXED_POSTS[0],
+        "content": f"![a]({figure}a.png)\n\n![b]({figure}broken.png)\n\n![m]({figure}missing.png)"
+        f'\n\n<img src="{figure}a.png" width="300">'
+        f"\n\n![v]({figure}a.png?v=2)\n\n![h](https://jiphyeonjeon.kr{figure}a.png)"
+        f'\n\n<img src="{figure}nul\0.png">',
+    }
+    monkeypatch.setattr("routers.seo._load_posts", lambda: [post])
+    monkeypatch.setattr("routers.seo._load_deleted", lambda: set())
+    body = TestClient(app).get(f"/blog/{post['slug']}").text
+
+    assert f'<img width="800" height="600" src="{figure}a.png"' in body
+    assert f'<img src="{figure}broken.png"' in body
+    assert f'<img src="{figure}missing.png"' in body
+    assert f'<img src="{figure}a.png" width="300">' in body
+    # The client re-renders the article from this payload.
+    assert f'<img width="800" height="600" src="{figure}a.png?v=2"' in body
+    assert f'<img width="800" height="600" src="https://jiphyeonjeon.kr{figure}a.png"' in body
+    payload = json.loads(re.search(r'id="blog-bootstrap"[^>]*>(.*?)</script>', body, re.S).group(1))
+    assert payload["post"]["figure_sizes"] == {
+        f"{figure}a.png": [800, 600],
+        f"{figure}a.png?v=2": [800, 600],
+        f"https://jiphyeonjeon.kr{figure}a.png": [800, 600],
+    }
+
+
+def test_article_shell_holds_the_client_header_space(client: TestClient) -> None:
+    body = client.get(f"/blog/{PUBLISHED_SLUG}").text
+    order = ["blog-app-header", "blog-detail-layout", 'class="blog-detail-back" href="/blog"', "<h1"]
+    positions = [body.index(part) for part in order]
+    assert positions == sorted(positions)
+
+
+def test_article_document_links_its_stylesheet(client: TestClient, monkeypatch, tmp_path) -> None:
+    from routers import seo
+
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / "blog.css").write_text("")
+    (tmp_path / "assets" / "index.css").write_text("")
+    (tmp_path / "index.html").write_text('<link rel="stylesheet" href="/assets/index.css">')
+    (tmp_path / "series-manifest.json").write_text(
+        json.dumps({"src/components/BlogPage.tsx": {"css": ["assets/index.css", "assets/blog.css"]}})
+    )
+    monkeypatch.setattr(seo, "DIST_INDEX", tmp_path / "index.html")
+    body = client.get(f"/blog/{PUBLISHED_SLUG}").text
+    assert body.count("/assets/blog.css") == 1
+    assert body.count("/assets/index.css") == 1
+
+
+def test_hubs_link_the_list_stylesheet(client: TestClient, monkeypatch) -> None:
+    from routers import seo
+
+    monkeypatch.setattr(seo, "_series_stylesheets", lambda entry: f"<!--css:{entry}-->")
+    for path in ("/blog", "/blog/category/paper-review", "/blog/category/unknown"):
+        assert client.get(path).text.count("<!--css:src/components/BlogPage.tsx-->") == 1
+
+
+def test_hero_preload_matches_the_image_the_client_requests() -> None:
+    from routers import seo
+
+    post = {"content": "![f](/api/blog/figures/a.png)"}
+    assert seo._hero_preload([post, {}, {}]) == (
+        '<link rel="preload" as="image" href="/api/blog/figures/a.png?w=640">'
+    )
+    # The client shows no hero below three posts, and resizes only blog figures.
+    assert seo._hero_preload([post, {}]) == ""
+    assert seo._hero_preload([{"thumbnail_url": "https://example.com/a.png"}, {}, {}]) == ""
+    assert seo._hero_preload([{"content": "text"}, {}, {}]) == ""
+    source = (Path(seo.__file__).parent.parent / "web-ui/src/components/BlogPage.tsx").read_text(encoding="utf-8")
+    assert "src={figureSrc(post.thumbnail_url, 640)}" in source
+
+
+def test_hubs_preload_their_newest_posts_figure(client: TestClient, monkeypatch) -> None:
+    posts = [
+        {
+            "id": f"{category}-{day}",
+            "slug": f"{category}-{day}",
+            "title": "t",
+            "excerpt": "e",
+            "author": "a",
+            "tags": ["RAG"],
+            "category": category,
+            "content": f"![f](/api/blog/figures/{category}-{day}.png)",
+            "created_at": f"2026-01-{day}T00:00:00+00:00",
+            "published": True,
+        }
+        # Newest neither first nor last, so the stored order cannot pass for sorted.
+        for category, days in (("paper-review", (11, 20, 12)), ("engineering", (13, 19, 14)))
+        for day in days
+    ]
+    monkeypatch.setattr("routers.seo._load_posts", lambda: posts)
+    for path, figure in (
+        ("/blog", "paper-review-20"),
+        ("/blog/category/paper-review", "paper-review-20"),
+        ("/blog/category/engineering", "engineering-19"),
+    ):
+        preloads = re.findall(r'<link rel="preload" as="image" href="([^"]+)">', client.get(path).text)
+        assert preloads == [f"/api/blog/figures/{figure}.png?w=640"]
+        # ?tag= narrows the client's list, so the hero may be another post.
+        assert 'as="image"' not in client.get(f"{path}?tag=RAG").text

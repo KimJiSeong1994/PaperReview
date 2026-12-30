@@ -9,18 +9,7 @@ import type { HighlightItem, ShareInfo } from '../../api/client';
 import type { CitationTreeData } from './types';
 import ConsensusMeter from './ConsensusMeter';
 import TableOfContents from '../BlogTableOfContents';
-
-/**
- * A share link that has passed its expiry still arrives on the bookmark, and
- * `/share/<token>` answers "Link Expired" for it. Treated as live in the UI it
- * does real harm: the owner copies it and sends someone a dead link. An
- * unparseable date is treated as live rather than hiding a working link.
- */
-export function isShareExpired(share: { expires_at?: string } | null): boolean {
-  if (!share?.expires_at) return false;
-  const at = new Date(share.expires_at).getTime();
-  return Number.isFinite(at) && at <= Date.now();
-}
+import { isShareExpired } from './shareState';
 
 export interface ReportViewerProps {
   bookmarkDetail: any;
@@ -40,9 +29,10 @@ export interface ReportViewerProps {
   notesText: string;
   setNotesText: (v: string) => void;
   notesSaving: boolean;
+  recoveredBase?: string | null;
   notesCollapsed: boolean;
   setNotesCollapsed: (v: boolean) => void;
-  saveStatus: 'idle' | 'saved' | 'error';
+  saveStatus: 'idle' | 'unsaved' | 'saving' | 'saved' | 'error' | 'conflict';
   autoHighlighting: boolean;
   onSaveNotes: () => void;
   onAutoHighlight: () => void;
@@ -75,10 +65,14 @@ export interface ReportViewerProps {
   shareLoading: boolean;
   onCreateShare: () => void;
   onRevokeShare: () => void;
-  /** "대화에서 열기": start a conversation about this bookmark's report. */
+  /** "이 리포트로 새 대화": start a conversation about this bookmark's report. */
   onOpenInConversation?: () => void;
   openingConversation?: boolean;
   conversationError?: string | null;
+  /** Expand and focus this bookmark's memo once after navigation from the library. */
+  openNotes?: boolean;
+  onOpenNotesConsumed?: () => void;
+  onRetryDetail?: () => void;
 }
 
 export default function ReportViewer({
@@ -87,7 +81,7 @@ export default function ReportViewer({
   userHighlights, sortedHighlights, applyUserHighlights,
   expandedHighlightId, setExpandedHighlightId,
   highlightPopover, popoverPos, setHighlightPopover,
-  notesText, setNotesText, notesSaving, notesCollapsed, setNotesCollapsed,
+  notesText, setNotesText, notesSaving, recoveredBase, notesCollapsed, setNotesCollapsed,
   saveStatus, autoHighlighting,
   onSaveNotes, onAutoHighlight, onClearAllHighlights, onRemoveHighlight,
   papersCollapsed, setPapersCollapsed,
@@ -99,6 +93,7 @@ export default function ReportViewer({
   onRenameBookmark,
   shareInfo, shareLoading, onCreateShare, onRevokeShare,
   onOpenInConversation, openingConversation = false, conversationError = null,
+  openNotes = false, onOpenNotesConsumed, onRetryDetail,
 }: ReportViewerProps) {
   const shareExpired = isShareExpired(shareInfo);
   const [activeTab, setActiveTab] = useState<'report' | 'further-reading'>('report');
@@ -108,6 +103,31 @@ export default function ReportViewer({
   const [expandedCitationId, setExpandedCitationId] = useState<string | null>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const titleSavingRef = useRef(false);
+  const notesSectionRef = useRef<HTMLDivElement>(null);
+  const notesTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const openedNotesFor = useRef<string | null>(null);
+
+  useEffect(() => {
+    const bookmarkId = bookmarkDetail?.id;
+    if (!openNotes) {
+      openedNotesFor.current = null;
+      return;
+    }
+    if (loadingDetail || !bookmarkId || openedNotesFor.current === bookmarkId) return;
+    setActiveTab('report');
+    setNotesCollapsed(false);
+    const frame = requestAnimationFrame(() => {
+      const panel = reportScrollRef.current;
+      const section = notesSectionRef.current;
+      if (!panel || !section || !notesTextareaRef.current) return;
+      openedNotesFor.current = bookmarkId;
+      // Scroll the report only. Moving the document hides the paper title and return link.
+      panel.scrollTop += section.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+      notesTextareaRef.current?.focus({ preventScroll: true });
+      onOpenNotesConsumed?.();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [bookmarkDetail?.id, loadingDetail, onOpenNotesConsumed, openNotes, reportScrollRef, setNotesCollapsed]);
 
   // Group and sort citation nodes: root → backward → forward, then by citations desc
   const groupedNodes = useMemo(() => {
@@ -189,7 +209,7 @@ export default function ReportViewer({
           <p className="mypage-report-empty-title">북마크를 선택하세요</p>
           <p className="mypage-report-empty-subtitle">왼쪽 목록에서 북마크를 고르면 리포트가 열립니다</p>
           <p className="mypage-report-empty-subtitle">
-            북마크에 대해 묻고 싶으면 &lsquo;대화에서 열기&rsquo;를 누르거나 홈에서 &lsquo;내 북마크에서 …&rsquo;라고 물어보세요
+            북마크에 대해 묻고 싶으면 &lsquo;이 리포트로 새 대화&rsquo;를 누르거나 홈에서 &lsquo;내 북마크에서 …&rsquo;라고 물어보세요
           </p>
         </div>
       </div>
@@ -204,7 +224,14 @@ export default function ReportViewer({
     );
   }
 
-  if (!bookmarkDetail) return null;
+  if (!bookmarkDetail) return (
+    <div className="mypage-report-panel" role="region" aria-label="리서치 리포트">
+      <div className="mypage-report-empty" role="alert">
+        <p>선택한 저장 자료를 불러오지 못했습니다.</p>
+        {onRetryDetail && <button type="button" className="mypage-nav-btn" onClick={onRetryDetail}>다시 시도</button>}
+      </div>
+    </div>
+  );
 
   return (
     <div className="mypage-report-panel" role="region" aria-label="리서치 리포트">
@@ -265,6 +292,7 @@ export default function ReportViewer({
           <button
             className="mypage-export-btn"
             onClick={onAutoHighlight}
+            aria-label={autoHighlighting ? '분석 중' : '자동 하이라이트'}
             disabled={autoHighlighting || !bookmarkDetail?.report_markdown}
             title="핵심 문장을 자동으로 표시합니다"
           >
@@ -280,7 +308,8 @@ export default function ReportViewer({
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="12" height="12">
                   <path d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
                 </svg>
-                자동 하이라이트
+                <span className="mypage-wide-action">자동 하이라이트</span>
+                <span className="mypage-narrow-action" aria-hidden="true">자동 표시</span>
               </>
             )}
           </button>
@@ -288,13 +317,14 @@ export default function ReportViewer({
             <button
               className="mypage-export-btn"
               onClick={onOpenInConversation}
+              aria-label={openingConversation ? '여는 중…' : '이 리포트로 새 대화'}
               disabled={openingConversation}
               title="이 북마크의 리포트를 바탕으로 대화를 시작합니다"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="12" height="12" aria-hidden="true">
                 <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
               </svg>
-              {openingConversation ? '여는 중…' : '대화에서 열기'}
+              {openingConversation ? '여는 중…' : <><span className="mypage-wide-action">이 리포트로 </span>새 대화</>}
             </button>
           )}
           {bookmarkDetail.report_markdown && (
@@ -420,7 +450,7 @@ export default function ReportViewer({
                       {/* The PDF used to open in MyPage's own tab; it now opens the standalone viewer. */}
                       <a
                         className="mypage-detail-paper-pdf"
-                        href={viewerHrefForPaper(p, 'bookmark')}
+                        href={viewerHrefForPaper(p, 'bookmark', bookmarkDetail.id)}
                         target="_blank"
                         rel="noopener noreferrer"
                       >
@@ -508,15 +538,22 @@ export default function ReportViewer({
           )}
 
           {/* Notes & Highlights */}
-          <div className={`mypage-notes-section ${notesCollapsed ? 'collapsed' : ''}`} role="region" aria-label="메모와 하이라이트">
+          <div ref={notesSectionRef} className={`mypage-notes-section ${notesCollapsed ? 'collapsed' : ''}`} role="region" aria-label="메모와 하이라이트">
             <div className="mypage-notes-header" onClick={() => setNotesCollapsed(!notesCollapsed)} role="button" aria-expanded={!notesCollapsed} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setNotesCollapsed(!notesCollapsed); } }}>
               <svg className="mypage-notes-chevron" viewBox="0 0 16 16" fill="currentColor" width="10" height="10">
                 <path d="M6 4l4 4-4 4z" />
               </svg>
               <span>메모와 하이라이트</span>
-              {notesSaving && <span className="mypage-notes-saving">저장 중...</span>}
+              {(notesSaving || saveStatus === 'saving') && <span className="mypage-notes-saving">저장 중...</span>}
+              {saveStatus === 'unsaved' && recoveredBase == null && <span className="mypage-notes-unsaved">저장 대기</span>}
               {saveStatus === 'saved' && <span className="mypage-notes-saved">저장됨</span>}
-              {saveStatus === 'error' && <span className="mypage-notes-error">저장 실패</span>}
+              {saveStatus === 'error' && (
+                <button type="button" className="mypage-notes-error" onClick={(event) => {
+                  event.stopPropagation();
+                  onSaveNotes();
+                }}>저장 실패 · 다시 시도</button>
+              )}
+              {saveStatus === 'conflict' && <span className="mypage-notes-conflict">다른 화면의 변경 감지 · 현재 초안 보관</span>}
               {userHighlights.length > 0 && (
                 <span className="mypage-notes-badge">{userHighlights.length}</span>
               )}
@@ -531,11 +568,21 @@ export default function ReportViewer({
             {!notesCollapsed && (
               <div className="mypage-notes-body">
                 <ConsensusMeter highlights={userHighlights} />
+                {recoveredBase != null && (
+                  <div className="mypage-recovered-note">
+                    <strong>이 탭에 남은 초안을 복구했습니다.</strong>
+                    <details><summary>현재 서버 메모 확인</summary><p>{recoveredBase || '저장된 메모가 없습니다.'}</p></details>
+                    <button type="button" onClick={onSaveNotes}>초안으로 저장</button>
+                    <button type="button" onClick={() => setNotesText(recoveredBase)}>초안 버리고 서버 메모 사용</button>
+                  </div>
+                )}
                 <textarea
+                  ref={notesTextareaRef}
+                  aria-label="연구 메모"
                   className="mypage-notes-textarea"
                   value={notesText}
                   onChange={(e) => setNotesText(e.target.value)}
-                  onBlur={onSaveNotes}
+                  onBlur={recoveredBase == null ? onSaveNotes : undefined}
                   placeholder="메모를 남겨 보세요..."
                   rows={4}
                 />

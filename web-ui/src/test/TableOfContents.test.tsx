@@ -60,6 +60,31 @@ describe('TableOfContents', () => {
     expect(container.firstChild).toBeNull();
   });
 
+  it('drops the previous post index while extracting a replacement', () => {
+    const report = mountReport('<h2 id="old">이전 글</h2>');
+    const view = render(
+      <TableOfContents postKey="old" containerSelector=".report-content" />,
+    );
+    expect(toc(view.container).getByText('이전 글')).toBeInTheDocument();
+
+    report.querySelector('.report-content')!.innerHTML = '<h2 id="new">새 글</h2>';
+    view.rerender(<TableOfContents postKey="new" containerSelector=".report-content" />);
+
+    expect(toc(view.container).queryByText('이전 글')).toBeNull();
+    expect(toc(view.container).getByText('새 글')).toBeInTheDocument();
+  });
+
+  it('updates links when the renderer replaces headings without changing posts', async () => {
+    const report = mountReport('<h2 id="old">기존 섹션</h2>');
+    const { container } = render(<TableOfContents postKey="k" containerSelector=".report-content" />);
+    expect(toc(container).getByText('기존 섹션')).toBeInTheDocument();
+    await act(async () => {
+      report.querySelector('.report-content')!.innerHTML = '<h2 id="new">수정한 섹션</h2>';
+    });
+    expect(toc(container).queryByText('기존 섹션')).toBeNull();
+    expect(toc(container).getByText('수정한 섹션')).toHaveAttribute('href', '#new');
+  });
+
   describe('clicking an entry', () => {
     let scroller: HTMLElement;
 

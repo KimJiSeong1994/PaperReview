@@ -8,7 +8,7 @@ import json
 import logging
 import sqlite3
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
@@ -25,6 +25,16 @@ CREATE TABLE IF NOT EXISTS conversations (
     updated_at          TEXT NOT NULL,
     archived            INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS research_projects (
+    id TEXT PRIMARY KEY,
+    username TEXT NOT NULL,
+    account_incarnation TEXT NOT NULL,
+    document TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_projects_owner
+    ON research_projects(username, account_incarnation, updated_at DESC);
 CREATE TABLE IF NOT EXISTS turns (
     id              TEXT PRIMARY KEY,
     conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
@@ -38,11 +48,27 @@ CREATE TABLE IF NOT EXISTS turns (
     latency_ms      INTEGER,
     created_at      TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS documents (
+    id                  TEXT PRIMARY KEY,
+    username            TEXT NOT NULL,
+    account_incarnation TEXT NOT NULL,
+    title               TEXT NOT NULL,
+    pages_json          TEXT NOT NULL,
+    page_count          INTEGER NOT NULL,
+    char_count          INTEGER NOT NULL,
+    created_at          TEXT NOT NULL,
+    last_used_at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_documents_owner
+    ON documents (username, account_incarnation, last_used_at DESC);
 CREATE INDEX IF NOT EXISTS idx_conversations_owner
     ON conversations (username, account_incarnation, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_turns_conversation ON turns (conversation_id, seq);
 CREATE INDEX IF NOT EXISTS idx_turns_created ON turns (created_at);
 """
+
+# The text of a user's own PDF is kept this long after its last use (promised in the UI).
+DOCUMENT_TTL = timedelta(days=30)
 
 # Content of an assistant turn superseded by a new user message (routers/conversations.py);
 # the admin stats tell a cancel apart from a failure by this text.
@@ -62,10 +88,20 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _document_cutoff() -> str:
+    """Documents last used before this are expired."""
+    return (datetime.now(timezone.utc) - DOCUMENT_TTL).isoformat()
+
+
 def _turn_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
     """Convert a ``turns`` row to a dict with ``blocks`` decoded."""
     turn = dict(row)
-    turn["blocks"] = json.loads(turn.pop("blocks_json") or "[]")
+    blocks = json.loads(turn.pop("blocks_json") or "[]")
+    # The last block may hold private turn pointers, never a UI block. Older
+    # rows need no migration. The API selects only the public turn fields.
+    if blocks and blocks[-1].get("type") == "_answer_context":
+        turn["answer_context"] = blocks.pop()["state"]
+    turn["blocks"] = blocks
     return turn
 
 
@@ -85,6 +121,7 @@ class ConversationDB:
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA busy_timeout = 10000")
         conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("PRAGMA secure_delete = ON")  # deleted PDF text must not linger in free pages
         conn.row_factory = sqlite3.Row
         return conn
 
@@ -127,8 +164,22 @@ class ConversationDB:
                 conn.close()
         return conv
 
-    def list_conversations(self, username: str, incarnation: str, limit: int = 20) -> List[Dict[str, Any]]:
-        """Return non-archived conversations, newest first, with turn stats."""
+    def list_conversations(
+        self,
+        username: str,
+        incarnation: str,
+        limit: int = 20,
+        *,
+        offset: int = 0,
+        include_links: bool = False,
+    ) -> List[Dict[str, Any]]:
+        """Return non-archived conversations, newest first, with turn stats.
+
+        ``include_links`` is an opt-in library projection. It reads only the
+        latest user question and the small block types that carry explicit
+        bookmark/review identities. Search-result and graph payloads stay in
+        the conversation detail endpoint.
+        """
         with self._lock:
             conn = self._connect()
             try:
@@ -141,14 +192,141 @@ class ConversationDB:
                              ORDER BY t.seq DESC LIMIT 1) AS last_intent
                       FROM conversations c
                      WHERE c.username = ? AND c.account_incarnation = ? AND c.archived = 0
-                     ORDER BY c.updated_at DESC
-                     LIMIT ?
+                     ORDER BY c.updated_at DESC, c.id DESC
+                     LIMIT ? OFFSET ?
                     """,
-                    (username, incarnation, limit),
+                    (username, incarnation, limit, offset),
                 ).fetchall()
+                result = [dict(row) for row in rows]
+                if include_links and result:
+                    self._add_library_links(conn, result)
             finally:
                 conn.close()
-        return [dict(r) for r in rows]
+        return result
+
+    def owns_active(self, conversation_id: str, username: str, incarnation: str) -> bool:
+        """Whether *conversation_id* is an active conversation of this account."""
+        with self._lock:
+            conn = self._connect()
+            try:
+                row = conn.execute(
+                    """SELECT 1 FROM conversations
+                         WHERE id = ? AND username = ? AND account_incarnation = ?
+                           AND archived = 0""",
+                    (conversation_id, username, incarnation),
+                ).fetchone()
+            finally:
+                conn.close()
+        return row is not None
+
+    @staticmethod
+    def _strong_paper_key(value: object) -> Optional[str]:
+        key = str(value or "").strip()
+        return key if key.startswith(("doi:", "arxiv:", "provider:")) else None
+
+    @classmethod
+    def _add_library_links(
+        cls, conn: sqlite3.Connection, conversations: List[Dict[str, Any]]
+    ) -> None:
+        """Attach explicit library relations with two owner-bounded batch reads."""
+        ids = [row["id"] for row in conversations]
+        placeholders = ",".join("?" for _ in ids)
+        questions = conn.execute(
+            f"""
+            SELECT conversation_id, content
+              FROM (
+                    SELECT conversation_id, content,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY conversation_id ORDER BY seq DESC
+                           ) AS position
+                      FROM turns
+                     WHERE role = 'user' AND conversation_id IN ({placeholders})
+                   )
+             WHERE position = 1
+            """,
+            ids,
+        ).fetchall()
+        last_questions = {
+            row["conversation_id"]: " ".join(str(row["content"] or "").split())[:160]
+            for row in questions
+        }
+
+        blocks = conn.execute(
+            f"""
+            SELECT t.conversation_id, b.value AS block_json
+              FROM turns t JOIN json_each(CASE WHEN json_valid(t.blocks_json)
+                                             THEN t.blocks_json ELSE '[]' END) b
+             WHERE t.conversation_id IN ({placeholders}) AND t.role = 'assistant'
+               AND t.blocks_json <> '[]'
+               AND (instr(t.blocks_json, '"bookmark_refs"') OR instr(t.blocks_json, '"review_started"')
+                    OR instr(t.blocks_json, '"review_ref"')
+                    OR instr(t.blocks_json, '"bookmark_id"'))
+               AND CASE WHEN b.type = 'object' THEN json_extract(b.value, '$.type') END IN (
+                   'bookmark_refs', 'review_started', 'review_ref', 'paper_pdf', 'pdf_highlights'
+               )
+             ORDER BY t.conversation_id, t.seq, CAST(b.key AS INTEGER)
+            """,
+            ids,
+        ).fetchall()
+        relations: Dict[str, Dict[str, Any]] = {
+            conversation_id: {"bookmark_ids": [], "reviews": {}}
+            for conversation_id in ids
+        }
+
+        def add_bookmark(relation: Dict[str, Any], value: object) -> Optional[str]:
+            bookmark_id = str(value or "").strip()
+            if bookmark_id and bookmark_id not in relation["bookmark_ids"]:
+                relation["bookmark_ids"].append(bookmark_id)
+            return bookmark_id or None
+
+        def add_review(
+            relation: Dict[str, Any], session: object, *,
+            bookmark_id: object = None, paper_key: object = None,
+        ) -> None:
+            session_id = str(session or "").strip()
+            if not session_id:
+                return
+            reviews = relation["reviews"]
+            if session_id not in reviews:
+                reviews[session_id] = {"session_id": session_id}
+            review = reviews[session_id]
+            bookmark = add_bookmark(relation, bookmark_id)
+            if bookmark and "bookmark_id" not in review:
+                review["bookmark_id"] = bookmark
+            strong_key = cls._strong_paper_key(paper_key)
+            if strong_key and "paper_key" not in review:
+                review["paper_key"] = strong_key
+
+        for row in blocks:
+            block = json.loads(row["block_json"])
+            relation = relations[row["conversation_id"]]
+            block_type = block.get("type")
+            if block_type == "bookmark_refs":
+                for bookmark in block.get("bookmarks") or []:
+                    if not isinstance(bookmark, dict):
+                        continue
+                    bookmark_id = add_bookmark(relation, bookmark.get("id"))
+                    add_review(
+                        relation, bookmark.get("session_id"), bookmark_id=bookmark_id,
+                        paper_key=bookmark.get("paper_key"),
+                    )
+                continue
+            bookmark_id = block.get("bookmark_id") if block.get("source") == "bookmark" else None
+            if bookmark_id:
+                add_bookmark(relation, bookmark_id)
+            if block_type == "review_started":
+                add_review(
+                    relation, block.get("session_id"), bookmark_id=bookmark_id,
+                    paper_key=block.get("paper_key"),
+                )
+            elif block_type == "review_ref":
+                add_review(relation, block.get("session_id"))
+
+        for conversation in conversations:
+            relation = relations[conversation["id"]]
+            conversation["last_question"] = last_questions.get(conversation["id"], "")
+            conversation["bookmark_ids"] = relation["bookmark_ids"]
+            conversation["review_links"] = list(relation["reviews"].values())
 
     def get_conversation(self, conversation_id: str, username: str, incarnation: str) -> Optional[Dict[str, Any]]:
         """Return the conversation with ordered turns, or None if not the caller's."""
@@ -226,8 +404,12 @@ class ConversationDB:
         status: str,
         model: Optional[str],
         latency_ms: Optional[int],
+        *,
+        answer_context: Optional[dict] = None,
     ) -> None:
-        """Write the final state of a (running) turn."""
+        """Atomically save the displayed content and its conversation-local references."""
+        if answer_context:
+            blocks = [*blocks, {"type": "_answer_context", "state": answer_context}]
         now = _now()
         with self._lock:
             conn = self._connect()
@@ -349,6 +531,141 @@ class ConversationDB:
         )
         return [dict(r) for r in rows]
 
+    def research_quality_since(self, since: str) -> Dict[str, Any]:
+        """Privacy-safe continuity counters from structured turn blocks.
+
+        IDs are compared inside SQLite and never leave this method. These
+        aggregates prove identity continuity, not the meaning of model prose.
+        """
+        source_rows = self._read(
+            """
+            WITH refs AS (
+              SELECT u.conversation_id, u.seq,
+                     json_extract(ref.value, '$.kind') AS kind,
+                     json_extract(ref.value, '$.id') AS ref_id,
+                     (SELECT a.id FROM turns a
+                       WHERE a.conversation_id = u.conversation_id
+                         AND a.role = 'assistant' AND a.seq > u.seq
+                         AND NOT EXISTS (
+                           SELECT 1 FROM turns n WHERE n.conversation_id = u.conversation_id
+                             AND n.role = 'user' AND n.seq > u.seq AND n.seq < a.seq
+                         )
+                       ORDER BY a.seq DESC LIMIT 1) AS assistant_id
+                FROM turns u,
+                     json_each(CASE WHEN json_valid(u.blocks_json)
+                                    THEN u.blocks_json ELSE '[]' END) ref
+               WHERE u.role = 'user' AND u.created_at >= :since
+                 AND ref.type = 'object'
+                 AND json_extract(ref.value, '$.type') = 'research_ref'
+                 AND json_extract(ref.value, '$.kind') IN ('bookmark', 'review')
+                 AND length(trim(COALESCE(json_extract(ref.value, '$.id'), ''))) > 0
+            ), checked AS (
+              SELECT r.kind, a.status,
+                     CASE WHEN r.kind = 'review' THEN EXISTS (
+                       SELECT 1 FROM json_each(CASE WHEN json_valid(a.blocks_json)
+                                                   THEN a.blocks_json ELSE '[]' END) b
+                        WHERE b.type = 'object'
+                          AND json_extract(b.value, '$.type') = 'review_ref'
+                          AND json_extract(b.value, '$.session_id') = r.ref_id
+                     ) ELSE EXISTS (
+                       SELECT 1
+                         FROM json_each(CASE WHEN json_valid(a.blocks_json)
+                                            THEN a.blocks_json ELSE '[]' END) b,
+                              json_each(CASE WHEN b.type = 'object'
+                                                  AND json_type(b.value, '$.bookmarks') = 'array'
+                                THEN json_extract(b.value, '$.bookmarks') ELSE '[]' END) bm
+                        WHERE b.type = 'object'
+                          AND bm.type = 'object'
+                          AND json_extract(b.value, '$.type') = 'bookmark_refs'
+                          AND json_extract(bm.value, '$.id') = r.ref_id
+                     ) END AS exact_match
+                FROM refs r LEFT JOIN turns a ON a.id = r.assistant_id
+            )
+            SELECT kind, COUNT(*) AS requests,
+                   SUM(status = 'done') AS completed_answers,
+                   SUM(status = 'done' AND exact_match) AS exact_matches
+              FROM checked GROUP BY kind ORDER BY kind
+            """,
+            {"since": since},
+        )
+        source = {
+            "requests": 0, "completed_answers": 0, "exact_matches": 0,
+            "by_kind": {kind: {"requests": 0, "exact_matches": 0}
+                        for kind in ("bookmark", "review")},
+        }
+        for row in source_rows:
+            kind = row["kind"]
+            requests = int(row["requests"] or 0)
+            matched = int(row["exact_matches"] or 0)
+            source["requests"] += requests
+            source["completed_answers"] += int(row["completed_answers"] or 0)
+            source["exact_matches"] += matched
+            source["by_kind"][kind] = {"requests": requests, "exact_matches": matched}
+        source["unresolved"] = source["requests"] - source["exact_matches"]
+        source["exact_match_ratio"] = (
+            round(source["exact_matches"] / source["requests"], 3)
+            if source["requests"] else None
+        )
+
+        fit = self._read(
+            """
+            WITH fit_searches AS (
+              SELECT t.conversation_id, t.seq, b.value AS block_json
+                FROM turns t,
+                     json_each(CASE WHEN json_valid(t.blocks_json)
+                                    THEN t.blocks_json ELSE '[]' END) b
+               WHERE t.role = 'assistant' AND t.status = 'done'
+                 AND t.created_at >= :since
+                 AND b.type = 'object'
+                 AND json_extract(b.value, '$.type') = 'search_results'
+                 AND json_type(b.value, '$.fit_verdicts') = 'object'
+                 AND json_type(b.value, '$.summary_paper_indices') = 'array'
+            )
+            SELECT COUNT(*) AS searches,
+                   COALESCE(SUM(json_array_length(block_json, '$.summary_paper_indices')), 0) AS selected_papers,
+                   COALESCE(SUM((SELECT COUNT(*) FROM json_each(s.block_json, '$.summary_paper_indices') chosen
+                     JOIN json_each(s.block_json, '$.fit_verdicts') verdict
+                       ON CAST(verdict.key AS INTEGER) = CAST(chosen.value AS INTEGER)
+                    WHERE verdict.value = 'yes')), 0) AS selected_yes,
+                   COALESCE(SUM((SELECT COUNT(*) FROM json_each(s.block_json, '$.summary_paper_indices') chosen
+                     JOIN json_each(s.block_json, '$.fit_verdicts') verdict
+                       ON CAST(verdict.key AS INTEGER) = CAST(chosen.value AS INTEGER)
+                    WHERE verdict.value = 'partial')), 0) AS selected_partial,
+                   COALESCE(SUM((SELECT COUNT(*) FROM json_each(s.block_json, '$.summary_paper_indices') chosen
+                     JOIN json_each(s.block_json, '$.fit_verdicts') verdict
+                       ON CAST(verdict.key AS INTEGER) = CAST(chosen.value AS INTEGER)
+                    WHERE verdict.value = 'no')), 0) AS selected_no,
+                   COALESCE(SUM(EXISTS (
+                     SELECT 1 FROM turns a WHERE a.conversation_id = s.conversation_id
+                       AND a.role = 'assistant' AND a.seq > s.seq
+                       AND a.seq = (SELECT MIN(n.seq) FROM turns n
+                         WHERE n.conversation_id = s.conversation_id
+                           AND n.role = 'assistant' AND n.seq > s.seq)
+                       AND a.status = 'done' AND a.intent = 'answer'
+                   )), 0) AS followup_answers
+              FROM fit_searches s
+            """,
+            {"since": since},
+        )[0]
+        qualified = {key: int(fit[key] or 0) for key in (
+            "searches", "selected_papers", "selected_yes", "selected_partial",
+            "selected_no", "followup_answers",
+        )}
+        supported = qualified["selected_yes"] + qualified["selected_partial"]
+        qualified["selection_supported_ratio"] = (
+            round(supported / qualified["selected_papers"], 3)
+            if qualified["selected_papers"] else None
+        )
+        return {"source_continuity": source, "qualified_searches": qualified}
+
+    def project_counts_by_owner(self) -> Dict[Tuple[str, str], int]:
+        """Current research-project count per account incarnation."""
+        rows = self._read(
+            """SELECT username, account_incarnation, COUNT(*) AS n
+                 FROM research_projects GROUP BY username, account_incarnation"""
+        )
+        return {(row["username"], row["account_incarnation"]): row["n"] for row in rows}
+
     def user_activity_days(self, until: str) -> List[Dict[str, Any]]:
         """Retained user-message activity per owner/KST day, without message text.
 
@@ -383,11 +700,150 @@ class ConversationDB:
         )
         return {(r[0], r[1]): (r[2], r[3]) for r in rows}
 
+    def list_projects(self, username: str, incarnation: str) -> List[Dict[str, Any]]:
+        rows = self._read(
+            """SELECT id, document, revision, updated_at FROM research_projects
+               WHERE username=? AND account_incarnation=? ORDER BY updated_at DESC, id""",
+            (username, incarnation),
+        )
+        return [
+            {**json.loads(r["document"]), "id": r["id"], "revision": r["revision"], "updated_at": r["updated_at"]}
+            for r in rows
+        ]
+
+    def write_project(
+        self, username: str, incarnation: str, document: Dict[str, Any],
+        project_id: Optional[str] = None, revision: int = 0,
+    ) -> Optional[Dict[str, Any]]:
+        now = _now()
+        payload = json.dumps(document, ensure_ascii=False)
+        with self._lock:
+            conn = self._connect()
+            try:
+                if project_id is None:
+                    project_id = uuid4().hex
+                    conn.execute(
+                        """INSERT INTO research_projects
+                           (id, username, account_incarnation, document, revision, updated_at)
+                           VALUES (?, ?, ?, ?, 1, ?)""",
+                        (project_id, username, incarnation, payload, now),
+                    )
+                else:
+                    changed = conn.execute(
+                        """UPDATE research_projects SET document=?, revision=revision+1, updated_at=?
+                           WHERE id=? AND username=? AND account_incarnation=? AND revision=?""",
+                        (payload, now, project_id, username, incarnation, revision),
+                    ).rowcount
+                    if not changed:
+                        return None
+                conn.commit()
+            finally:
+                conn.close()
+        return {**document, "id": project_id, "revision": revision + 1, "updated_at": now}
+
+    def remove_project(self, username: str, incarnation: str, project_id: str, revision: int) -> bool:
+        with self._lock:
+            conn = self._connect()
+            try:
+                changed = conn.execute(
+                    """DELETE FROM research_projects
+                       WHERE id=? AND username=? AND account_incarnation=? AND revision=?""",
+                    (project_id, username, incarnation, revision),
+                ).rowcount
+                conn.commit()
+                return bool(changed)
+            finally:
+                conn.close()
+
+    # ── Documents: page texts of a user's own PDF ──
+
+    def add_document(
+        self, username: str, incarnation: str, title: str, pages: List[str], page_count: int,
+        *, max_documents: int,
+    ) -> Optional[Dict[str, Any]]:
+        """Store the page texts; None when the account already keeps *max_documents*."""
+        self.purge_documents()
+        now = _now()
+        doc = {
+            "id": uuid4().hex, "title": title, "page_count": page_count,
+            "char_count": sum(map(len, pages)), "created_at": now, "last_used_at": now,
+        }
+        with self._lock:
+            conn = self._connect()
+            try:
+                stored = conn.execute(
+                    "SELECT COUNT(*) FROM documents WHERE username = ? AND account_incarnation = ?",
+                    (username, incarnation),
+                ).fetchone()[0]
+                if stored >= max_documents:
+                    return None
+                conn.execute(
+                    "INSERT INTO documents (id, username, account_incarnation, title, pages_json, page_count,"
+                    " char_count, created_at, last_used_at) VALUES (:id, :username, :incarnation, :title,"
+                    " :pages, :page_count, :char_count, :created_at, :last_used_at)",
+                    {**doc, "username": username, "incarnation": incarnation,
+                     "pages": json.dumps(pages, ensure_ascii=False)},
+                )
+                conn.commit()
+            finally:
+                conn.close()
+        return doc
+
+    def use_document(self, document_id: str, username: str, incarnation: str) -> Optional[Dict[str, Any]]:
+        """The caller's unexpired document with its ``pages``; restarts its retention period."""
+        owner = (document_id, username, incarnation, _document_cutoff())
+        where = "id = ? AND username = ? AND account_incarnation = ? AND last_used_at >= ?"
+        with self._lock:
+            conn = self._connect()
+            try:
+                row = conn.execute(
+                    f"SELECT id, title, pages_json, page_count FROM documents WHERE {where}", owner
+                ).fetchone()
+                if row is None:
+                    return None
+                conn.execute(f"UPDATE documents SET last_used_at = ? WHERE {where}", (_now(), *owner))
+                conn.commit()
+            finally:
+                conn.close()
+        doc = dict(row)
+        doc["pages"] = json.loads(doc.pop("pages_json"))
+        return doc
+
+    def list_documents(self, username: str, incarnation: str) -> List[Dict[str, Any]]:
+        """The caller's unexpired documents without their text, last used first."""
+        return [dict(row) for row in self._read(
+            """SELECT id, title, page_count, char_count, created_at, last_used_at FROM documents
+                WHERE username = ? AND account_incarnation = ? AND last_used_at >= ?
+                ORDER BY last_used_at DESC, id""",
+            (username, incarnation, _document_cutoff()),
+        )]
+
+    def _delete_documents(self, where: str, params: Tuple[Any, ...]) -> int:
+        with self._lock:
+            conn = self._connect()
+            try:
+                cur = conn.execute(f"DELETE FROM documents WHERE {where}", params)
+                conn.commit()
+            finally:
+                conn.close()
+        return cur.rowcount
+
+    def delete_document(self, document_id: str, username: str, incarnation: str) -> bool:
+        return self._delete_documents(
+            "id = ? AND username = ? AND account_incarnation = ?", (document_id, username, incarnation)
+        ) > 0
+
+    def purge_documents(self) -> int:
+        """Delete every account's expired documents; returns the count."""
+        return self._delete_documents("last_used_at < ?", (_document_cutoff(),))
+
     def delete_by_username(self, username: str) -> int:
         """Delete every conversation (all incarnations) of *username*; returns the count."""
         with self._lock:
             conn = self._connect()
             try:
+                conn.execute("DELETE FROM research_projects WHERE username = ?", (username,))
+                conn.execute("DELETE FROM documents WHERE username = ?", (username,))
                 cur = conn.execute("DELETE FROM conversations WHERE username = ?", (username,))
                 conn.commit()
             finally:

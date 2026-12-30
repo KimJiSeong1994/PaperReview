@@ -63,7 +63,11 @@ from .deps import (
 
 
 from .deps.auth import AuthenticatedPrincipal, get_authenticated_principal
-from .deps.storage import _get_user_db
+from .deps.storage import (
+    _get_user_db,
+    load_persisted_review_session,
+    persist_review_session,
+)
 from src.storage.bookmark_db import bookmark_belongs_to_account
 from src.storage.user_db import AccountLifecycleError
 from src.recommendation_attribution import attribute_recommendation_outcome
@@ -89,6 +93,54 @@ def _require_session_owner(session, principal, account) -> None:
         legacy_event_cutoff=account["legacy_event_cutoff"],
     ):
         raise HTTPException(status_code=404, detail="Session not found")
+
+
+def _session_for_request(session_id: str) -> Dict[str, Any]:
+    """Return a runtime or lazily restored durable review session."""
+    with review_sessions_lock:
+        session = review_sessions.get(session_id)
+    if session is None:
+        session = load_persisted_review_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return session
+
+
+def _update_review_session(session_id: str, **changes: Any) -> Dict[str, Any] | None:
+    with review_sessions_lock:
+        session = review_sessions.get(session_id)
+        if session is None:
+            return None
+        session.update(changes, updated_at=datetime.now().isoformat())
+        snapshot = dict(session)
+    persist_review_session(session_id, snapshot)
+    return snapshot
+
+
+def resolve_owned_completed_review(
+    session_id: str, principal: AuthenticatedPrincipal
+) -> Dict[str, Any]:
+    """Resolve exactly one completed owner-bound review for grounded chat."""
+    session = _session_for_request(session_id)
+    with _account_guard(principal) as account:
+        _require_session_owner(session, principal, account)
+    if session.get("status") != "completed" or not session.get("report_available"):
+        raise HTTPException(status_code=404, detail="Completed review not found")
+    reports = sorted(
+        (Path(session["workspace_path"]) / "reports").glob("*.md"),
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )
+    if not reports:
+        raise HTTPException(status_code=404, detail="Completed review not found")
+    papers = session.get("papers_data") if isinstance(session.get("papers_data"), list) else []
+    title = next((paper.get("title") for paper in papers if isinstance(paper, dict) and paper.get("title")), None)
+    return {
+        "id": session_id,
+        "title": str(title or "딥리뷰"),
+        "report_markdown": reports[0].read_text(encoding="utf-8"),
+        "papers": papers,
+    }
 
 
 logger = logging.getLogger(__name__)
@@ -329,7 +381,7 @@ _last_cleanup = 0.0
 
 
 def _cleanup_expired_sessions():
-    """Remove review sessions older than 24 hours."""
+    """Evict old cache entries while preserving durable review metadata."""
     global _last_cleanup
     now = time.time()
     if now - _last_cleanup < 600:  # Only run every 10 minutes
@@ -348,6 +400,15 @@ def _cleanup_expired_sessions():
                 except (ValueError, TypeError):
                     pass
         for sid in expired:
+            session = review_sessions[sid]
+            if session.get("status") in {"initialized", "processing", "analyzing"}:
+                session.update(
+                    status="interrupted",
+                    progress="검토 작업이 중단되었습니다.",
+                    error="Review interrupted before completion",
+                    updated_at=datetime.now().isoformat(),
+                )
+            persist_review_session(sid, session)
             del review_sessions[sid]
     if expired:
         logger.info("Cleaned up %d expired review sessions", len(expired))
@@ -431,6 +492,8 @@ class VerificationStats(BaseModel):
     unverified: int = 0
     contradicted: int = 0
     verification_rate: float = 0.0
+    verified_rate: float = 0.0
+    verification_methods: Dict[str, int] = Field(default_factory=dict)
 
 
 class ReviewStatusResponse(BaseModel):
@@ -1128,12 +1191,13 @@ def _verify_deep_review(
         if not paper.get("full_text"):
             paper["full_text"] = _fetch_full_text(paper)
     with_text = sum(1 for p in papers if p["full_text"])
-    with review_sessions_lock:
-        if session_id in review_sessions:
-            review_sessions[session_id]["progress"] = (
-                "Verifying claims against the paper text..." if with_text
-                else "Verifying claims against abstracts (PDF full text unavailable)..."
-            )
+    _update_review_session(
+        session_id,
+        progress=(
+            "Verifying claims against the paper text..." if with_text
+            else "Verifying claims against abstracts (PDF full text unavailable)..."
+        ),
+    )
     try:
         from app.DeepAgent.review_orchestrator import verify_report_claims
 
@@ -1156,6 +1220,7 @@ def run_deep_review_background(
     owner_principal: AuthenticatedPrincipal | None = None,
 ):
     """Background task to run deep review."""
+    final_session = failed_session = None
     try:
         logger.info("[Deep Review] Starting session %s", session_id)
         logger.info(
@@ -1168,14 +1233,15 @@ def run_deep_review_background(
             len(papers_data) if papers_data else 0,
         )
 
-        with review_sessions_lock:
-            if session_id in review_sessions:
-                review_sessions[session_id]["status"] = "analyzing"
-                review_sessions[session_id]["progress"] = (
-                    "Analysing papers..."
-                    if fast_mode
-                    else "Researchers analyzing papers with deepagents..."
-                )
+        _update_review_session(
+            session_id,
+            status="analyzing",
+            progress=(
+                "Analysing papers..."
+                if fast_mode
+                else "Researchers analyzing papers with deepagents..."
+            ),
+        )
 
         # Enrich papers lacking abstracts (e.g. curriculum papers with arxiv_id)
         if papers_data:
@@ -1268,30 +1334,12 @@ def run_deep_review_background(
                     if papers_data:
                         review_sessions[session_id]["papers_data"] = papers_data
 
-                    # metadata.json 갱신 (서버 재시작 시 세션 복원용).
-                    # Persist the request's captured identity, never resolve a
-                    # username after work that may outlive account deletion.
-                    try:
-                        meta_path = Path(workspace_path) / "metadata.json"
-                        meta = {
-                            "session_id": session_id,
-                            "status": "completed",
-                            "num_papers": review_sessions[session_id]["num_papers"],
-                            "paper_ids": paper_ids,
-                            "username": owner_principal.username
-                            if owner_principal is not None
-                            else None,
-                            "account_incarnation": owner_principal.account_incarnation
-                            if owner_principal is not None
-                            else None,
-                        }
-                        if papers_data:
-                            meta["papers_data"] = papers_data
-                        with open(meta_path, "w", encoding="utf-8") as mf:
-                            json.dump(meta, mf, ensure_ascii=False, indent=2)
-                    except Exception as me:
-                        logger.warning(
-                            "[Deep Review] Failed to update metadata.json: %s", me
+                    # Persist the owner captured at dispatch together with the final
+                    # verification stats in the single atomic snapshot below.
+                    if owner_principal is not None:
+                        review_sessions[session_id].update(
+                            username=owner_principal.username,
+                            account_incarnation=owner_principal.account_incarnation,
                         )
 
                     # 검증 통계 저장
@@ -1306,12 +1354,20 @@ def run_deep_review_background(
                             "unverified": v_stats.get("unverified", 0),
                             "contradicted": v_stats.get("contradicted", 0),
                             "verification_rate": v_stats.get("verification_rate", 0.0),
+                            "verified_rate": v_stats.get("verified_rate", 0.0),
+                            "verification_methods": v_stats.get("verification_methods", {}),
                         }
                 else:
                     review_sessions[session_id]["status"] = "failed"
                     review_sessions[session_id]["error"] = result.get(
                         "error", "Unknown error"
                     )
+                if review_sessions[session_id].get("status") == "completed":
+                    review_sessions[session_id]["completed_at"] = datetime.now().isoformat()
+                final_session = dict(review_sessions[session_id])
+
+        if final_session is not None:
+            persist_review_session(session_id, final_session)
 
         logger.info(
             "[Deep Review] Session %s completed: %s", session_id, result["status"]
@@ -1323,6 +1379,9 @@ def run_deep_review_background(
             if session_id in review_sessions:
                 review_sessions[session_id]["status"] = "failed"
                 review_sessions[session_id]["error"] = str(e)
+                failed_session = dict(review_sessions[session_id])
+        if failed_session is not None:
+            persist_review_session(session_id, failed_session)
     finally:
         with review_sessions_lock:
             outcome = review_sessions.get(session_id, {}).get("status")
@@ -1375,7 +1434,14 @@ async def start_review_session(
             "account_incarnation": principal.account_incarnation
             if principal is not None
             else None,
+            "mode": "fast" if fast_mode else "full",
+            "model": model,
+            "num_researchers": num_researchers,
+            "report_available": False,
         }
+        initial_session = dict(review_sessions[session_id])
+
+    persist_review_session(session_id, initial_session)
 
     mcp_measurement = await record_job_started("deep_review", session_id)
     kwargs = dict(
@@ -1475,17 +1541,44 @@ async def start_deep_review(
         raise HTTPException(status_code=500, detail=f"Failed to start review: {str(e)}")
 
 
+@router.post("/deep-review/retry/{session_id}")
+@limiter.limit("5/minute")
+async def retry_deep_review(
+    request: Request,
+    session_id: str,
+    background_tasks: BackgroundTasks,
+    principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
+):
+    """Explicitly start a replacement for a failed/interrupted owned review."""
+    session = _session_for_request(session_id)
+    with _account_guard(principal) as account:
+        _require_session_owner(session, principal, account)
+    if session.get("status") not in {"failed", "error", "interrupted", "cancelled"}:
+        raise HTTPException(status_code=409, detail="Review is not retryable")
+    papers = session.get("papers_data")
+    paper_ids = session.get("paper_ids")
+    if not isinstance(papers, list) or not papers or not isinstance(paper_ids, list) or not paper_ids:
+        raise HTTPException(status_code=409, detail="Review inputs are unavailable")
+    replacement = await start_review_session(
+        papers,
+        [str(value) for value in paper_ids],
+        principal,
+        fast_mode=session.get("mode") != "full",
+        num_researchers=int(session.get("num_researchers") or 3),
+        model=session.get("model"),
+        schedule=background_tasks.add_task,
+    )
+    return {"success": True, "session_id": replacement, "status": "processing"}
+
+
 @router.get("/deep-review/status/{session_id}")
 async def get_review_status(
     session_id: str,
     principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
 ) -> ReviewStatusResponse:
     """Get status of a deep review session."""
-    with _account_guard(principal) as account, review_sessions_lock:
-        if session_id not in review_sessions:
-            raise HTTPException(status_code=404, detail="Session not found")
-
-        session = review_sessions[session_id]
+    session = _session_for_request(session_id)
+    with _account_guard(principal) as account:
         _require_session_owner(session, principal, account)
 
         v_raw = session.get("verification_stats")
@@ -1508,11 +1601,8 @@ async def get_review_report(
     principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
 ):
     """Get the generated review report."""
-    with _account_guard(principal) as account, review_sessions_lock:
-        if session_id not in review_sessions:
-            raise HTTPException(status_code=404, detail="Session not found")
-
-        session = review_sessions[session_id]
+    session = _session_for_request(session_id)
+    with _account_guard(principal) as account:
         _require_session_owner(session, principal, account)
 
         if session["status"] != "completed":
@@ -1555,6 +1645,8 @@ async def get_review_report(
             "num_papers": session.get("num_papers", 0),
             "created_at": session.get("created_at"),
             "verification_stats": session.get("verification_stats"),
+            "papers": session.get("papers_data") or [],
+            "mode": session.get("mode"),
         }
 
 
@@ -1564,11 +1656,8 @@ async def get_verification_detail(
     principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
 ):
     """Get detailed verification results (claims, evidence, cross-references)."""
-    with _account_guard(principal) as account, review_sessions_lock:
-        if session_id not in review_sessions:
-            raise HTTPException(status_code=404, detail="Session not found")
-
-        session = review_sessions[session_id]
+    session = _session_for_request(session_id)
+    with _account_guard(principal) as account:
         _require_session_owner(session, principal, account)
 
         if session["status"] != "completed":

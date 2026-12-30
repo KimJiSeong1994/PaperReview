@@ -44,6 +44,7 @@ from pydantic import BaseModel
 
 from src.events.contracts import assert_valid_username, safe_user_path
 from src.storage.user_db import AccountLifecycleError
+from . import storage as storage_module
 from .auth import AuthenticatedPrincipal
 
 from .storage import (
@@ -124,7 +125,7 @@ class DeleteResult(BaseModel):
         Stage names that raised (``"rubric_db"``, ``"profile_emb"``,
         ``"events_db"``, ``"bookmarks"``, ``"papers_anonymize"``,
         ``"blog_anonymize"``, ``"curriculum_anonymize"``,
-        ``review_sessions_memory"``, ``"conversations"``,
+        ``"review_sessions_memory"``, ``"review_sessions_disk"``, ``"conversations"``,
         ``"souls"``, ``"account_authority"``, ``"audit_log"``,
         or ``"username_invalid"``).
     audit_hash:
@@ -172,6 +173,7 @@ def _resolve_paths(override: Optional[Mapping[str, Path]]) -> Dict[str, Any]:
         "recommendations_dir": _self.RECOMMENDATIONS_DIR,
         "recommendation_candidates_dir": _self.RECOMMENDATION_CANDIDATES_DIR,
         "papers_file": PAPERS_FILE,
+        "review_workspace_dir": storage_module.WORKSPACE_DIR,
     }
     if override:
         paths.update({k: v for k, v in override.items() if v is not None})
@@ -416,16 +418,81 @@ def _stage_curriculum_anonymize(
         raise OSError("curriculum_cleanup_incomplete")
 
 
-def _stage_review_sessions_memory(username: str) -> None:
-    """Stage 8 — evict in-memory review sessions owned by username."""
+def _stage_review_sessions_memory(username: str, incarnation: str) -> set[str]:
+    """Evict settled sessions and retain active workers until they finish."""
+    active: set[str] = set()
     with review_sessions_lock:
         doomed = [
             sid
             for sid, sess in review_sessions.items()
             if sess.get("username") == username
+            and sess.get("account_incarnation") == incarnation
+            and sess.get("status") not in {"initialized", "processing", "analyzing", "verifying"}
         ]
+        active.update(
+            sid for sid, sess in review_sessions.items()
+            if sess.get("username") == username
+            and sess.get("account_incarnation") == incarnation
+            and sess.get("status") in {"initialized", "processing", "analyzing", "verifying"}
+        )
         for sid in doomed:
             review_sessions.pop(sid, None)
+    return active
+
+
+def _stage_review_sessions_disk(
+    username: str, incarnation: str, root: Path, active_sessions: set[str]
+) -> None:
+    """Remove durable reviews proven to belong to one account generation.
+
+    Session directory names are random review ids, so ownership must come from
+    metadata rather than a path component. Missing or legacy metadata is left
+    untouched because a reused username cannot prove which generation owns it.
+    """
+    root = Path(root).absolute()
+    if not root.exists():
+        if active_sessions:
+            raise OSError("review_workspace_missing_while_active")
+        return
+    if root.is_symlink() or any(parent.is_symlink() for parent in root.parents):
+        raise ValueError("unsafe_cleanup_path")
+    unreadable = False
+    for session_dir in root.iterdir():
+        if (
+            not session_dir.is_dir()
+            or session_dir.is_symlink()
+            or not storage_module._REVIEW_ID.fullmatch(session_dir.name)
+        ):
+            continue
+        metadata = session_dir / "metadata.json"
+        if metadata.is_symlink():
+            raise ValueError("unsafe_cleanup_path")
+        try:
+            payload = json.loads(metadata.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            # An unreadable owner record may contain the account's private
+            # report, so deletion must stay retryable instead of claiming done.
+            unreadable = True
+            continue
+        if not isinstance(payload, dict):
+            unreadable = True
+            continue
+        if (
+            payload.get("username") == username
+            and payload.get("account_incarnation") == incarnation
+        ):
+            if session_dir.name not in active_sessions:
+                _remove_owned_tree(root, session_dir.name)
+                storage_module.invalidate_review_metadata(session_dir)
+    if unreadable:
+        raise OSError("review_workspace_metadata_unreadable")
+    if active_sessions:
+        # The account is already revoked, so no API can read the review. Keep
+        # cleanup pending until the worker finishes and a deliberate retry can
+        # remove its final artifacts without a write-after-delete race.
+        raise OSError("review_workspace_active")
 
 
 def _remove_owned_tree(
@@ -617,13 +684,29 @@ def _delete_reserved_user(
         partial_failures.append("curriculum_anonymize")
 
     # ── Stage 8: review_sessions_memory ───────────────────────────────
+    active_review_sessions: set[str] = set()
     try:
-        _stage_review_sessions_memory(username)
+        active_review_sessions = _stage_review_sessions_memory(
+            username, account_incarnation
+        )
     except Exception:
         logger.exception(
             "cascade[review_sessions_memory] failed for hash_prefix=%s", hp
         )
         partial_failures.append("review_sessions_memory")
+
+    try:
+        _stage_review_sessions_disk(
+            username,
+            account_incarnation,
+            p["review_workspace_dir"],
+            active_review_sessions,
+        )
+    except Exception:
+        logger.exception(
+            "cascade[review_sessions_disk] failed for hash_prefix=%s", hp
+        )
+        partial_failures.append("review_sessions_disk")
 
     # Home-assistant conversations (every incarnation of this username).
     try:

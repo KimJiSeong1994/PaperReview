@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { createContext, useCallback, useEffect, useState } from 'react';
 import type { AdminLlmUsage, AdminWindowDays } from '../api/client';
+
+export const AdminRefresh = createContext<(() => void) | null>(null);
 
 export const WINDOWS: AdminWindowDays[] = [7, 28, 90];
 const WINDOW_KEY = 'admin.window';
@@ -23,7 +25,8 @@ export const INTENT_LABELS: Record<string, string> = {
   review: '리뷰 시작',
   open_pdf: 'PDF 열기',
   highlight_pdf: '하이라이트',
-  answer_from_bookmarks: '북마크 답변',
+  answer_from_bookmarks: '저장 자료 답변',
+  answer_from_review: '딥리뷰 근거 답변',
 };
 export const MEMORY_KIND_LABELS: Record<string, string> = {
   preference: '선호',
@@ -33,7 +36,11 @@ export const MEMORY_KIND_LABELS: Record<string, string> = {
   research: '연구',
   interest: '관심사',
 };
-export const STAGE_LABELS: Record<string, string> = { claim_verification: '주장 검증' };
+export const STAGE_LABELS: Record<string, string> = {
+  claim_verification: '주장 검증', assistant_stream: '대화 답변', assistant_turn: '질문 분류',
+  assistant_fit: '검색 조건 판정', fast_review: '빠른 리뷰', assistant_extract: '대화 기억 추출',
+  search_analysis: '검색어 분석', search_expected: '검색 의도 해석', search_hyde: '검색 문맥 확장',
+};
 const LEDGER_REASON_LABELS: Record<string, string> = { 'ledger not found': '사용량 원장 파일이 없습니다' };
 
 export const unavailableCopy = (usage: AdminLlmUsage) => (
@@ -41,7 +48,7 @@ export const unavailableCopy = (usage: AdminLlmUsage) => (
 );
 
 // Plotly ignores CSS var() colors, so charts take hex literals.
-export const COLORS = { bar: '#4f46e5', barSoft: '#a7a1f7', fail: '#e05266', axis: '#858291', grid: '#ecebf0', font: '#706d7d' };
+export const COLORS = { bar: '#635bdb', barSoft: '#b0acf5', fail: '#cf5261', axis: '#657188', grid: '#edf0f4', font: '#59677c' };
 
 /** The admin's shared 7/28/90 window, remembered across tabs and visits. */
 export function useAdminWindow(): [AdminWindowDays, (days: AdminWindowDays) => void] {
@@ -101,4 +108,11 @@ export function useBlock<T>(
   return current
     ? { data: snapshot.data, loading: false, error: snapshot.error, status: snapshot.status, retry }
     : { data: null, loading: true, error: null, status: null, retry };
+}
+
+export function kstTime(iso?: string | null): string {
+  if (!iso || !Number.isFinite(Date.parse(iso))) return '시각 미확인';
+  return new Date(iso).toLocaleString('ko-KR', {
+    timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+  });
 }

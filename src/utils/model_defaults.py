@@ -1,7 +1,8 @@
 """Central OpenAI model defaults for runtime components.
 
 Defaults are intentionally split by workload:
-- research/answering paths use the strongest current default;
+- conversation routing and streaming use the dedicated CONVERSATION_MODEL;
+- research reports use the RESEARCH_MODEL default;
 - search uses its dedicated SEARCH_MODEL setting and defaults to gpt-6-luna;
 - high-frequency non-search tooling paths use a low-latency reasoning model;
 - embedding defaults stay dimension-compatible and are not env-overridden here.
@@ -25,6 +26,10 @@ DEFAULT_RESEARCH_MODEL = os.getenv("RESEARCH_MODEL", "gpt-5.5")
 
 # High-frequency search planning, extraction, relevance fallback, and JSON utility calls.
 DEFAULT_SEARCH_MODEL = os.getenv("SEARCH_MODEL", "gpt-6-luna")
+
+# User-facing conversation routes and answers share a model; background
+# memory extraction and other high-volume utilities remain independent.
+DEFAULT_CONVERSATION_MODEL = os.getenv("CONVERSATION_MODEL", "gpt-6.1-sol")
 
 # High-frequency non-search tooling calls.
 DEFAULT_TOOL_MODEL = os.getenv("TOOL_MODEL", "gpt-5.4-mini")

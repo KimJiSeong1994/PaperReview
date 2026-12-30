@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import SiteFooter, {
+import SiteFooter from '../components/SiteFooter';
+import {
   GITHUB_PROFILE_URL,
   LINKEDIN_PROFILE_URL,
   YOUTUBE_CHANNEL_URL,
-} from '../components/SiteFooter';
+} from '../components/siteFooterData';
 
-function renderFooter(entry = '/') {
+function renderFooter(entry = '/', locale: 'ko' | 'en' = 'ko') {
   return render(
     <MemoryRouter initialEntries={[entry]}>
-      <SiteFooter />
+      <SiteFooter locale={locale} />
     </MemoryRouter>,
   );
 }
@@ -83,5 +84,15 @@ describe('SiteFooter', () => {
       expect(container.querySelector('a[href="/introduce/"]')).toBeNull();
       unmount();
     }
+  });
+
+  it('labels Korean destinations before an English introduction visitor follows them', () => {
+    renderFooter('/introduce/', 'en');
+
+    expect(screen.getByRole('navigation', { name: 'Jiphyeonjeon' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ask about papers (Korean)' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'Browse articles (Korean)' })).toHaveAttribute('href', '/blog');
+    expect(screen.getByRole('link', { name: 'About Jiphyeonjeon' })).toHaveAttribute('href', '/introduce/');
+    expect(screen.getByRole('link', { name: 'Privacy policy (Korean)' })).toHaveAttribute('href', '/privacy/');
   });
 });

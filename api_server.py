@@ -198,6 +198,20 @@ def _initialize_account_authority() -> None:
     RecommendationState.initialize(events_path, authority=authority)
 
 
+async def _purge_expired_documents():
+    """Delete PDF texts unused for 30 days, at startup and daily: their owner may never come back."""
+    from routers.deps.storage import _get_conversation_db
+
+    while True:
+        try:
+            removed = await asyncio.to_thread(lambda: _get_conversation_db().purge_documents())
+            if removed:
+                logger.info("expired PDF texts removed: %d", removed)
+        except Exception:
+            logger.exception("expired PDF text purge failed")
+        await asyncio.sleep(86_400)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Startup / shutdown lifecycle.
@@ -235,6 +249,7 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.exception("failed to register main loop with event bus")
 
+    document_purge = None
     try:
         # Notify IndexNow (Bing/Yandex/…) of public URLs on startup/deploy so
         # git-based blog edits get picked up without an API call.
@@ -253,8 +268,11 @@ async def lifespan(app: FastAPI):
             daemon=True,
         )
         warmup_thread.start()
+        document_purge = asyncio.create_task(_purge_expired_documents())
         yield
     finally:
+        if document_purge is not None:
+            document_purge.cancel()
         await drain_measurements()
         try:
             if not stop_search_background_workers():
@@ -327,6 +345,7 @@ async def poster_aware_rate_limit_handler(
 
 # Rate limiting
 app.state.limiter = limiter
+app.state.deployment_revision = _DEPLOYMENT_REVISION
 app.add_exception_handler(RateLimitExceeded, poster_aware_rate_limit_handler)
 
 # CORS middleware - configurable via environment.
@@ -476,6 +495,9 @@ app.include_router(seo_router)
 from routers.conversations import router as conversations_router
 
 app.include_router(conversations_router)
+from routers.documents import router as documents_router
+
+app.include_router(documents_router)
 from routers.soul import profile_router as research_profile_router, router as soul_router
 
 app.include_router(soul_router)

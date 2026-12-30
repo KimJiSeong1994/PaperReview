@@ -97,13 +97,23 @@
 /* ===== Paper List Item ===== */
 
 .paper-viewer-item {
+  width: 100%;
   display: flex;
   align-items: flex-start;
   gap: 8px;
   padding: 8px 12px;
   cursor: pointer;
+  border: 0;
   border-left: 2px solid transparent;
+  background: transparent;
+  font: inherit;
+  text-align: left;
   transition: background 0.1s ease, border-color 0.1s ease;
+}
+
+.paper-viewer-item:focus-visible {
+  outline: 2px solid var(--indigo);
+  outline-offset: -2px;
 }
 
 .paper-viewer-item:hover {
@@ -414,7 +424,7 @@
   overflow-x: auto;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: safe center;
   padding: 16px;
   gap: 12px;
   -ms-overflow-style: none;
@@ -434,13 +444,15 @@
 
 .paper-viewer-doc-scroll .react-pdf__Page__canvas {
   display: block;
-  max-width: 100%;
+  max-width: none;
 }
+.paper-viewer-doc-scroll > .react-pdf__Document { width: max-content; }
 
 /* ===== Page Controls Toolbar ===== */
 
 .paper-viewer-toolbar {
   flex-shrink: 0;
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -703,6 +715,40 @@
   opacity: 0.4;
   cursor: not-allowed;
 }
+
+.paper-viewer-save-hl-btn { color: var(--teal) !important; }
+.paper-viewer-hl-status,
+.paper-viewer-hl-error { font-size: 11px; white-space: nowrap; }
+.paper-viewer-hl-status { color: var(--teal); }
+.paper-viewer-hl-error { color: var(--danger); }
+
+.paper-viewer-selection-actions {
+  position: fixed;
+  z-index: 80;
+  display: flex;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid var(--wov-15);
+  border-radius: 10px;
+  background: var(--bg-elev);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .28);
+}
+
+.paper-viewer-selection-actions button {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-soft);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.paper-viewer-selection-actions button:hover,
+.paper-viewer-selection-actions button:focus-visible { background: var(--ibd-10); color: var(--indigo); }
 
 /* ===== PDF Highlight Overlay on Text Layer ===== */
 

@@ -1617,3 +1617,13 @@ button.curriculum-paper-checkbox {
   font: inherit;
   cursor: pointer;
 }
+
+.curriculum-save {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+  padding: 4px 20px; background: var(--ibd-08); font-size: 14px; color: var(--text-soft);
+}
+.curriculum-save button, .curriculum-save a {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px;
+  background: none; border: 0; color: var(--indigo); cursor: pointer; font: inherit;
+}
+.curriculum-save button:last-child { margin-left: auto; }

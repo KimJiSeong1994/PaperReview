@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { fetchAdminConversationStats, type AdminConversationStats, type AdminWindowDays } from '../api/client';
 import { COLORS, INTENT_LABELS, fmt, kstDay, pct, ratio, seconds, useBlock } from './adminShared';
 import { AdminChart, AdminSection, AdminTable, AdminTabHeader, BlockBody, KpiTile } from './AdminUi';
@@ -24,12 +24,56 @@ function intentRows(stats: AdminConversationStats) {
   });
 }
 
-function Details({ title, aside, children }: { title: string; aside?: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return <details className="conversation-details" onToggle={(event) => setOpen(event.currentTarget.open)}>
+function Details({ id, title, aside, children }: { id?: string; title: string; aside?: string; children: ReactNode }) {
+  const linked = Boolean(id && typeof window !== 'undefined' && window.location.hash === `#${id}`);
+  const [open, setOpen] = useState(linked);
+  useEffect(() => {
+    if (!linked || !id) return;
+    const frame = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView?.({ block: 'start' }));
+    return () => cancelAnimationFrame(frame);
+  }, [id, linked]);
+  return <details id={id} open={open} className="conversation-details" onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary><span>{title}</span>{aside && <small>{aside}</small>}</summary>
     {open && <div className="conversation-details-body">{children}</div>}
   </details>;
+}
+
+function AnswerQuality({ stats }: { stats: AdminConversationStats }) {
+  const source = stats.source_continuity ?? {
+    requests: 0, completed_answers: 0, exact_matches: 0, unresolved: 0, exact_match_ratio: null,
+    by_kind: { bookmark: { requests: 0, exact_matches: 0 }, review: { requests: 0, exact_matches: 0 } },
+  };
+  const fit = stats.qualified_searches ?? {
+    searches: 0, selected_papers: 0, selected_yes: 0, selected_partial: 0,
+    selected_no: 0, followup_answers: 0, selection_supported_ratio: null,
+  };
+  return <Details id="answer-quality" title="근거·조건 연속성"
+    aside={`명시 자료 ${fmt(source.requests)}건 · 조건 검색 ${fmt(fit.searches)}건`}>
+    <div className="conversation-quality-grid">
+      <section className="conversation-quality-card" aria-label="선택 자료 일치율">
+        <span>선택 자료 일치율</span>
+        <strong>{pct(source.exact_match_ratio)}</strong>
+        <p>요청 {fmt(source.requests)}건 중 답변에 같은 자료가 연결된 요청 {fmt(source.exact_matches)}건</p>
+        <dl>
+          <div><dt>저장 자료</dt><dd>{fmt(source.by_kind.bookmark.exact_matches)} / {fmt(source.by_kind.bookmark.requests)}</dd></div>
+          <div><dt>딥리뷰</dt><dd>{fmt(source.by_kind.review.exact_matches)} / {fmt(source.by_kind.review.requests)}</dd></div>
+          <div><dt>미완료·불일치</dt><dd className={source.unresolved > 0 ? 'admin-bad' : undefined}>{fmt(source.unresolved)}</dd></div>
+        </dl>
+      </section>
+      <section className="conversation-quality-card" aria-label="선별 논문의 조건 충족률">
+        <span>선별 논문의 조건 충족률</span>
+        <strong>{pct(ratio(fit.selected_yes, fit.selected_papers))}</strong>
+        <p>선별 {fmt(fit.selected_papers)}편 · 충족 {fmt(fit.selected_yes)} · 확인 필요 {fmt(fit.selected_partial)} · 부적합 {fmt(fit.selected_no)}</p>
+        <dl>
+          <div><dt>확인 필요 포함</dt><dd>{pct(fit.selection_supported_ratio)}</dd></div>
+          <div><dt>조건 판정 검색</dt><dd>{fmt(fit.searches)}</dd></div>
+          <div><dt>다음 결과 답변</dt><dd>{fmt(fit.followup_answers)}</dd></div>
+        </dl>
+      </section>
+    </div>
+    <p className="conversation-caption">선택 자료와 답변 근거의 고유 번호를 대조합니다. 조건 충족률에는 충족으로 판정한 논문만 포함합니다. 다음 결과 답변은 검색 직후에 결과를 설명한 횟수입니다. 답변의 의미 정확도와 후속 인용 범위는 별도 평가가 필요합니다.</p>
+    <a className="ops-related" href="/admin?tab=system#evaluations">모델 답변 평가 보기 →</a>
+  </Details>;
 }
 
 function Trend({ stats }: { stats: AdminConversationStats }) {
@@ -43,7 +87,7 @@ function Trend({ stats }: { stats: AdminConversationStats }) {
         <button type="button" aria-pressed={messages} onClick={() => setMetric('messages')}>메시지</button>
         <button type="button" aria-pressed={!messages} onClick={() => setMetric('issues')}>실패·중단</button>
       </div>
-      <span className="conversation-partial">{today?.slice(5)} 집계 중</span>
+      <span className="conversation-partial">{today?.slice(5).replace('-', '.')} 집계 중</span>
     </div>
     <AdminChart
       label={messages ? '일별 메시지 추이' : '일별 실패·중단 추이'}
@@ -57,6 +101,7 @@ function Trend({ stats }: { stats: AdminConversationStats }) {
         marker: { color: stats.daily.map((day) => day.date === today
           ? (messages ? '#b3adf8' : '#efb2bc')
           : (messages ? COLORS.bar : COLORS.fail)) },
+        textposition: 'none',
         text: stats.daily.map((day) => day.date === today ? ' · 집계 중' : ''),
         hovertemplate: `%{x}%{text}<br>${label} %{y:,}건<extra></extra>`,
       }]}
@@ -97,17 +142,29 @@ function Attention({ stats, rows }: { stats: AdminConversationStats; rows: Retur
 
 function ReviewDetails({ reviews }: { reviews: AdminConversationStats['reviews'] }) {
   const v = reviews.verification;
-  return <Details title="리뷰 상세" aside={`대화에서 시작 ${fmt(reviews.started)}건`}>
+  const verifiable = v.verifiable_claims ?? v.claims;
+  const interpretive = v.interpretive_claims ?? 0;
+  const supportedRatio = v.supported_ratio ?? (
+    verifiable > 0 ? (v.verified + v.partially_verified) / verifiable : null
+  );
+  const methods = Object.entries(v.verification_methods ?? {});
+  const methodLabels: Record<string, string> = {
+    model: '모델 판정', exact_match: '원문 일치', similarity_exact: '수치 포함 유사 일치',
+    similarity_fallback: '유사도 보조', legacy_unknown: '이전 기록',
+  };
+  return <Details id="review-quality" title="딥리뷰 상태·검증" aside={`대화에서 시작 ${fmt(reviews.started)}건`}>
     {reviews.started === 0 ? <p className="conversation-caption">선택 기간에 대화에서 시작한 리뷰가 없습니다.</p> : <>
       <dl className="admin-facts">
         <div><dt>시작</dt><dd>{fmt(reviews.started)}건</dd></div>
         <div><dt>빠른 · 정밀</dt><dd>{fmt(reviews.by_mode.fast)} · {fmt(reviews.by_mode.full)} (정밀 {pct(ratio(reviews.by_mode.full, reviews.started))})</dd></div>
-        <div><dt>리뷰 결과</dt><dd>완료 {fmt(reviews.outcomes.completed)} · 실패 {fmt(reviews.outcomes.failed)} · 진행 {fmt(reviews.outcomes.running)} · 알 수 없음 {fmt(reviews.outcomes.unknown)}</dd></div>
+        <div><dt>리뷰 결과</dt><dd>완료 {fmt(reviews.outcomes.completed)} · 실패 {fmt(reviews.outcomes.failed)} · 중단 {fmt(reviews.outcomes.interrupted ?? 0)} · 진행 {fmt(reviews.outcomes.running)} · 알 수 없음 {fmt(reviews.outcomes.unknown)}</dd></div>
         <div><dt>주장 검증</dt><dd>{v.sessions_with_claims === 0
           ? '정밀 리뷰 검증 기록이 아직 없습니다'
-          : `주장 ${fmt(v.claims)} · 확인 ${fmt(v.verified)} · 부분 ${fmt(v.partially_verified)} · 미확인 ${fmt(v.unverified)} · 불일치 ${fmt(v.contradicted)} · 확인율 ${pct(v.verified_ratio)}`}</dd></div>
+          : `검증 가능 ${fmt(verifiable)} · 해석 ${fmt(interpretive)} · 완전 확인 ${fmt(v.verified)} · 부분 ${fmt(v.partially_verified)} · 미확인 ${fmt(v.unverified)} · 불일치 ${fmt(v.contradicted)}`}</dd></div>
+        <div><dt>확인률</dt><dd>완전 {pct(v.verified_ratio)} · 부분 포함 {pct(supportedRatio)}</dd></div>
+        {methods.length > 0 && <div><dt>판정 방법</dt><dd>{methods.map(([method, count]) => `${methodLabels[method] ?? method} ${fmt(count)}`).join(' · ')}</dd></div>}
       </dl>
-      <p className="conversation-caption">실패 기록은 영구 보관되지 않아 서버 재시작 뒤 실패와 기록 유실을 구분할 수 없는 리뷰는 ‘알 수 없음’으로 표시합니다.</p>
+      <p className="conversation-caption">완전 확인률은 해석적 주장을 제외한 검증 가능 주장만 분모로 사용합니다. 근거 연결 상태이며 답변 전체의 의미 정확도나 과학적 진실성을 뜻하지 않습니다.</p>
       {reviews.mode_missing > 0 && <p className="conversation-caption">모드 기록이 없는 이전 리뷰 {fmt(reviews.mode_missing)}건은 빠른 리뷰로 집계합니다.</p>}
     </>}
   </Details>;
@@ -168,6 +225,7 @@ function Body({ stats }: { stats: AdminConversationStats }) {
           <p className="conversation-caption">유형이 기록된 응답만 포함합니다. 유형이 없는 중단·취소가 있어 전체 응답 수와 합계가 다를 수 있습니다.</p>
         </> : <p className="conversation-caption">유형이 기록된 응답이 없습니다.</p>}
       </Details>
+      <AnswerQuality stats={stats} />
       <ReviewDetails reviews={stats.reviews} />
       <Details title="집계 기준" aside="모집단·비율·상태 정의">
         <ul className="conversation-method">
@@ -175,6 +233,8 @@ function Body({ stats }: { stats: AdminConversationStats }) {
           <li>문제 응답률 = (실패 + 중단) ÷ (완료 + 실패 + 중단). 취소와 진행 중은 분모에서 제외하고, 분모가 없으면 —로 표시합니다.</li>
           <li>중단은 서버 재시작 때 처리 중이던 응답, 취소는 새 사용자 메시지로 대체된 응답입니다. 진행 중은 저장된 상태이며 실시간 처리 여부를 보장하지 않습니다.</li>
           <li>선택 기간의 새 대화는 {fmt(stats.totals.conversations)}개입니다. 생성일 기준이므로 일별 표의 ‘이용한 대화’와 다릅니다.</li>
+          <li>사용자가 명시한 자료 ID를 다음 질문 전까지의 마지막 응답에 연결된 자료 ID와 비교합니다. 질문·답변 원문은 관리자 집계에 포함하지 않습니다.</li>
+          <li>조건 충족률은 검색 단계 모델이 저장한 판정을 다시 집계한 값이며, 별도 평가자나 사람 검토의 정확도 점수가 아닙니다.</li>
         </ul>
       </Details>
     </div>
@@ -186,7 +246,7 @@ export default function AdminConversationsTab({ days, onDays }: { days: AdminWin
   const win = conversations.data?.window;
   return <article className="admin-dashboard visits-report admin-tabview admin-conversations" aria-labelledby="admin-conversations-title" aria-busy={conversations.loading}>
     <AdminTabHeader id="admin-conversations-title" title="대화"
-      range={win ? `${kstDay(win.start)} — ${kstDay(win.end)} · KST` : null}
+      range={win ? `${kstDay(win.start)} — ${kstDay(win.end)} · 한국 시간` : null}
       days={days} onDays={onDays} />
     <BlockBody block={conversations} label="대화 통계">{(stats) => <Body key={days} stats={stats} />}</BlockBody>
   </article>;

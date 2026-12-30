@@ -1,3 +1,4 @@
+import { paperQuestion } from '../utils/blogPaperReference';
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import ReactMarkdown, { type Options as MarkdownOptions } from 'react-markdown';
@@ -6,12 +7,19 @@ import remarkMath from 'remark-math';
 import rehypeRaw from 'rehype-raw';
 import rehypeSlug from 'rehype-slug';
 import rehypeKatex from 'rehype-katex';
+import rehypeKoreanStrong from '../utils/rehypeKoreanStrong';
+import rehypeFigureSizes from '../utils/rehypeFigureSizes';
 import './BlogPage.css';
 import SEOHead from './SEOHead';
-import BlogTableOfContents, { BODY_TOC_HEADINGS } from './BlogTableOfContents';
+import BlogTableOfContents from './BlogTableOfContents';
+import { BODY_TOC_HEADINGS } from './blogToc';
 import ThemeToggle from './ThemeToggle';
+import { useOptionalAuth } from '../contexts/AuthContext';
 import {
   SITE_URL,
+  BLOG_TITLE,
+  BLOG_DESCRIPTION,
+  CATEGORY_SEO,
   blogCanonical,
   blogReadingCanonical,
   blogPostingGraph,
@@ -254,9 +262,6 @@ function CategoryBadge({ category }: { category?: string }) {
 
 // ── Helpers ───────────────────────────────────────────────────────────
 
-const BLOG_TITLE = 'Jiphyeonjeon Blog - Paper Research Notes';
-const BLOG_DESCRIPTION = 'Research writeups, experiments, and product notes from Jiphyeonjeon.';
-
 function formatDate(isoString: string): string {
   try {
     return new Date(isoString).toLocaleDateString('en-US', {
@@ -364,6 +369,8 @@ const EMPTY_FORM: EditorForm = {
 
 function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   const navigate = useNavigate();
+  const auth = useOptionalAuth();
+  const isAuthenticated = auth?.isAuthenticated ?? false;
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -394,6 +401,8 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   ), [selectedPost, isDeepReading]);
   useEffect(() => () => { editorRequestRef.current += 1; }, [location.key]);
   const [loading, setLoading] = useState(!initialSeed);
+  // False while only the newest page is on screen; tag counts wait for the rest.
+  const [listComplete, setListComplete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // True only when the API definitively said the post is gone (404/410).
   const [postNotFound, setPostNotFound] = useState(false);
@@ -417,7 +426,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   const [searchInput, setSearchInput] = useState(initialQuery);
   const [query, setQuery] = useState(initialQuery.trim());
   const [searchResults, setSearchResults] = useState<BlogPost[] | null>(null);
-  const [searching, setSearching] = useState(false);
+  const [searching, setSearching] = useState(Boolean(initialQuery.trim()));
   // Hero carousel position. Manual only — no autoplay, so there is no timer to
   // pause for prefers-reduced-motion and nothing moves under a reader's focus.
   const [heroIndex, setHeroIndex] = useState(0);
@@ -446,44 +455,68 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   // state every reset returns to: an index pointing at a row that a new query
   // or a page change swapped out must never stay selectable.
   const [activeIndex, setActiveIndex] = useState(-1);
-  // The overlay scrolls its own results column, not the window.
-  // The overlay, not the results list, is the scrolling box (overflow-y on
-  // .blog-search-overlay), so paging has to reset that element's scrollTop.
-  const searchOverlayRef = useRef<HTMLDivElement>(null);
-
   // ── Data fetching ──────────────────────────────────────────────────
 
   const listRequestId = useRef(0);
+  // Read when the first response lands, not tracked: paging must not refetch.
+  const requested = useRef({ page: 1, hash: '' });
+  useEffect(() => {
+    requested.current = { page: Math.max(1, Number(searchParams.get('page')) || 1), hash: location.hash };
+  }, [searchParams, location.hash]);
   const loadPosts = useCallback(async () => {
     const requestId = ++listRequestId.current;
     setLoading(true);
+    setListComplete(false);
     setError(null);
-    try {
-      // Fetch the full set (both categories) so the segmented control can
-      // show accurate counts and switch tabs client-side without refetching.
-      // With ?tag= the server narrows it first; the category tabs then filter
-      // that already-narrowed set client-side, exactly as before.
-      const collected: BlogPost[] = [];
-      for (let page = 1; ; page += 1) {
-        const { data } = await fetchBlogPosts(tagFilter || undefined, undefined, page, 100);
-        if (requestId !== listRequestId.current) return;
-        if (!Array.isArray(data?.posts) || data.page !== page
-          || !Number.isInteger(data.pages) || data.pages < page) {
-          throw new Error('Invalid blog pagination response.');
-        }
-        collected.push(...data.posts);
-        if (page === data.pages) break;
+    let shown = false;
+    // Fetch the full set (both categories): series covers and tag counts read
+    // every post. With ?tag= the server narrows it first.
+    const fetchPage = async (page: number) => {
+      const { data } = await fetchBlogPosts(tagFilter || undefined, undefined, page, 100);
+      if (!Array.isArray(data?.posts) || data.page !== page
+        || !Number.isInteger(data.pages) || data.pages < page) {
+        throw new Error('Invalid blog pagination response.');
       }
-      setPosts(collected);
+      return data as { posts: BlogPost[]; pages: number };
+    };
+    try {
+      const first = await fetchPage(1);
+      if (requestId !== listRequestId.current) return;
+      // Paint now only if the older posts cannot change what is on screen: the
+      // hub has its rows and a full pager window from these alone. Otherwise a
+      // sparse category would flash "no posts" and ?page=40 the wrong page.
+      // A #fragment is scrolled to once, so its target must not move afterwards;
+      // on narrow screens the tag card still to come sits above the series shelf.
+      const inHub = initialCategory
+        ? first.posts.filter((p) => normalizeCategory(p.category) === initialCategory)
+        : first.posts;
+      const { page, hash } = requested.current;
+      if (!hash && inHub.length >= (page + PAGE_WINDOW) * PAGE_SIZE) {
+        shown = true;
+        setPosts(first.posts);
+        setLoading(false);
+      }
+      const older = (await Promise.all(
+        Array.from({ length: first.pages - 1 }, (_, i) => fetchPage(i + 2)),
+      )).flatMap((data) => data.posts);
+      if (requestId !== listRequestId.current) return;
+      // Append rather than replace: an admin may have edited the painted rows.
+      setPosts((prev) => {
+        const base = shown ? prev : first.posts;
+        const seen = new Set(base.map((p) => p.id));
+        return [...base, ...older.filter((p) => !seen.has(p.id))];
+      });
+      setListComplete(true);
     } catch (err: unknown) {
       if (requestId !== listRequestId.current) return;
       setError(getErrorMessage(err, 'Failed to load posts.'));
-      // Fall back to empty list so UI is usable
-      setPosts([]);
+      // Never present a truncated list as the whole one, but do not take away
+      // rows a reader already has either.
+      if (!shown) setPosts([]);
     } finally {
       if (requestId === listRequestId.current) setLoading(false);
     }
-  }, [tagFilter]);
+  }, [tagFilter, initialCategory]);
 
   // Debounce typing, then publish the query and mirror it to ?q=. Replace rather
   // than push so the back button doesn't step through every keystroke.
@@ -491,6 +524,11 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
     const next = searchInput.trim();
     if (next === query) return;
     const timer = setTimeout(() => {
+      setSearchPage(1);
+      setActiveIndex(-1);
+      setSearchResults(null);
+      setSearchError(null);
+      setSearching(Boolean(next));
       setQuery(next);
       setSearchParams(next ? { q: next } : {}, { replace: true });
     }, 300);
@@ -503,8 +541,12 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
     setSearchOpen(false);
     setSearchInput('');
     setQuery('');
+    setSearchResults(null);
+    setSearching(false);
+    setSearchError(null);
+    setSearchPage(1);
     // Reopening starts with nothing selected even when the query was already
-    // empty, which leaves the [query] reset below with nothing to fire on.
+    // empty and no debounced query transition will run.
     setActiveIndex(-1);
     setSearchParams({}, { replace: true });
     searchTriggerRef.current?.focus();
@@ -552,15 +594,9 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   // content), so an active query is always a server round-trip.
   useEffect(() => {
     if (slug) return;
-    if (!query) {
-      setSearchResults(null);
-      setSearching(false);
-      setSearchError(null);
-      return;
-    }
+    if (!query) return;
     // `cancelled` also drops a stale response that resolves after a newer one.
     let cancelled = false;
-    setSearching(true);
     fetchBlogPosts(undefined, undefined, 1, 20, query)
       .then((response) => {
         if (cancelled) return;
@@ -582,14 +618,6 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
       cancelled = true;
     };
   }, [query, slug]);
-
-  // A new query always starts at page 1 — including the '' a close sets, so
-  // reopening the overlay lands at the top too. Everything else is covered by
-  // the clamp in the overlay itself.
-  useEffect(() => {
-    setSearchPage(1);
-    setActiveIndex(-1);
-  }, [query]);
 
   // ── Category filtering ─────────────────────────────────────────────
 
@@ -626,7 +654,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
     () => (heroPosts.length ? recentPosts.slice(3, 8) : []),
     [heroPosts, recentPosts],
   );
-  const topTags = useMemo(() => mergedTagCounts(posts).slice(0, 8), [posts]);
+  const topTags = useMemo(() => (listComplete ? mergedTagCounts(posts).slice(0, 8) : []), [posts, listComplete]);
 
   useEffect(() => {
     if (slug) return;
@@ -937,7 +965,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
               aria-label="블로그 글 검색"
               onClick={() => setSearchOpen(true)}
             >
-              검색
+              글 검색
               {/* The shortcut is advertised, not just implemented — a pill with
                   no hint is an icon button that got wider. Reads "Ctrl K" on
                   every platform: Cmd+K works too, but a second string means a
@@ -945,9 +973,13 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
               <kbd className="blog-search-kbd" aria-hidden="true">Ctrl K</kbd>
             </button>
           )}
-          <button className="blog-nav-btn blog-nav-btn-active">Blog</button>
-          <button className="blog-nav-btn" onClick={() => navigate('/')}>Search</button>
-          <button className="blog-nav-btn" onClick={() => navigate('/mypage')}>My Page</button>
+          <button className="blog-nav-btn blog-nav-btn-active">블로그</button>
+          <button className="blog-nav-btn" onClick={() => navigate('/')}>논문 찾기</button>
+          {isAuthenticated ? (
+            <button className="blog-nav-btn" onClick={() => navigate('/mypage?library=history')}>내 연구</button>
+          ) : (
+            <button className="blog-nav-btn" onClick={() => auth?.setShowLoginModal(true)}>로그인</button>
+          )}
           <ThemeToggle />
         </div>
       </div>
@@ -1012,9 +1044,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
 
   const renderSearchOverlay = () => {
     const results = searchResults ?? [];
-    // The render that publishes a new `query` runs before the effect that sets
-    // `searching`, so without waiting for a landed response the empty state
-    // flashes for one frame — and the aria-live count announces a stale 0.
+    // A response is settled only after the active query has landed.
     const settled = searchResults !== null && !searching;
     const searchPageCount = Math.max(1, Math.ceil(results.length / PAGE_SIZE));
     // Clamped, not trusted: a stale page 4 against a 2-result response would
@@ -1066,7 +1096,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
       // scrollTop assignment lands every time. Instant is the better feel here
       // anyway; the page's contents swap under you, so animating the gap
       // between them only draws out a jump you cannot follow.
-      const box = searchOverlayRef.current;
+      const box = document.querySelector<HTMLElement>('.blog-search-overlay');
       if (box) box.scrollTop = 0;
     };
     return (
@@ -1077,7 +1107,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
       // takeover, so every stray click lands on it. That handler is why a shared
       // /blog?q=… link looked like it never opened — one click closed it and
       // wiped ?q= from the URL. Escape and the × button are the ways out.
-      <div className="blog-search-overlay" ref={searchOverlayRef}>
+      <div className="blog-search-overlay">
         <div className="blog-search-panel" role="dialog" aria-modal="true" aria-label="글 검색 창">
           <div className="blog-search-topbar">
             <span className="blog-search-brand">
@@ -1447,7 +1477,10 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
                     alt=""
                     width={520}
                     height={280}
-                    loading="lazy"
+                    // Only the first slide is on screen at load; the server
+                    // preloads this same URL (routers/seo.py::_hero_preload).
+                    loading={i === 0 ? 'eager' : 'lazy'}
+                    fetchPriority={i === 0 ? 'high' : 'auto'}
                     decoding="async"
                     onError={(e) => { e.currentTarget.parentElement!.style.display = 'none'; }}
                   />
@@ -1675,76 +1708,91 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
     const displayedPost = readingPost!;
     const paperReference = extractPrimaryPaperReference(selectedPost);
     const paperViewerHref = paperReference ? buildPaperViewerHref(paperReference) : null;
+    const dek = leadingH1Text(displayedPost.content);
 
     return (
-      <div className="blog-detail" data-reading-view={isDeepReading ? 'deep' : 'default'}>
-        <button className="blog-detail-back" onClick={closeDetail}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14">
+      <article className="blog-detail" data-reading-view={isDeepReading ? 'deep' : 'default'}>
+        <button type="button" className="blog-detail-back" onClick={closeDetail}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14" aria-hidden="true">
             <line x1="19" y1="12" x2="5" y2="12" />
             <polyline points="12 19 5 12 12 5" />
           </svg>
           Back to Blog
         </button>
 
-        <div className="blog-detail-meta">
-          <CategoryBadge category={selectedPost.category} />
-          <span className="blog-card-dot" aria-hidden="true" />
-          <span className="blog-detail-author">{selectedPost.author}</span>
-          <span className="blog-card-dot" aria-hidden="true" />
-          <span>{formatDate(selectedPost.created_at)}</span>
-          <span className="blog-card-dot" aria-hidden="true" />
-          <span>{displayedPost.reading_time_min} min read</span>
-          {hasDeepContent && (
-            <>
-              <span className="blog-detail-reading-mode" aria-live="polite">
-                {isDeepReading ? '상세 읽기' : '쉬운 읽기'}
-              </span>
-              <Link
-                className="blog-detail-pdf-link blog-detail-reading-link"
-                to={`/blog/${selectedPost.slug}${isDeepReading ? '' : '?view=deep'}`}
-                aria-label={`${selectedPost.title} ${isDeepReading ? '쉬운 읽기' : '상세 읽기'}`}
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14" aria-hidden="true">
-                  <path d="M4 4h6a2 2 0 0 1 2 2v15a3 3 0 0 0-3-3H4z" />
-                  <path d="M20 4h-6a2 2 0 0 0-2 2v15a3 3 0 0 1 3-3h5z" />
-                </svg>
-                {isDeepReading ? '쉬운 읽기' : '상세 읽기'}
-              </Link>
-            </>
-          )}
-          {paperViewerHref && (
-            <a className="blog-detail-pdf-link" href={paperViewerHref} aria-label={`${paperReference?.title ?? selectedPost.title} PDF 보기`}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14" aria-hidden="true">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-                <line x1="16" y1="13" x2="8" y2="13" />
-                <line x1="16" y1="17" x2="8" y2="17" />
-              </svg>
-              PDF 보기
-            </a>
-          )}
-        </div>
-
-        <h1 className="blog-detail-title">{selectedPost.title}</h1>
-
-        {(() => {
-          const dek = leadingH1Text(displayedPost.content);
-          return dek && dek !== selectedPost.title ? (
+        <header>
+          <h1 className="blog-detail-title">{selectedPost.title}</h1>
+          {dek && dek !== selectedPost.title && (
             <h2 className="blog-detail-dek">{dek}</h2>
-          ) : null;
-        })()}
+          )}
+          {selectedPost.excerpt && (
+            <p className="blog-detail-lead">{selectedPost.excerpt}</p>
+          )}
 
-        {selectedPost.tags.length > 0 && (
-          <div className="blog-detail-tags">
-            {selectedPost.tags.map((tag) => (
-              <span key={tag} className="blog-tag">{tag}</span>
-            ))}
+          <div className="blog-detail-meta">
+            <div className="blog-detail-byline">
+              <CategoryBadge category={selectedPost.category} />
+              <span className="blog-detail-author">{selectedPost.author}</span>
+              <time dateTime={selectedPost.created_at}>{formatDate(selectedPost.created_at)}</time>
+              <span>{displayedPost.reading_time_min} min read</span>
+            </div>
+            {(hasDeepContent || paperViewerHref || paperReference?.title) && (
+              <div className="blog-detail-actions">
+                {hasDeepContent && (
+                  <>
+                    <span className="blog-detail-reading-mode" aria-live="polite">
+                      {isDeepReading ? '상세 읽기' : '쉬운 읽기'}
+                    </span>
+                    <Link
+                      className="blog-detail-pdf-link blog-detail-reading-link"
+                      to={`/blog/${selectedPost.slug}${isDeepReading ? '' : '?view=deep'}`}
+                      aria-label={`${selectedPost.title} ${isDeepReading ? '쉬운 읽기' : '상세 읽기'}`}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14" aria-hidden="true">
+                        <path d="M4 4h6a2 2 0 0 1 2 2v15a3 3 0 0 0-3-3H4z" />
+                        <path d="M20 4h-6a2 2 0 0 0-2 2v15a3 3 0 0 1 3-3h5z" />
+                      </svg>
+                      {isDeepReading ? '쉬운 읽기' : '상세 읽기'}
+                    </Link>
+                  </>
+                )}
+                {paperViewerHref && (
+                  <a className="blog-detail-pdf-link" href={paperViewerHref} aria-label={`${paperReference?.title ?? selectedPost.title} PDF 보기`}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14" aria-hidden="true">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                      <polyline points="14 2 14 8 20 8" />
+                      <line x1="16" y1="13" x2="8" y2="13" />
+                      <line x1="16" y1="17" x2="8" y2="17" />
+                    </svg>
+                    PDF 보기
+                  </a>
+                )}
+                {paperReference?.title && (
+                  <button
+                    type="button"
+                    className="blog-detail-pdf-link blog-detail-question-link"
+                    onClick={() => navigate('/', { state: {
+                      researchDraft: paperQuestion(paperReference),
+                    } })}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14" aria-hidden="true">
+                      <path d="M4 19.5V4.5A2.5 2.5 0 0 1 6.5 2h11A2.5 2.5 0 0 1 20 4.5v10a2.5 2.5 0 0 1-2.5 2.5H9l-5 4z" />
+                    </svg>
+                    이 논문으로 질문 작성
+                  </button>
+                )}
+              </div>
+            )}
           </div>
-        )}
 
-        {selectedPost.excerpt && (
-          <p className="blog-detail-lead">{selectedPost.excerpt}</p>
-        )}
+          {selectedPost.tags.length > 0 && (
+            <div className="blog-detail-tags">
+              {selectedPost.tags.map((tag) => (
+                <span key={tag} className="blog-tag">{tag}</span>
+              ))}
+            </div>
+          )}
+        </header>
 
         {(() => {
           const seriesId = seriesOf(selectedPost.slug);
@@ -1766,7 +1814,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
         <div className="blog-detail-content">
           <ReactMarkdown
             remarkPlugins={BLOG_REMARK_PLUGINS}
-            rehypePlugins={[rehypeRaw, rehypeSlug, rehypeKatex]}
+            rehypePlugins={[rehypeRaw, [rehypeFigureSizes, selectedPost.figure_sizes], rehypeKoreanStrong, rehypeSlug, rehypeKatex]}
           >
             {normalizeBlogMarkdown(displayedPost.content)}
           </ReactMarkdown>
@@ -1802,7 +1850,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
             </button>
           </div>
         )}
-      </div>
+      </article>
     );
   };
 
@@ -1982,9 +2030,11 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   const seoTitle = seoMeta
     ? seoMeta.title + readingLabel
     : initialCategory
-      ? `${CATEGORY_META[initialCategory].label} | Jiphyeonjeon Blog`
+      ? CATEGORY_SEO[initialCategory].title
       : BLOG_TITLE;
-  const seoDescription = seoMeta ? seoMeta.description : BLOG_DESCRIPTION;
+  const seoDescription = seoMeta
+    ? seoMeta.description
+    : initialCategory ? CATEGORY_SEO[initialCategory].description : BLOG_DESCRIPTION;
   const hasSlugError = Boolean(slug && view === 'detail' && !loading && !seoPost && postNotFound);
   const seoRobots = hasSlugError || seoPost?.published === false || (categoryView && (query || tagFilter))
     ? 'noindex,nofollow'
@@ -2001,7 +2051,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
       : listCanonical;
   const seoLocale = seoPost
     ? localeFor(detectLang(`${seoPost.title} ${seoPost.content || seoPost.excerpt || ''}`))
-    : undefined;
+    : 'ko_KR';
 
   // Preserve the server-rendered head until a requested article is resolved.
   // A pending/failed API call cannot determine a detailed URL's canonical.

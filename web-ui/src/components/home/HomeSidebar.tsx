@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import ThemeToggle from '../ThemeToggle';
 import { useAuth } from '../../contexts/AuthContext';
 import { fetchMyConversations } from '../../api/conversations';
 import { fetchCurricula } from '../../api/curriculum';
@@ -10,11 +11,12 @@ import { Icon, Row, type IconName } from './HomeRow';
 import { groupOf, HISTORY_GROUPS, relativeLabel, type HistoryGroup } from './homeTime';
 import { readRecentSearches } from './recentSearches';
 import { userInitials } from './userInitials';
+import './Workspace.css';
 
 interface HomeSidebarProps {
-  /** "새 대화": the home resets its composer, other pages go home. */
+  /** "새 연구 시작": the home resets its composer, other pages go home. */
   onNew: () => void;
-  /** Runs a remembered search again (fallback rows, before any conversation exists). */
+  /** Offer a recent query for editing when the conversation list is empty. */
   onAsk: (query: string) => void;
   /** Conversation shown beside the sidebar, highlighted in the list. */
   activeConversationId?: string;
@@ -22,6 +24,8 @@ interface HomeSidebarProps {
   activeConversationTitle?: string;
   /** The home already fetches these; given here, the sidebar skips its own request. */
   reviewSessions?: ReviewSessionSummary[];
+  conversationList?: ConversationSummary[];
+  sampleLinks?: ReactNode;
 }
 
 interface HistoryItem {
@@ -64,15 +68,20 @@ function HomeSidebar({
   activeConversationId,
   activeConversationTitle,
   reviewSessions: givenSessions,
+  conversationList,
+  sampleLinks,
 }: HomeSidebarProps) {
   const { isAuthenticated, userRole, setShowLoginModal, logout } = useAuth();
   const username = readUsername();
-  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [fetchedThreads, setConversations] = useState<ConversationSummary[]>([]);
+  const conversations = conversationList ?? fetchedThreads;
   const [fetchedSessions, setFetchedSessions] = useState<ReviewSessionSummary[]>([]);
   const reviewSessions = givenSessions ?? fetchedSessions;
   const fetchSessions = givenSessions === undefined;
   const [curricula, setCurricula] = useState<CurriculumSummary[]>([]);
   const [recentSearches] = useState(readRecentSearches);
+  const [folded, setFolded] = useState(false);
+  const sidebarRef = useRef<HTMLElement>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const newButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -81,7 +90,7 @@ function HomeSidebar({
   useEffect(() => {
     if (!isAuthenticated) return undefined;
     const controller = new AbortController();
-    fetchMyConversations(20, controller.signal)
+    if (!conversationList) fetchMyConversations(20, controller.signal)
       .then(list => { if (!controller.signal.aborted) setConversations(list); })
       .catch(() => { /* recent searches stand in */ });
     if (fetchSessions) {
@@ -94,7 +103,7 @@ function HomeSidebar({
       .then(response => { if (!controller.signal.aborted) setCurricula((response.curricula ?? []).filter(course => !course.is_preset)); })
       .catch(() => { /* empty state */ });
     return () => controller.abort();
-  }, [isAuthenticated, fetchSessions]);
+  }, [isAuthenticated, fetchSessions, conversationList]);
 
   const closeDrawer = () => {
     setDrawerOpen(false);
@@ -103,15 +112,28 @@ function HomeSidebar({
 
   useEffect(() => {
     if (!drawerOpen) return undefined;
+    const drawer = sidebarRef.current;
+    const menuButton = menuButtonRef.current;
+    const siblings = [...(drawer?.parentElement?.children ?? [])]
+      .filter((el): el is HTMLElement => el instanceof HTMLElement && el !== drawer && !el.matches('.home-scrim'));
+    const background = siblings.filter(el => !el.inert);
+    background.forEach(el => { el.inert = true; });
     newButtonRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setDrawerOpen(false);
-        menuButtonRef.current?.focus();
       }
     };
     document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
+    const desktop = window.matchMedia?.('(min-width: 861px)');
+    const onChange = () => { if (desktop?.matches) setDrawerOpen(false); };
+    desktop?.addEventListener?.('change', onChange);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      desktop?.removeEventListener?.('change', onChange);
+      background.forEach(el => { el.inert = false; });
+      if (!desktop?.matches) menuButton?.focus();
+    };
   }, [drawerOpen]);
 
   const grouped = useMemo(() => {
@@ -121,7 +143,7 @@ function HomeSidebar({
         kind: '대화',
         label: (item.id === activeConversationId && activeConversationTitle) || item.title,
         at: item.updated_at,
-        to: `/c/${item.id}`,
+        to: `/c/${encodeURIComponent(item.id)}`,
       }))
       : recentSearches.map(item => ({
         key: `search:${item.query}`,
@@ -137,7 +159,7 @@ function HomeSidebar({
       at: session.created_at,
       status: REVIEW_STATUS_LABEL[session.status] ?? session.status,
       statusKey: reviewStatusKey(session.status),
-      to: '/mypage',
+      to: `/mypage?review=${encodeURIComponent(session.session_id)}`,
     }));
     const items = [...threads, ...reviews].sort((left, right) => (
       new Date(right.at).getTime() - new Date(left.at).getTime()
@@ -149,6 +171,10 @@ function HomeSidebar({
 
   return (
     <>
+      <button type="button" className="ws-fold" aria-label={folded ? '사이드바 열기' : '사이드바 접기'}
+        aria-expanded={!folded} aria-controls="home-sidebar" onClick={() => setFolded(!folded)}>
+        <Icon name="panel" />
+      </button>
       <button
         type="button"
         className="home-menu-btn"
@@ -165,7 +191,14 @@ function HomeSidebar({
       </button>
       <div className="home-scrim" hidden={!drawerOpen} onClick={closeDrawer} />
 
-      <nav className={`home-sidebar${drawerOpen ? ' is-open' : ''}`} id="home-sidebar" aria-label="내 기록">
+      <nav ref={sidebarRef} className={`home-sidebar${drawerOpen ? ' is-open' : ''}`} id="home-sidebar" aria-label="내 기록">
+        <div className="ws-brand">
+          <Link to="/" onClick={() => setDrawerOpen(false)} aria-label="집현전 홈">
+            <img src="/Jiphyeonjeon_llama.webp" alt="" width={36} height={36} />
+            Jiphyeonjeon
+          </Link>
+          <button type="button" aria-label="기록 닫기" onClick={closeDrawer}>×</button>
+        </div>
         <button
           type="button"
           className="home-btn home-btn-outline"
@@ -175,11 +208,21 @@ function HomeSidebar({
           <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14">
             <path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
           </svg>
-          새 대화
+          새 연구 시작
         </button>
 
-        {/* History scrolls between the fixed 새 대화 button and the pinned account footer. */}
+        {/* History scrolls between the fixed 새 연구 시작 button and the pinned account footer. */}
         <div className="home-sidebar-scroll">
+          <div className="ws-links">
+            {isAuthenticated && <>
+              <Link to="/mypage?library=history" onClick={() => setDrawerOpen(false)}><Icon name="library" />내 연구</Link>
+              <Link to="/mypage?library=saved" onClick={() => setDrawerOpen(false)}><Icon name="bookmark" />저장한 논문</Link>
+            </>}
+            <Link to="/blog"><Icon name="book" />블로그</Link>
+            {(activeConversationId || conversationList) && <Link to="/ko/introduce/"><Icon name="info" />서비스 소개</Link>}
+            {userRole === 'admin' && isAuthenticated && <Link to="/admin"><Icon name="user" />관리자</Link>}
+          </div>
+          {sampleLinks}
           {isAuthenticated && grouped.length === 0 && (
             <p className="home-empty">아직 기록이 없어요. 첫 질문이 여기에 쌓입니다. <kbd>/</kbd> 키로 입력창에 바로 갈 수 있어요.</p>
           )}
@@ -221,6 +264,7 @@ function HomeSidebar({
               </ul>
             </section>
           )}
+          <img src="/research-landscape.svg" alt="" className="ws-landscape" />
         </div>
 
         {isAuthenticated ? (
@@ -237,7 +281,7 @@ function HomeSidebar({
                 <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14">
                   <path d="M8 5.75a2.25 2.25 0 1 0 0 4.5 2.25 2.25 0 0 0 0-4.5zM8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M3.6 12.4l1.05-1.05M11.35 4.65l1.05-1.05" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
                 </svg>
-                설정
+                내 연구 보관함
               </Link>
               <button type="button" onClick={logout}>
                 <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14">
@@ -245,12 +289,16 @@ function HomeSidebar({
                 </svg>
                 로그아웃
               </button>
+              <ThemeToggle />
             </div>
           </div>
         ) : (
           <div className="home-signin">
             <p>로그인하면 대화가 저장돼요</p>
-            <button type="button" className="home-btn" onClick={() => setShowLoginModal(true)}>로그인</button>
+            <div className="ws-signin-actions">
+              <button type="button" className="home-btn" onClick={() => { setDrawerOpen(false); setShowLoginModal(true); }}>로그인</button>
+              <ThemeToggle />
+            </div>
           </div>
         )}
       </nav>

@@ -158,6 +158,7 @@ describe('search API cancellation signals', () => {
 describe('SearchPage result ordering', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    sessionStorage.clear();
     authState.isAuthenticated = true;
     HTMLElement.prototype.scrollIntoView = vi.fn();
     vi.mocked(useDeepReview).mockReturnValue({
