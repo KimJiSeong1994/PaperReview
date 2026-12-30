@@ -42,6 +42,7 @@ KST = dt.timezone(dt.timedelta(hours=9))
 _INTENT_ORDER = (
     "chat", "clarify", "search", "answer", "review", "open_pdf",
     "highlight_pdf", "answer_from_bookmarks", "answer_from_review",
+    "answer_from_document",
 )
 _SESSION_ID = re.compile(r"review_\d{8}_\d{6}_[0-9a-f]{8}")
 _CLAIM_STATUSES = ("verified", "partially_verified", "unverified", "contradicted")
