@@ -1446,7 +1446,10 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
                     alt=""
                     width={520}
                     height={280}
-                    loading="lazy"
+                    // Only the first slide is on screen at load; the server
+                    // preloads this same URL (routers/seo.py::_hero_preload).
+                    loading={i === 0 ? 'eager' : 'lazy'}
+                    fetchPriority={i === 0 ? 'high' : 'auto'}
                     decoding="async"
                     onError={(e) => { e.currentTarget.parentElement!.style.display = 'none'; }}
                   />

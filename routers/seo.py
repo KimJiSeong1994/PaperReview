@@ -2006,8 +2006,22 @@ async def blog_post_ssr(
     )
 
 
+def _hero_preload(published: list[dict]) -> str:
+    """Preload the first hero slide's image, which JS only finds after the list API.
+
+    Mirrors BlogPage.tsx: a hero needs three posts, its first slide is the newest
+    one, and ``figureSrc`` asks for a 640px copy. Goes after the list markup, not
+    in ``<head>``, where it competes with the HTML and CSS for the first text paint.
+    """
+    cover = _effective_thumbnail(published[0]) if len(published) >= 3 else None
+    if not cover or not cover.startswith("/api/blog/figures/"):
+        return ""
+    href = html.escape(f"{cover}{'&' if '?' in cover else '?'}w=640", quote=True)
+    return f'<link rel="preload" as="image" href="{href}">'
+
+
 @router.api_route("/blog", methods=["GET", "HEAD"], response_class=HTMLResponse)
-async def blog_index_ssr() -> HTMLResponse:
+async def blog_index_ssr(tag: str | None = None) -> HTMLResponse:
     """Server-render the blog index with links to every published post."""
     with _posts_lock:
         posts = _load_posts()
@@ -2062,9 +2076,11 @@ async def blog_index_ssr() -> HTMLResponse:
         og_type="website",
         image=OG_DEFAULT_IMAGE,
         json_ld=_blog_index_graph(published),
-        article_html=body,
+        # ?tag= narrows the client's list, so its hero is a different post.
+        article_html=body + ("" if tag else _hero_preload(published)),
         lang="ko",
         locale="ko_KR",
+        stylesheets=_series_stylesheets("src/components/BlogPage.tsx"),
     )
     return HTMLResponse(content=document, status_code=200)
 
@@ -2154,12 +2170,13 @@ async def blog_series_ssr(series_id: str) -> HTMLResponse:
 
 
 @router.api_route("/blog/category/{category}", methods=["GET", "HEAD"], response_class=HTMLResponse)
-async def blog_category_ssr(category: str) -> HTMLResponse:
+async def blog_category_ssr(category: str, tag: str | None = None) -> HTMLResponse:
     """Server-render an indexable category hub (paper-review / engineering).
 
     Unknown categories 404. An empty (but valid) category is served ``noindex``
     so a thin hub is not indexed until it has posts.
     """
+    stylesheets = _series_stylesheets("src/components/BlogPage.tsx")
     meta = BLOG_CATEGORIES.get(category)
     if meta is None:
         body = '<div class="blog-container"><p>Category not found.</p></div>'
@@ -2172,6 +2189,7 @@ async def blog_category_ssr(category: str) -> HTMLResponse:
             json_ld=None,
             article_html=body,
             noindex=True,
+            stylesheets=stylesheets,
         )
         return HTMLResponse(content=document, status_code=404)
 
@@ -2203,10 +2221,11 @@ async def blog_category_ssr(category: str) -> HTMLResponse:
         og_type="website",
         image=OG_DEFAULT_IMAGE,
         json_ld=_category_graph(category, label, description, published),
-        article_html=body,
+        article_html=body + ("" if tag else _hero_preload(published)),
         noindex=not published,
         lang="ko",
         locale="ko_KR",
+        stylesheets=stylesheets,
     )
     return HTMLResponse(content=document, status_code=200)
 
