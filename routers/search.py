@@ -38,7 +38,9 @@ from .deps import (
 )
 from src.events.emit import emit_or_warn
 from src.events.event_types import EventType, UserEvent
+from src.analytics.mcp_context import capture_context
 from app.QueryAgent.expected_papers import expected_papers
+from app.QueryAgent.query_analysis_contract import NORMALIZED_INTENTS
 from app.QueryAgent.query_analyzer import QueryAnalyzer, normalize_source_queries
 from app.QueryAgent.skillopt_policy import (
     SkillOptPolicyError,
@@ -52,6 +54,7 @@ from app.SearchAgent.search_agent import (
 )
 from src.utils.paper_utils import generate_doc_id, generate_paper_id, generate_result_key, normalize_title
 from src.utils.model_defaults import DEFAULT_SEARCH_MODEL
+from src.utils.search_runs import record_search_run
 
 logger = logging.getLogger(__name__)
 
@@ -1304,20 +1307,32 @@ def _named_papers(
             titles.append(paper)
     author: List[Dict[str, Any]] = []
     room = limit - len(titles)
-    if expected.get("author") and expected.get("topic") and room > 0:
+    author_searched = bool(expected.get("author") and expected.get("topic") and room > 0)
+    if author_searched:
         author = searcher.search(
             expected["topic"], room, author=expected["author"], attempts=attempts, **budget
         )
     return {
         "titles": titles,
         "author": author,
+        "author_searched": author_searched,
         # A refused or timed-out search returns nothing, exactly like no match.
         "failed": any(receipt.get("status") in ("error", "timeout") for receipt in attempts),
     }
 
 
-def _named_first(ranked: List[Dict[str, Any]], titles: List[str], author_papers: List[Dict[str, Any]]) -> None:
+def _failed_sources(source_modes: Dict[str, Any]) -> Dict[str, str]:
+    """The sources whose outcome was a failure, with that outcome."""
+    words = ("error", "timeout", "circuit", "reject", "capacity")
+    return {
+        source: str(mode) for source, mode in source_modes.items() if any(word in str(mode).lower() for word in words)
+    }
+
+
+def _named_first(ranked: List[Dict[str, Any]], titles: List[str], author_papers: List[Dict[str, Any]]) -> bool:
     """Move the papers a request names to the front, then the named author's papers.
+
+    Returns whether ``ranked`` held any of them.
 
     Each named title leads with its most cited exact match only: unrelated papers
     reuse famous titles, and those stay where relevance put them.
@@ -1337,6 +1352,7 @@ def _named_first(ranked: List[Dict[str, Any]], titles: List[str], author_papers:
         return (1, 0) if normalize_title(paper.get("title", "")) in by_author else (2, 0)
 
     ranked.sort(key=order)
+    return bool(ranked) and order(ranked[0]) < (2, 0)
 
 
 def _ranking_queries(query: str, criteria: List[str], analysis: Optional[Dict[str, Any]]) -> Tuple[str, str]:
@@ -2073,9 +2089,13 @@ async def search_papers(
     cached_metadata = {}
     interpretation = None  # how the ranker read the request; None when ranking did not run
     expected = {}  # papers, author and subject the request names; empty when not read
-    named = {"titles": [], "author": [], "failed": False}  # what the lookup of those found
+    # What the lookup of those found.
+    named = {"titles": [], "author": [], "author_searched": False, "failed": False}
     expected_task = named_task = None
     failed = {}  # optional steps that did not finish: name -> how
+    pinned = []  # normalized titles of the confirmed papers that belong in front
+    degradation = []
+    outcome = "failed"  # until a response exists
     finalization_drops = collections.Counter()
 
     def _record_timing(name, elapsed):
@@ -2104,6 +2124,54 @@ async def search_papers(
             _record_timing(name, elapsed)
             if aggregate and aggregate != name:
                 _record_timing(aggregate, elapsed)
+
+    def record_run():
+        """Leave one ledger row: states and counts, never the words searched for."""
+        placed = {}
+        papers = [paper for group in results.values() for paper in group]
+        for paper in sorted(papers, key=_citations):  # of one title, the most cited is the one meant
+            if paper.get("_rank") is not None:
+                placed[normalize_title(paper.get("title", ""))] = paper["_rank"] + 1
+        understood = analysis or {}
+        intent = understood.get("intent")  # written by the model: only a known value may pass
+        record_search_run(
+            {
+                "ts": round(time.time(), 3),
+                "channel": "conversation" if http_request is None else "mcp" if capture_context() else "web",
+                "status": "abandoned" if disconnected.is_set() else outcome,
+                "fast": request.fast_mode,
+                "route": route["kind"],
+                "sort": request.sort_by,
+                "cache_hit": cache_hit,
+                "elapsed_ms": int((time.monotonic() - started) * 1000),
+                "results": len(papers),
+                "sources": {source: len(group) for source, group in results.items()},
+                "failed_sources": {
+                    source: mode
+                    for source, mode in _failed_sources(source_metadata.get("modes", {})).items()
+                    if mode != "identity_rejected"  # it answered: the paper asked for is not there
+                },
+                "analysis": understood.get("analysis_status") or modes.get("query_analysis_mode"),
+                "intent": intent if isinstance(intent, str) and intent in NORMALIZED_INTENTS else None,
+                "confidence": understood.get("confidence"),
+                "reading": modes.get("search_expected_mode") or ("ok" if expected else "skipped"),
+                "titles": len(expected.get("titles") or []),
+                "author": bool(expected.get("author")),
+                "topic_used": bool(expected.get("topic"))
+                and (filters.get("source_queries") or {}).get("openalex") == expected["topic"],
+                "lookup": modes.get("search_named_mode") or ("ok" if named_task else "skipped"),
+                "confirmed": len(named["titles"]),
+                "author_searched": named["author_searched"],
+                "author_papers": len(named["author"]),
+                "ranks": [placed.get(title) for title in pinned],  # None: missing from the answer
+                "ranking": modes.get("ranking_mode"),
+                "variant": modes.get("ranking_variant"),
+                "jev": modes.get("jev_mode"),
+                "hyde": modes.get("hyde_mode"),
+                "graph": modes.get("graphrag_mode"),
+                "degraded": degradation,
+            }
+        )
 
     async def optional(name, function, timeout):
         """Run a step the search can do without; None when it did not finish."""
@@ -2316,6 +2384,11 @@ async def search_papers(
                         modes["search_named_mode"] = failed["search_named"]
                     else:
                         named = fetched
+                        # Only titles the lookup confirmed and the request's own filters
+                        # kept: otherwise an unrelated paper of the same name could be
+                        # put first.
+                        confirmed, _ = apply_search_filters(named["titles"], filters)
+                        pinned = [normalize_title(paper.get("title", "")) for paper in confirmed]
                         if named["failed"]:
                             # Like any source that failed: say so, cache only briefly.
                             modes["search_named_mode"] = "provider_error"
@@ -2445,16 +2518,10 @@ async def search_papers(
                                 return (0, -_citations(paper))
 
                             ranked.sort(key=title_order)
-                        elif named["titles"] or named["author"]:
-                            # Only titles the lookup confirmed and the request's own
-                            # filters kept: otherwise an unrelated paper of the same
-                            # name could be put first.
-                            confirmed, _ = apply_search_filters(named["titles"], filters)
-                            _named_first(
-                                ranked,
-                                [paper.get("title", "") for paper in confirmed],
-                                named["author"],
-                            )
+                        elif (pinned or named["author"]) and _named_first(ranked, pinned, named["author"]):
+                            # Clicks are compared by variant: this order is another one.
+                            # In front, because analytics keeps only the first 128 characters.
+                            modes["ranking_variant"] = "named=1;" + modes["ranking_variant"]
                         _stamp_global_rank(ranked)
                         results = _rebuild_results_from_ranked(ranked, list(results))
                         interpretation = {
@@ -2503,13 +2570,7 @@ async def search_papers(
         _stamp_searched_by(results, username)
         total = sum(map(len, results.values()))
         source_modes = source_metadata.get("modes", {})
-        unhealthy = any(source_metadata.get("timeouts", {}).values()) or any(
-            any(
-                word in str(mode).lower()
-                for word in ("error", "timeout", "circuit", "reject", "capacity")
-            )
-            for mode in source_modes.values()
-        )
+        unhealthy = any(source_metadata.get("timeouts", {}).values()) or bool(_failed_sources(source_modes))
         # Pipeline-level health gates caching; a failed source only shortens the TTL.
         cacheable = (healthy and not stop.is_set() and not _current_degradation_markers()
                      and not (unhealthy and filters['sort_by'] != 'relevance'))
@@ -2693,7 +2754,7 @@ async def search_papers(
                 logger.warning(
                     "[Search analytics] Query event failed: %s", type(exc).__name__
                 )
-        return SearchResponse(
+        response = SearchResponse(
             results=results,
             total=total,
             query_hash=_query_hash(request.query),
@@ -2707,10 +2768,23 @@ async def search_papers(
             metadata=metadata,
             degraded=degradation or None,
         )
+        outcome = "ok"
+        return response
     except SearchCapacityExceeded as exc:
+        outcome = "busy"
         raise _search_capacity_unavailable(exc)
+    except HTTPException:
+        outcome = "invalid"  # the request itself was refused
+        raise
+    except asyncio.CancelledError:
+        outcome = "abandoned"
+        raise
     finally:
         stop.set()
+        try:
+            record_run()
+        except Exception as exc:
+            logger.warning("[Search] Run not recorded: %s", type(exc).__name__)
         for task in (expected_task, named_task):
             if task is not None and not task.done():
                 task.cancel()  # left behind by an early exit; nothing reads it now

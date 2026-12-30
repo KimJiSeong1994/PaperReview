@@ -1,8 +1,9 @@
-"""Admin stats for the conversational product: conversations, souls, LLM usage.
+"""Admin stats for the conversational product: conversations, souls, LLM usage, searches.
 
   GET /api/admin/conversations/stats?days=7|28|90
   GET /api/admin/souls/stats?days=7|28|90
   GET /api/admin/llm-usage?days=7|28|90
+  GET /api/admin/search-runs?days=7|28|90
 
 Privacy invariant: responses carry counts, ratios, timestamps and fixed enum
 values (intent, kind, mode, stage, model) only — never conversation titles or
@@ -28,6 +29,8 @@ from routers.deps import storage
 from routers.deps.auth import get_admin_user
 from routers.deps.storage import _get_conversation_db, _get_soul_db, load_users
 from src.utils import llm_usage
+from src.utils.search_runs import summarize_search_clicks, summarize_search_runs
+from .admin_analytics import _analytics_db_path
 from .admin_costs import with_costs
 
 logger = logging.getLogger(__name__)
@@ -405,3 +408,22 @@ async def admin_llm_usage(
 ) -> dict:
     """Token totals from the append-only LLM usage ledger, by stage×model and KST day."""
     return await asyncio.to_thread(_llm_usage, days)
+
+
+def _search_runs(days: int) -> Dict[str, Any]:
+    window, _ = _window(days)
+    since, until = (dt.datetime.fromisoformat(window[key]).timestamp() for key in ("start", "end"))
+    return {
+        "window": window,
+        **summarize_search_runs(since, until),
+        "clicks": summarize_search_clicks(_analytics_db_path(), window["start"], window["end"]),
+    }
+
+
+@router.get("/search-runs")
+async def admin_search_runs(
+    days: int = Query(7, description="Window size in KST days: 7, 28, or 90"),
+    admin: str = Depends(get_admin_user),
+) -> dict:
+    """How searches read their query, confirmed and placed what it names, and what was clicked."""
+    return await asyncio.to_thread(_search_runs, days)
