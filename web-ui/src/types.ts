@@ -250,6 +250,8 @@ export interface EvidenceScopeBlock {
   paper_indices: number[];
   abstract_indices: number[];
   full_text_indices: number[];
+  /** Verbatim sentences from the public abstracts supplied for this answer. */
+  condition_excerpts?: { rank: number; text: string }[];
   inherited?: boolean;
 }
 

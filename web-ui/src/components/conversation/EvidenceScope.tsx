@@ -1,4 +1,6 @@
+import { useId, useState } from 'react';
 import type { EvidenceScopeBlock, SearchResultsBlock } from '../../types';
+import './EvidenceScope.css';
 
 interface Props {
   search: SearchResultsBlock;
@@ -10,6 +12,8 @@ interface Props {
 }
 
 export default function EvidenceScope({ search, scope, cited, compare, onShow, onAll }: Props) {
+  const panelId = useId();
+  const [open, setOpen] = useState(false);
   const papers = search.papers;
   const explicit = scope?.paper_indices ?? search.summary_paper_indices;
   const indices = explicit ?? papers.slice(0, 8).map((_, i) => i + 1);
@@ -21,6 +25,14 @@ export default function EvidenceScope({ search, scope, cited, compare, onShow, o
   const metadata = indices.filter(n => !abstracts.has(n) && !labels.has(n));
   const total = scope?.total ?? papers.length;
   if (!indices.length || !total) return null;
+  // A rank is meaningful only in this answer's original search and supplied evidence.
+  const quotes = new Map<number, Set<string>>();
+  for (const { rank, text } of scope?.condition_excerpts ?? []) {
+    if (!indices.includes(rank) || !abstracts.has(rank) || !papers[rank - 1] || !text.trim()) continue;
+    const lines = quotes.get(rank) ?? new Set<string>();
+    if (lines.size < 2) lines.add(text.trim());
+    quotes.set(rank, lines);
+  }
   return <div className="answer-scope">
     <details>
       <summary>
@@ -40,6 +52,28 @@ export default function EvidenceScope({ search, scope, cited, compare, onShow, o
         {total}편 전체로 질문 작성
       </button>}
     </details>
+    {quotes.size > 0 && <button type="button" className="scope-condition-toggle"
+      aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
+      비교 조건
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none">
+        <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>}
     {papers.length >= 2 && <button type="button" className="scope-compare" onClick={compare}>비교표 열기</button>}
+    {quotes.size > 0 && <section className="scope-conditions" id={panelId} aria-label="비교 조건 원문" hidden={!open}>
+      {open && <>
+        <p>답변에 사용한 초록에서 발췌했습니다. 논문 제목을 누르면 전체 초록을 볼 수 있어요.</p>
+        <ol>
+          {indices.filter(rank => quotes.has(rank)).map(rank => (
+            <li key={rank}>
+              <button type="button" onClick={() => onShow(rank)}>
+                <b>{rank}번</b><span>{papers[rank - 1].title}</span><span aria-hidden="true">→</span>
+              </button>
+              <blockquote>{Array.from(quotes.get(rank)!, line => <p key={line}>{line}</p>)}</blockquote>
+            </li>
+          ))}
+        </ol>
+      </>}
+    </section>}
   </div>;
 }

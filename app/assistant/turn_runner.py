@@ -19,10 +19,10 @@ import time
 from collections import deque
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from app.assistant.dialogue import Discussion, constraint_turns, user_excerpts
+from app.assistant.dialogue import Discussion, constraint_turns, user_excerpts, withdraws_all_conditions
 from app.assistant.documents import PRIVATE_ANSWER, PRIVATE_QUESTION
 from app.assistant.evidence import CitationStream
-from app.assistant.excerpts import excerpt
+from app.assistant.excerpts import comparison_conditions, excerpt
 from routers.deps.openai_client import get_openai_client
 from src.utils.llm_usage import record_llm_usage
 from src.storage.soul_db import normalize_memory, render_markdown, top_interests
@@ -151,6 +151,9 @@ _NUMBER_RULES = (
 _COMPARISON_RULES = (
     "- 성능 차이나 우열을 말할 때 각 비교군의 구체적인 방법명을 처음 한 번은 원문과 함께 쓰세요. "
     "검색 방식, 모델 버전, 평가 집단처럼 결론의 범위를 정하는 한정어를 생략하거나 더 넓은 명칭으로 바꾸지 마세요.\n"
+    "- ‘비교 조건 원문’은 앞선 초록의 일부로 독립 근거가 아닙니다. 답하기 전에 각 논문의 방법명, "
+    "처리·저장한 정보의 종류, 실제 평가한 표본과 대조군을 원문과 맞추세요. "
+    "무엇을 대상으로 했는지 빠지면 결론이 달라지는 수식어는 한국어로 옮길 때도 보존하세요.\n"
     "- 비교 항목마다 각 자료에 명시된 사실을 출처별로 먼저 확인하세요. 두 자료 모두에 근거가 있을 때만 "
     "공통점이나 차이로 단정하세요. 한쪽에만 나온 절차나 수치는 다른 쪽을 ‘미확인’으로 구분하세요. "
     "미보고는 미실시나 차이의 증거가 아닙니다. 근거가 없는 자료 번호를 한 문장에 묶어 인용하지 마세요.\n"
@@ -285,15 +288,26 @@ def _latest_search_block(turns: List[Dict[str, Any]]) -> Optional[Dict[str, Any]
 
 def _paper_list(
     papers: List[Dict[str, Any]], limit: int, abstract_chars: int, indices: Optional[List[int]] = None,
-    *, question: str = "",
+    *, question: str = "", conditions: Optional[list[dict]] = None,
 ) -> str:
     """Render ``[n] title (year, venue)\\nabstract`` entries; *indices* (1-based) picks specific papers."""
     picked = [(i, papers[i - 1]) for i in indices] if indices else list(enumerate(papers[:limit], start=1))
     lines = []
+    material = []
     for i, p in picked:
         abstract = excerpt(p.get("abstract") or p.get("summary") or "", abstract_chars, question=question) or "(초록 없음)"
         meta = ", ".join(str(x) for x in (p.get("year") or "연도 미상", p.get("venue")) if x)
-        lines.append(f"[{i}] {one_line_title(p)} ({meta})\n{as_data(abstract)}")
+        title = one_line_title(p)
+        lines.append(f"[{i}] {title} ({meta})\n{as_data(abstract)}")
+        if conditions is not None and p.get("abstract"):
+            material.append((i, title, abstract))
+    if conditions is not None and material:
+        selected = comparison_conditions(material, question)
+        conditions.extend(selected)
+        if selected:
+            lines.append("비교 조건 원문 (위 초록의 발췌)\n" + "\n".join(
+                f"{row['rank']}번 · {row['text']}" for row in selected
+            ))
     return "\n\n".join(lines)
 
 
@@ -1526,6 +1540,19 @@ def _without_document_exchanges(history: List[Dict[str, Any]]) -> List[Dict[str,
     return masked
 
 
+def _document_history(history: list[dict], document_id: str) -> list[dict]:
+    """Restrict the document writer to the consecutive exchanges for this same PDF."""
+    start = len(history)
+    while start >= 2:
+        question, answer = history[start - 2:start]
+        if (question["role"] != "user" or answer["role"] != "assistant"
+                or not any(b.get("type") == "document_ref" and b.get("id") == document_id
+                           for b in answer.get("blocks") or [])):
+            break
+        start -= 2
+    return history[start:]
+
+
 def _reopen_comparison(state: Discussion, history: list[dict], principal: Any) -> dict:
     """Re-resolve the pinned ID and the latest search anchor on every follow-up."""
     from fastapi import HTTPException
@@ -1584,6 +1611,7 @@ async def run_turn(
         state = Discussion.restore(history, paper_numbers)
         user_seq = turns[-1].get("seq", len(turns))
         inherited = False
+        mixed_constraints = state.constraints
         # A PDF stays pinned between turns. A direct reference to the same pair
         # may carry over ranks, never an explicit new rank, a new document or a search.
         pair = (state.mixed and _MIXED_PAIR.search(message) and not paper_numbers(message)
@@ -1620,6 +1648,7 @@ async def run_turn(
                     )
                 else:
                     research_ref = _reopen_comparison(state, history, principal)
+                    mixed_constraints = route.get("constraint_turns", state.constraints)
                     inherited = True
         if research_ref and research_ref["kind"] == "bookmark":
             exact = research_ref["bookmark"]
@@ -1638,7 +1667,8 @@ async def run_turn(
         elif research_ref and research_ref["kind"] == "document" and not research_ref["search"]:
             route = {
                 "action": "answer_from_document", "tool": "answer_from_document",
-                "document": research_ref["document"], "document_history": turns[:-1], "lead": "", "title": None,
+                "document": research_ref["document"], "lead": "", "title": None,
+                "document_history": _document_history(turns[:-1], research_ref["id"]),
             }
         elif research_ref and research_ref["kind"] == "document":
             # "관련 논문 찾기": words in the paper's title must not pick another tool.
@@ -1649,6 +1679,15 @@ async def run_turn(
             route["paper_indices"] = research_ref["paper_indices"]
             route["inherited"] = inherited
             route["mixed_request_seq"] = state.mixed.request_seq if inherited else user_seq
+            if mixed_constraints == state.constraints and withdraws_all_conditions(message):
+                mixed_constraints = ()
+            route["constraint_turns"] = mixed_constraints
+            # Only the explicitly selected PDF may recover its private questions.
+            visible = history
+            same_pdf = route.get("document_history")
+            if same_pdf:
+                visible = [*history[:-len(same_pdf)], *same_pdf]
+            route["mixed_context"] = state.mixed_context(visible, route["mixed_request_seq"], mixed_constraints)
         if route["action"] == "answer":
             route.setdefault("constraint_turns", state.constraints)
             retired = tuple(set(state.constraints) - set(route["constraint_turns"]))
@@ -1725,7 +1764,8 @@ async def run_turn(
         answer_context = None
         if status == "done":
             if route.get("mixed_request_seq"):
-                answer_context = {"mixed_request_seq": route["mixed_request_seq"]}
+                answer_context = {"mixed_request_seq": route["mixed_request_seq"],
+                                  "constraints": route["constraint_turns"]}
             elif latest and (intent == "answer" or (intent == "clarify" and route.get("pending"))):
                 answer_context = state.advance(route, user_seq)
             elif intent in ("search", "chat") and "constraint_turns" in route:

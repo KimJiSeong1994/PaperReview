@@ -53,3 +53,59 @@ def excerpt(text: str, cap: int, *, question: str = "") -> str:
 
     half = cap // 2
     return text[:half].rstrip() + " … " + text[-(cap - half):].lstrip()
+
+
+# These cues rank existing sentences. They never supply a missing fact or label.
+_METHOD = re.compile(
+    r"\b(?:compar\w*|versus|against|baseline\w*|retriev\w*|stor(?:e[ds]?|ing|age)|"
+    r"index(?:es|ed|ing)?|encoder\w*|architecture\w*|representations?|frameworks?)\b"
+    r"|비교|대조군|기준선|검색|저장|선별|구성|구조", re.I,
+)
+_DESIGN = re.compile(
+    r"\b(?:evaluat\w*|tested|sample\w*|subset\w*|participants?|subjects?|questions?|patients?|"
+    r"cohorts?|datasets?|benchmarks?|protocols?|populations?|conditions?)\b"
+    r"|평가|참여자|실험|집단|데이터셋|표본|문항|조건", re.I,
+)
+_QUALIFIER = re.compile(
+    r"\b(?:sparse|dense|hybrid|structured|unstructured|embedding.based|version\w*|"
+    r"controlled|randomi[sz]ed|stratified|subgroup\w*|restricted|only|limited to)\b"
+    r"|밀집|희소|혼합|정형|구조화|버전|통제|무작위|층화|대상자|한정", re.I,
+)
+
+
+def comparison_conditions(material: list[tuple[int, str, str]], question: str) -> list[dict]:
+    """Short, verbatim condition sentences from the abstracts the writer actually sees.
+
+    Give each paper a chance before taking a second sentence from any paper.
+    Limit the additional model input and the stored scope even for 50 papers.
+    """
+    terms = _terms(question)
+    candidates = []
+    for rank, title, abstract in material:
+        relevance = min(3, len(terms & _terms(title)))
+        sentences = {}
+        for line in re.split(r"(?<=[.?!。])\s+|\n+", abstract):
+            line = line.strip()
+            if not (16 <= len(line) <= 360) or " … " in line or line.startswith("…") or line.endswith("…"):
+                continue
+            if not line.endswith((".", "?", "!", "。")) or "<" in line or ">" in line:
+                continue
+            method, design = bool(_METHOD.search(line)), bool(_DESIGN.search(line))
+            if not (method or design):
+                continue
+            score = (3 * relevance + 3 * min(3, len(terms & _terms(line))) + method + design
+                     + 3 * bool(_QUALIFIER.search(line)) + bool(_QUANTITY.search(line)))
+            sentences[line] = score
+        for order, line in enumerate(sorted(sentences, key=sentences.get, reverse=True)[:2]):
+            candidates.append((order, -sentences[line], rank, line))
+
+    chosen = []
+    remaining = 1800
+    for _, _, rank, line in sorted(candidates):
+        if len(line) > remaining:
+            continue
+        chosen.append({"rank": rank, "text": line})
+        remaining -= len(line)
+        if len(chosen) == 8:
+            break
+    return chosen
