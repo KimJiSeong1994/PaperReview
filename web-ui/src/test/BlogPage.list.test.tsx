@@ -356,7 +356,8 @@ describe('BlogPage first response', () => {
     renderBlog();
     await screen.findByRole('region', { name: '주요 글' });
     await act(async () => { waiting[1][1](new Error('page three failed')); });
-    expect(screen.getByText('page three failed')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('글 목록을 불러오지 못했습니다.');
+    expect(screen.queryByText('page three failed')).toBeNull();
     expect(row('Post recent0')).toBeInTheDocument();
   });
 });

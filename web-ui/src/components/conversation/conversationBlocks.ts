@@ -1,6 +1,7 @@
 import type {
   BookmarkRefsBlock,
   ConversationTurn,
+  DocumentRefBlock,
   GraphBlock,
   PaperPdfBlock,
   PdfHighlightsBlock,
@@ -10,6 +11,7 @@ import type {
 
 export const CITE_PREFIX = '#cite-';
 export const BOOKMARK_CITE_PREFIX = '#bm-';
+export const PAGE_CITE_PREFIX = '#pdf-page-';
 
 // The server excludes failed turns from future questions. A local stop can
 // also leave a partial search in the thread before a reload.
@@ -37,6 +39,10 @@ export const reviewBlockOf = (turn: ConversationTurn): ReviewStartedBlock | null
 
 export const bookmarkRefsOf = (turn: ConversationTurn): BookmarkRefsBlock | null => (
   turn.blocks.find((block): block is BookmarkRefsBlock => block.type === 'bookmark_refs') ?? null
+);
+
+export const documentRefOf = (turn: ConversationTurn): DocumentRefBlock | null => (
+  turn.blocks.find((block): block is DocumentRefBlock => block.type === 'document_ref') ?? null
 );
 
 /** The paper a turn opened (paper_pdf) or highlighted (pdf_highlights); highlights win. */
@@ -113,7 +119,7 @@ export const normalizeEmphasis = (markdown: string): string => (
     .replace(/\*{3}([^*\n]+)\*{3}/g, '**$1**')
     // `**핵심 기여 [1][2]**는`: a citation before the closer leaves `]` there, which
     // CommonMark will not close on before a letter. Move citations outside the bold.
-    .replace(/\*\*(?=[^\s*])([^*\n]*?[^\s*\]])((?:[ \t]*\[B?\d{1,2}\])+)\*\*/g, '**$1**$2')
+    .replace(/\*\*(?=[^\s*])([^*\n]*?[^\s*\]])((?:[ \t]*\[(?:B?\d{1,2}|P\d{1,3})\])+)\*\*/g, '**$1**$2')
     // `**…(…)**를`: punctuation before the closer, a letter after it. Move the
     // punctuation outside. Runs after the quote rule, which it would split.
     // The lookahead keeps a match from starting at a closing `**`.
@@ -123,16 +129,19 @@ export const normalizeEmphasis = (markdown: string): string => (
 // A run of citations such as `[3][7]`, `[3], [7]` or `[3] [7]`; never a real link `[3](…)`.
 const PAPER_RUN = /\[\d{1,2}\](?:[ \t]*,?[ \t]*\[\d{1,2}\])*(?!\()/g;
 const BOOKMARK_RUN = /\[B\d{1,2}\](?:[ \t]*,?[ \t]*\[B\d{1,2}\])*(?!\()/g;
-const numbersIn = (run: string): number[] => [...run.matchAll(/\d{1,2}/g)].map(match => Number(match[0]));
+const PAGE_RUN = /\[P\d{1,3}\](?:[ \t]*,?[ \t]*\[P\d{1,3}\])*(?!\()/g;
+const numbersIn = (run: string): number[] => [...run.matchAll(/\d{1,3}/g)].map(match => Number(match[0]));
 
 /**
  * Turns each run of `[n]` citations into one `#cite-3,7` link and each run of
- * `[Bn]` into `#bm-1,2`; the renderer draws them as author–year chips.
+ * `[Bn]` into `#bm-1,2`; the renderer draws them as chips. In an answer from the
+ * reader's PDF, `[Pn]` becomes `#pdf-page-1,2`; elsewhere it is ordinary text.
  */
-export const linkCitations = (markdown: string): string => (
+export const linkCitations = (markdown: string, pages = false): string => (
   markdown
     .replace(PAPER_RUN, run => `[${numbersIn(run).join(',')}](${CITE_PREFIX}${numbersIn(run).join(',')})`)
     .replace(BOOKMARK_RUN, run => `[B${numbersIn(run).join(',')}](${BOOKMARK_CITE_PREFIX}${numbersIn(run).join(',')})`)
+    .replace(PAGE_RUN, run => !pages ? run : `[P${numbersIn(run).join(',')}](${PAGE_CITE_PREFIX}${numbersIn(run).join(',')})`)
 );
 
 /** The numbers a `#cite-3,7` / `#bm-1,2` link points at. */
@@ -195,6 +204,11 @@ export const paperYear = yearOf;
 export function turnSummary(turn: ConversationTurn): string | null {
   const bookmarks = bookmarkRefsOf(turn);
   if (bookmarks) return `북마크 ${bookmarks.bookmarks.length}개 근거`;
+  const document = documentRefOf(turn);
+  if (document) {
+    return `내 PDF 근거 · ${document.title} · ${document.read_pages < document.page_count
+      ? `${document.page_count}쪽 중 ${document.read_pages}쪽까지 읽음` : `${document.page_count}쪽`}`;
+  }
   if (reviewBlockOf(turn)) return '심층 리뷰 시작';
   const pdf = pdfBlockOf(turn);
   if (pdf) return pdf.type === 'pdf_highlights' ? `하이라이트 ${pdf.highlights.length}개` : 'PDF 열기';

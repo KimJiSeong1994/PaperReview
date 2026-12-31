@@ -1,4 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from 'react';
+import { createDocument, deleteDocument } from '../../api/documents';
 import type { Paper, ResearchSource } from '../../types';
 import ResearchSourcePicker from './ResearchSourcePicker';
 import './ResearchHome.css';
@@ -33,7 +34,20 @@ interface HomeComposerProps {
   guest?: boolean;
   /** Replaces the default placeholder (the guest home shows a sample question). */
   placeholder?: string;
+  /** Opens the sign-in dialog from the guest's PDF preview. */
+  onSignIn?: () => void;
+  /** The PDF the latest answer came from; a new `key` attaches it again. */
+  pinnedDocument?: { key: number; id: string; title: string };
+  /** A PDF the server no longer has; it is detached so the next question does not fail too. */
+  goneDocument?: string;
 }
+
+const SOURCE_LABEL: Record<ResearchSource['kind'], string> = { review: '딥리뷰', bookmark: '저장 자료', document: '내 PDF' };
+const serverDetail = (error: unknown): string | null => {
+  const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+  return typeof detail === 'string' ? detail : null;
+};
+
 const currentUsername = (): string => {
   try {
     return typeof localStorage.getItem === 'function' ? localStorage.getItem('username') || 'guest' : 'guest';
@@ -69,6 +83,9 @@ function HomeComposer({
   stopping = false,
   draftKey,
   inputRef,
+  onSignIn,
+  pinnedDocument,
+  goneDocument,
 }: HomeComposerProps) {
   const reply = variant === 'reply';
   // The accessible name stays short; the placeholder invites a natural question.
@@ -91,20 +108,42 @@ function HomeComposer({
     if (!storageKey || !query) return undefined;
     try {
       const saved = JSON.parse(sessionStorage.getItem(storageKey + ':source') || 'null');
-      if ((saved?.kind === 'bookmark' || saved?.kind === 'review') && typeof saved.id === 'string'
+      if (['bookmark', 'review', 'document'].includes(saved?.kind) && typeof saved.id === 'string'
         && typeof saved.title === 'string') return saved;
     } catch { /* Unavailable or malformed drafts must not select a different record. */ }
     return undefined;
   });
   const [offered, setOffered] = useState(() =>
     !guest && initialReference && query !== initialQuery ? initialReference : undefined);
+  // Attached again after each answer from the PDF, unless the reader chose another source.
+  // Detaching it lasts until the next such answer.
+  const [seenPin, setSeenPin] = useState<number>();
+  if (pinnedDocument && pinnedDocument.key !== seenPin) {
+    setSeenPin(pinnedDocument.key);
+    if (!reference) setReference({ kind: 'document', id: pinnedDocument.id, title: pinnedDocument.title });
+  } else if (pinnedDocument?.title && reference?.id === pinnedDocument.id && !reference.title) {
+    setReference({ ...reference, title: pinnedDocument.title });
+  }
+  // The question set aside while the box holds the related-paper search.
+  const [heldQuestion, setHeldQuestion] = useState('');
+  // Every way out of the related-paper search takes its text, which names the PDF, out of the box.
+  const changeReference = (next: ResearchSource | undefined) => {
+    if (reference?.search && !next?.search) setQuery(heldQuestion);
+    setReference(next);
+  };
+  const [deletedDocument, setDeletedDocument] = useState<string>();
+  if (reference?.kind === 'document' && [goneDocument, deletedDocument].includes(reference.id)) changeReference(undefined);
   const internalRef = useRef<HTMLTextAreaElement | null>(null);
   const textareaRef = inputRef ?? internalRef;
   const fileRef = useRef<HTMLInputElement | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const paperDialogRef = useRef<HTMLDialogElement | null>(null);
-  const [pdf, setPdf] = useState<{ name: string; url: string } | null>(null);
+  const [pdf, setPdf] = useState<{ file: File; url: string } | null>(null);
   const [pdfError, setPdfError] = useState('');
+  const [attaching, setAttaching] = useState(false);
+  const [attachError, setAttachError] = useState('');
+  // The file being attached; closing the preview abandons it.
+  const attachingRef = useRef<File | null>(null);
   // Preview explicit N번 mentions only. The server resolves ranges, pronouns and intent.
   const mentions = replyPapers?.length ? mentionedRanks(query) : [];
   const chosen = reference?.paper_indices ?? [];
@@ -184,7 +223,8 @@ function HomeComposer({
     else onSearch(trimmed);
     if (reply) {
       setQuery('');
-      setReference(undefined);
+      // A PDF stays for the follow-up questions; its related-paper search was one message.
+      if (reference?.kind !== 'document' || reference.search) setReference(undefined);
       setOffered(undefined);
     }
     if (!guest && storageKey) {
@@ -206,7 +246,8 @@ function HomeComposer({
       const dialog = dialogRef.current;
       if (!dialog) return;
       const url = URL.createObjectURL(file.slice(0, file.size, 'application/pdf'));
-      setPdf({ name: file.name, url });
+      setAttachError('');
+      setPdf({ file, url });
       if (dialog.showModal) dialog.showModal();
       else dialog.open = true;
     } catch {
@@ -214,9 +255,52 @@ function HomeComposer({
       setPdfError('파일을 열 수 없습니다. 다른 PDF를 선택해 주세요.');
     }
   };
+  const pdfClosed = () => {
+    attachingRef.current = null;
+    setAttaching(false);
+    setPdf(null);
+  };
   const closePdf = () => {
     dialogRef.current?.close?.();
-    setPdf(null);
+    pdfClosed();
+  };
+  const attachPdf = async () => {
+    const file = pdf?.file;
+    if (!file || attachingRef.current) return;
+    attachingRef.current = file;
+    setAttaching(true);
+    setAttachError('');
+    try {
+      const { readLocalPdf } = await import('../../utils/pdfText');
+      const text = await readLocalPdf(file);
+      if (attachingRef.current !== file) return; // closed before anything was sent
+      const saved = await createDocument(text);
+      if (attachingRef.current !== file) {
+        void deleteDocument(saved.id).catch(() => setPdfError('취소한 PDF의 본문을 지우지 못했어요. \'내 자료\'에서 삭제해 주세요.'));
+        return;
+      }
+      changeReference({ kind: 'document', id: saved.id, title: saved.title });
+      setOffered(undefined);
+      closePdf();
+      textareaRef.current?.focus();
+    } catch (error) {
+      if (attachingRef.current !== file) return;
+      attachingRef.current = null;
+      setAttaching(false);
+      setAttachError((error as Error)?.name === 'PdfTextError' ? (error as Error).message
+        : serverDetail(error) ?? 'PDF 본문을 보내지 못했어요. 잠시 후 다시 시도해 주세요.');
+    }
+  };
+  const toggleRelatedSearch = () => {
+    if (!reference) return;
+    if (reference.search) {
+      changeReference({ ...reference, search: undefined });
+    } else {
+      setHeldQuestion(query);
+      setQuery(`「${reference.title}」 관련 논문 찾아줘`);
+      setReference({ ...reference, search: true });
+    }
+    textareaRef.current?.focus();
   };
   const closePaperPicker = () => {
     const dialog = paperDialogRef.current;
@@ -231,26 +315,30 @@ function HomeComposer({
     >
       {reference && (
         <div className="research-source" role="group" aria-label="이번 질문의 근거">
-          <b>{reference.kind === 'review' ? '딥리뷰' : '저장 자료'}</b>
-          <span title={reference.title}>{reference.title}</span>
+          <b>{reference.search ? '관련 논문 검색' : SOURCE_LABEL[reference.kind]}</b>
+          <span title={reference.title}>{reference.search ? '아래 검색어가 외부 학술 검색에 쓰여요.' : reference.title || '첨부한 PDF'}</span>
+          {/* The search uses the title, which is unknown until an answer names its source. */}
+          {reference.kind === 'document' && reference.title && (
+            <button type="button" onClick={toggleRelatedSearch}>{reference.search ? 'PDF로 질문' : '관련 논문 찾기'}</button>
+          )}
           <button type="button" aria-label="참조 자료 변경" onClick={() => setPickSource(true)}>변경</button>
-          <button type="button" aria-label="참조 자료 해제" onClick={() => setReference(undefined)}>×</button>
+          <button type="button" aria-label="참조 자료 해제" onClick={() => changeReference(undefined)}>×</button>
         </div>
       )}
-      {pickSource && <ResearchSourcePicker close={() => setPickSource(false)} choose={next => {
-        if (reference && query === initialQuery) {
+      {pickSource && <ResearchSourcePicker close={() => setPickSource(false)} removed={setDeletedDocument} choose={next => {
+        if (reference && query === initialQuery && next.kind !== 'document') {
           setQuery(next.kind === 'review'
             ? `「${next.title}」 리뷰의 핵심 내용과 한계를 근거와 함께 설명해 줘.`
             : `북마크 "${next.title}"의 핵심 내용과 한계를 근거와 함께 설명해 줘.`);
         }
-        setReference(next);
+        changeReference(next);
         setOffered(undefined);
         setPickSource(false);
       }} />}
       {offered && (
         <div className="research-source is-offer">
           <span>작성 중인 질문을 유지했어요. {offered.title}</span>
-          <button type="button" onClick={() => { setReference(offered); setOffered(undefined); }}>이 자료 적용</button>
+          <button type="button" onClick={() => { changeReference(offered); setOffered(undefined); }}>이 자료 적용</button>
           <button type="button" aria-label="자료 제안 닫기" onClick={() => setOffered(undefined)}>×</button>
         </div>
       )}
@@ -328,6 +416,9 @@ function HomeComposer({
             </svg>
             PDF 열기
         </button>
+        {!guest && !reference && (
+          <button type="button" className="home-attach" onClick={() => setPickSource(true)}>내 자료</button>
+        )}
         {replyPapers && replyPapers.length > 0 && (
           <button type="button" className="home-attach" onClick={() => {
             const dialog = paperDialogRef.current;
@@ -339,9 +430,6 @@ function HomeComposer({
             </svg>
             논문 넣기
           </button>
-        )}
-        {reply && !reference && !busy && (
-          <button type="button" className="home-attach" onClick={() => setPickSource(true)}>저장 자료</button>
         )}
         {busy && onStop ? (
           <button type="button" className="home-send" onClick={onStop} disabled={stopping}>
@@ -371,13 +459,28 @@ function HomeComposer({
       )}
       {pdfError && <p className="home-composer-error" role="alert">{pdfError}</p>}
       <dialog className="home-pdf-preview" ref={dialogRef} aria-label="로컬 PDF 미리보기"
-        onClose={() => setPdf(null)}>
+        onClose={pdfClosed}>
         <header>
-          <strong>{pdf?.name ?? 'PDF 미리보기'}</strong>
+          <strong>{pdf?.file.name ?? 'PDF 미리보기'}</strong>
           {pdf && <a href={pdf.url} target="_blank" rel="noopener noreferrer">새 탭에서 열기</a>}
           <button type="button" aria-label="PDF 미리보기 닫기" onClick={closePdf}>×</button>
         </header>
-        {pdf && <iframe src={pdf.url} title={`${pdf.name} 미리보기`} />}
+        {pdf && <iframe src={pdf.url} title={`${pdf.file.name} 미리보기`} />}
+        {pdf && (guest ? (
+          <footer>
+            <p>로그인한 뒤 PDF를 다시 열면 이 문서에 질문할 수 있어요.</p>
+            {onSignIn && <button type="button" onClick={() => { closePdf(); onSignIn(); }}>로그인</button>}
+          </footer>
+        ) : (
+          <footer>
+            {attachError ? <p role="alert">{attachError}</p> : (
+              <p>파일은 내 기기에 남고, 본문 글자만 저장돼 마지막 사용 후 30일이 지나면 삭제됩니다. 답변을 만들 때 본문이 OpenAI로 전송됩니다.</p>
+            )}
+            <button type="button" disabled={attaching} onClick={() => void attachPdf()}>
+              {attaching ? '본문을 읽는 중…' : '이 PDF로 질문하기'}
+            </button>
+          </footer>
+        ))}
       </dialog>
       {replyPapers && replyPapers.length > 0 && (
         <dialog className="home-paper-picker" ref={paperDialogRef} aria-label="질문에 넣을 논문 선택">

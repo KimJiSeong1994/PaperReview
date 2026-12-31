@@ -167,7 +167,7 @@ export const fetchAdminVisitsReport = (days: number, signal?: AbortSignal) =>
 
 export type AdminWindowDays = 7 | 28 | 90;
 export type AdminMcpWindowDays = AdminWindowDays;
-export type AssistantIntent = 'chat' | 'clarify' | 'search' | 'answer' | 'review' | 'open_pdf' | 'highlight_pdf' | 'answer_from_bookmarks' | 'answer_from_review';
+export type AssistantIntent = 'chat' | 'clarify' | 'search' | 'answer' | 'review' | 'open_pdf' | 'highlight_pdf' | 'answer_from_bookmarks' | 'answer_from_review' | 'answer_from_document';
 export interface AdminOverview {
   window: { days: number; start: string; end: string };
   totals: { visitors: number; page_views: number; returning_visitors: number };

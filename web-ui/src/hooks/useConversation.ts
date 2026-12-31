@@ -15,6 +15,8 @@ export interface ViewTurn extends ConversationTurn {
   sourceRejected?: boolean;
   /** The connection ended without a final answer. Check the server before sending again. */
   needsReconciliation?: boolean;
+  /** The source of this question was deleted or expired, so a retry would fail the same way. */
+  sourceGone?: boolean;
   /** Live only: a status event arrived, so the turn shows a status line. */
   statusSeen?: boolean;
   /** Live only: length of the lead, the text streamed before the first status or block (frozen then). */
@@ -55,7 +57,7 @@ const localTurn = (role: ViewTurn['role'], content: string, seq: number): ViewTu
 function sameSource(turn: ConversationTurn, ref?: ResearchRef) {
   const saved = turn.blocks.find(block => block.type === 'research_ref');
   if (!saved || !ref) return !saved && !ref;
-  return saved.kind === ref.kind && saved.id === ref.id && saved.search_seq === ref.search_seq
+  return saved.kind === ref.kind && saved.id === ref.id && !!saved.search === !!ref.search && saved.search_seq === ref.search_seq
     && JSON.stringify(saved.paper_indices) === JSON.stringify(ref.paper_indices);
 }
 
@@ -173,6 +175,7 @@ export function useConversation(id: string, runOnLoad: boolean): ConversationSta
         patchLive(turn => ({ ...turn, id: done.turn_id || `done-${turn.seq}`, intent: done.intent, status: 'done' }));
         settle();
       },
+      onSourceGone: () => patchLive(turn => ({ ...turn, sourceGone: true })),
       onError: (text, saved) => {
         const retryMessage = (!saved || (interrupted && !assistantId)) && message !== null ? message : undefined;
         patchLive(turn => ({
@@ -265,7 +268,9 @@ export function useConversation(id: string, runOnLoad: boolean): ConversationSta
     }
     const retryMessage = last.retryMessage;
     if (retryMessage === undefined) {
-      run(null);
+      // The server uses the stored source; ours only names what is gone if that fails.
+      const document = last?.blocks.find(block => block.type === 'document_ref');
+      run(null, last?.retryRef ?? (document && { kind: 'document', id: document.id }));
       return;
     }
     // Drop the unsaved question and its error; run() adds the question back.

@@ -139,8 +139,10 @@ export interface ResearchRef {
   /** Only present together when comparing with explicitly selected search results. */
   search_seq?: number;
   paper_indices?: number[];
-  kind: 'review' | 'bookmark';
+  kind: 'review' | 'bookmark' | 'document';
   id: string;
+  /** Documents only: search for related papers instead of answering from the text. */
+  search?: boolean;
 }
 
 export interface ResearchSource extends ResearchRef {
@@ -230,7 +232,18 @@ export interface ReviewRefBlock {
   title: string;
 }
 
+/** An answer from the user's own PDF; `[P3]` cites its third page. */
+export interface DocumentRefBlock {
+  type: 'document_ref';
+  id: string;
+  title: string;
+  page_count: number;
+  /** Reading stopped here when the PDF is too long. */
+  read_pages: number;
+}
+
 export type TurnBlock =
+  | DocumentRefBlock
   | ReviewRefBlock
   | (ResearchRef & { type: 'research_ref' })
   | SearchResultsBlock

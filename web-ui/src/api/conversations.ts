@@ -32,6 +32,7 @@ export interface TurnStreamHandlers {
   onFit?: (event: Pick<SearchResultsBlock, 'query_hash' | 'summary_paper_indices' | 'fit_requirements' | 'fit_verdicts'>) => void;
   onDelta: (text: string) => void;
   onDone: (event: TurnDoneEvent) => void;
+  onSourceGone?: () => void;
   /** False when the server has not confirmed receipt. A lost response can still be saved. */
   onError: (message: string, saved: boolean) => void;
 }
@@ -43,6 +44,7 @@ function turnBody(message: string | null, reference?: ResearchRef) {
   const { kind, id, search_seq, paper_indices } = reference;
   return { message, research_ref: {
     kind, id,
+    ...(reference.search && { search: true }),
     ...(search_seq !== undefined && { search_seq }),
     ...(paper_indices !== undefined && { paper_indices }),
   } };
@@ -139,13 +141,15 @@ export const streamTurn = async (
       localStorage.removeItem('user_role');
       window.dispatchEvent(new Event('auth:logout'));
     }
-    // FastAPI explains 400s (already answered, turn still running) in `detail`; prefer it.
-    const detail = [400, 409, 422].includes(response.status) || (reference && [403, 404, 410].includes(response.status))
+    // FastAPI explains 400s (already answered, turn still running) and lost sources in `detail`;
+    // a bare retry runs with the source its question was saved with, so it can lose one too.
+    const detail = [400, 403, 404, 409, 410, 422].includes(response.status)
       ? await response.json().then(
         (body: { detail?: unknown }) => (typeof body?.detail === 'string' ? body.detail : null),
         () => null,
       )
       : null;
+    if (response.status === 404) handlers.onSourceGone?.();
     if (reference && [403, 404, 409, 410, 422].includes(response.status)) handlers.onSourceRejected?.();
     const interrupted = (response.status === 400 && message === null) || response.status >= 500;
     fail(detail || HTTP_ERROR[response.status] || `응답을 받지 못했어요 (HTTP ${response.status}).`, false, interrupted);

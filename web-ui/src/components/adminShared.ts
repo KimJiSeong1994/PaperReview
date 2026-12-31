@@ -27,6 +27,7 @@ export const INTENT_LABELS: Record<string, string> = {
   highlight_pdf: '하이라이트',
   answer_from_bookmarks: '저장 자료 답변',
   answer_from_review: '딥리뷰 근거 답변',
+  answer_from_document: '내 PDF 답변',
 };
 export const MEMORY_KIND_LABELS: Record<string, string> = {
   preference: '선호',
