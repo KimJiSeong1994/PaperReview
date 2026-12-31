@@ -99,7 +99,7 @@ describe('ReviewTab', () => {
   it('shows the report with its summary line, then the claims with Korean status and evidence', async () => {
     render(<ReviewTab sessionId="rev-1" title="HippoRAG" />);
     expect(await screen.findByRole('heading', { name: '핵심 기여' })).toBeTruthy();
-    expect(screen.getByText(/완전 확인 33%/)).toBeTruthy();
+    expect(await screen.findByText(/완전 확인 33%/)).toBeTruthy();
     expect(screen.getByText(/유사도 기반 보조 판정 1건/)).toBeTruthy();
     const table = await screen.findByRole('table');
     const rows = within(table).getAllByRole('row').slice(1);
