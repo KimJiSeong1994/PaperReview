@@ -5,8 +5,9 @@ from collections.abc import Callable, Iterable
 
 # Keep an unfinished citation (including a potential markdown link) for the
 # next chunk. All ordinary text continues to stream without line buffering.
-_PENDING = re.compile(r"[!\\]?\[[BR]?\d{0,3}\]?$|[!\\]$|`+$")
-_TOKEN = re.compile(r"`+|(?<![!\\])\[([BR]?\d{1,3})\](?!\()")
+_PENDING = re.compile(r"[!\\]?\[[BR]?\d{0,3}\]?$|[!\\]?\[P[\dP,\s~–-]{0,60}\]?$|[!\\]$|`+$")
+# The second group is a page run a model may write despite the prompt: [P3, P5], [P3–P5].
+_TOKEN = re.compile(r"`+|(?<![!\\])\[(?:([BRP]?\d{1,3})|(P\d{1,3}(?:\s*[,~–-]\s*P?\d{1,3})+))\](?!\()")
 
 
 class CitationStream:
@@ -16,10 +17,17 @@ class CitationStream:
         self.missing = {str(n) for n in required}
         self.pending = ""
         self.code = ""
+        # Elsewhere [P12] is ordinary text, such as a participant label.
+        self.pages = any(marker.startswith("P") for marker in self.allowed)
 
     def _check(self, match: re.Match) -> str:
         marker = match[1]
-        if marker is None:
+        if not self.pages and (match[2] or (marker or "").startswith("P")):
+            return match[0]
+        if match[2] and not self.code:
+            pages = [f"P{n}" for n in re.findall(r"\d+", match[2])]
+            return "".join(f"[{p}]" for p in pages) if set(pages) <= self.allowed else "(출처 확인 필요)"
+        if marker is None and not match[2]:
             if not self.code:
                 self.code = match[0]
             elif self.code == match[0]:

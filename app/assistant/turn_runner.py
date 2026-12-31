@@ -20,6 +20,7 @@ from collections import deque
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from app.assistant.dialogue import Discussion, constraint_turns, user_excerpts
+from app.assistant.documents import PRIVATE_ANSWER, PRIVATE_QUESTION
 from app.assistant.evidence import CitationStream
 from routers.deps.openai_client import get_openai_client
 from src.utils.llm_usage import record_llm_usage
@@ -279,7 +280,10 @@ def _paper_list(
     return "\n\n".join(lines)
 
 
-_DATA_TAGS = re.compile(r"</?\s*(papers|paper_text|user_memory|highlights|bookmarks|request|fit|review|questions)\s*>", re.I)
+# PDF text reaches this on the event loop: no two adjacent \s*, which are quadratic on "<" + spaces.
+_DATA_TAGS = re.compile(
+    r"<\s*(?:/\s*)?(papers|paper_text|user_memory|highlights|bookmarks|request|fit|review|questions|document|previous)"
+    r"(?:\s[^<>]{0,80})?/?>", re.I)
 
 
 def as_data(text: str) -> str:
@@ -372,7 +376,7 @@ def answer_refs(message: str, history: List[Dict[str, Any]], papers: List[Dict[s
 
 def _discussion_papers(history: List[Dict[str, Any]]) -> List[int]:
     """Last discussed set, including any requested papers the comparison omitted."""
-    if "bookmark_refs" in _previous_blocks(history):
+    if {"bookmark_refs", "document_ref"} & _previous_blocks(history).keys():
         return []
     content = re.sub(r"```.*?```|`[^`\n]*`", "", _last_assistant(history), flags=re.S)
     cited = list(dict.fromkeys(int(n) for n in _CITED.findall(content)))
@@ -472,8 +476,10 @@ _FULL_REVIEW = re.compile(r"정밀\s*리뷰|전체\s*리뷰|검증까지|꼼꼼�
 TOOL_ACTIONS = {
     "search_papers": "search", "answer_from_results": "answer", "deep_review": "review",
     "open_pdf": "open_pdf", "highlight_pdf": "highlight_pdf", "answer_from_bookmarks": "answer_from_bookmarks",
-    "answer_from_review": "answer_from_review",
+    "answer_from_review": "answer_from_review", "answer_from_document": "answer_from_document",
 }
+# Answers from one owned source. Only the request handler may select them.
+_PINNED_ACTIONS = ("answer_from_review", "answer_from_document")
 ACTION_TOOLS = {action: tool for tool, action in TOOL_ACTIONS.items()}
 _PAPER_QUESTIONS = {
     "review": "몇 번 논문을 심층 리뷰할까요?",
@@ -656,7 +662,7 @@ def finalize_route(
     lead = _one_paragraph(data.get("lead"))
     # Review answers require an owned reference supplied by the request handler;
     # a model-generated tool name alone must never select a session.
-    if action == "answer_from_review" or action not in ("chat", "clarify", *ACTION_TOOLS) or (action == "answer" and not papers):
+    if action in _PINNED_ACTIONS or action not in ("chat", "clarify", *ACTION_TOOLS) or (action == "answer" and not papers):
         action, lead = "search", ""
     paper_index = resolve_paper_index(data.get("paper_index"), papers) if action in _PAPER_QUESTIONS else None
     paper, bookmark_id = None, None
@@ -1011,14 +1017,18 @@ async def route_turn(
 
 async def run_search(
     query: str, username: str, year_start: Optional[int] = None, year_end: Optional[int] = None,
-    sort_by: str = "relevance",
+    sort_by: str = "relevance", save_papers: bool = True,
 ) -> Any:
-    """Call the ``/api/search`` handler directly (no HTTP request, so no QUERY_SUBMIT event)."""
+    """Call the ``/api/search`` handler directly (no HTTP request, so no QUERY_SUBMIT event).
+
+    Saved papers keep the query and the username, and admins can see both.
+    """
     from routers.search import SearchRequest, search_papers
 
     request = SearchRequest(
         query=query, max_results=MAX_BLOCK_PAPERS, sources=SOURCES, sort_by=sort_by,
         use_llm_search=False, year_start=year_start, year_end=year_end, include_related=True,
+        save_papers=save_papers,
     )
     return await search_papers(request, username, None)
 
@@ -1059,7 +1069,7 @@ def _running_review(history: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     return None
 
 
-START_LIMITS = {"review": 5, "highlight": 10}  # per user per window
+START_LIMITS = {"review": 5, "highlight": 10, "document": 30}  # per user per window
 START_WINDOW_SEC = 600.0
 # ponytail: in-memory per-(kind, username) window, single server process; move to the DB if workers > 1.
 _review_starts: Dict[tuple, deque] = {}
@@ -1463,19 +1473,36 @@ def _chat_messages(history: List[Dict[str, Any]], user_content: str, memory: str
     return messages
 
 
+def _without_document_exchanges(history: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Mask questions and answers about the user's own PDF for every turn not pinned to one.
+
+    The router writes search queries, which leave for external providers, from
+    recent turns. The turns stay in place so ranks and pointers still reset.
+    """
+    masked = list(history)
+    for i, turn in enumerate(history):
+        if any(block.get("type") == "document_ref" for block in turn.get("blocks") or []):
+            masked[i] = {**turn, "content": PRIVATE_ANSWER}
+            if i and history[i - 1]["role"] == "user":
+                masked[i - 1] = {**history[i - 1], "content": PRIVATE_QUESTION}
+    return masked
+
+
 async def run_turn(
     db: Any, conversation_id: str, turn_id: str, principal: Any, turns: List[Dict[str, Any]], emit: Emit,
-    *, research_ref: Optional[Dict[str, Any]] = None,
+    *, research_ref: Optional[Dict[str, Any]] = None, private: bool = False,
 ) -> None:
     """Execute the assistant turn *turn_id* answering the last user turn in *turns*.
 
     Never raises: every outcome is persisted with ``finish_turn`` and closed
     with one ``done`` or ``error`` event. On a search turn the content starts
-    with the one-paragraph lead, then a blank line.
+    with the one-paragraph lead, then a blank line. *private* conversations
+    (the user's own PDF was used in them) teach the profile nothing, whose topics
+    feed later external searches, and save no found papers, which keep the query.
     """
     started = time.monotonic()
     message = turns[-1]["content"]
-    history = turns[:-1]
+    history = _without_document_exchanges(turns[:-1])
     # Persist exactly what was shown even when a tool fails after emitting text.
     sent = []
     sent_blocks = []
@@ -1513,6 +1540,16 @@ async def run_turn(
                 "action": "answer_from_review", "tool": "answer_from_review",
                 "review": research_ref["review"], "lead": "", "title": None,
             }
+        elif research_ref and research_ref["kind"] == "document" and not research_ref["search"]:
+            route = {
+                "action": "answer_from_document", "tool": "answer_from_document",
+                "document": research_ref["document"], "document_history": turns[:-1], "lead": "", "title": None,
+            }
+        elif research_ref and research_ref["kind"] == "document":
+            # "관련 논문 찾기": words in the paper's title must not pick another tool.
+            route = await route_turn([], message, [], memory, state=Discussion(), user_seq=user_seq)
+            if route["action"] != "search":
+                route = finalize_route({"action": "search"}, message, [])
         else:
             route = precheck_route(message, history, latest_papers, bookmarks)
         if research_ref and research_ref.get("paper_indices"):
@@ -1534,7 +1571,8 @@ async def run_turn(
             route["request_seq"] = request if request not in retired else 0
             route["research_provided"] = state.pending == "research" and user_seq in route["constraint_turns"]
             route["history"] = state.recent(history, retired)
-        if route["action"] in ("search", "clarify") and not route.get("result_clarification"):
+        # A related-paper search runs what the composer shows; "최근 동향" in a title is not a request.
+        if route["action"] in ("search", "clarify") and not route.get("result_clarification") and not research_ref:
             from app.assistant.profile import cached_profile
 
             profile = cached_profile(principal.username, principal.account_incarnation)
@@ -1579,7 +1617,7 @@ async def run_turn(
             from app.assistant.tools import TOOLS_BY_NAME, Turn
 
             turn = Turn(message, history, principal, route, latest, latest_papers, memory, emit,
-                        intent=intent, bookmarks=bookmarks)
+                        intent=intent, bookmarks=bookmarks, private=private)
             try:
                 # Outer bound for every tool; cancelling abandons any worker thread it awaits.
                 await asyncio.wait_for(TOOLS_BY_NAME[route["tool"]].run(turn), TOOL_DEADLINE_SEC)
@@ -1614,7 +1652,7 @@ async def run_turn(
         emit({"done": {"turn_id": turn_id, "intent": intent, "latency_ms": latency_ms, "title": title}})
     else:
         emit({"error": error_text})
-    if status == "done" and learn:
+    if status == "done" and learn and not private:
         # After `done`: the client stream has already ended, so this never delays it.
         await remember_turn(principal, conversation_id, message, blocks, memory_items)
 

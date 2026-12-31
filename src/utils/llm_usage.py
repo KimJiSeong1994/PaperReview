@@ -41,9 +41,14 @@ def record_llm_usage(stage: str, model: str, usage: Any, **extra: Any) -> None:
         or _nested(raw, "completion_tokens_details", "reasoning_tokens"),
         **extra,
     }
+    append_row(LEDGER_PATH, row)
+
+
+def append_row(path: Path, row: dict[str, Any]) -> None:
+    """Append ``row`` to the JSONL ledger at ``path``; a failed write is only logged."""
     try:
-        LEDGER_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with LEDGER_PATH.open("a", encoding="utf-8") as handle:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
     except OSError as exc:
-        logger.warning("LLM usage ledger write failed: %s", exc)
+        logger.warning("Ledger write failed for %s: %s", path.name, exc)

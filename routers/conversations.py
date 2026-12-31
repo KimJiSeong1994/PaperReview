@@ -12,7 +12,7 @@ import asyncio
 import json
 import logging
 from dataclasses import dataclass
-from typing import Annotated, Any, Dict, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
@@ -46,8 +46,9 @@ _running_turns: Dict[str, _RunningTurn] = {}
 
 
 class ResearchRef(BaseModel):
-    kind: Literal["bookmark", "review"]
+    kind: Literal["bookmark", "review", "document"]
     id: str = Field(min_length=1, max_length=200)
+    search: bool = False
     search_seq: Optional[Annotated[int, Field(strict=True, ge=1)]] = None
     paper_indices: Optional[list[Annotated[int, Field(strict=True, ge=1, le=turn_runner.MAX_BLOCK_PAPERS)]]] = Field(
         default=None, min_length=1, max_length=8,
@@ -59,6 +60,8 @@ class ResearchRef(BaseModel):
             raise ValueError("비교할 논문과 검색 결과를 함께 선택해 주세요.")
         if self.paper_indices and len(set(self.paper_indices)) != len(self.paper_indices):
             raise ValueError("같은 논문을 여러 번 선택할 수 없습니다.")
+        if self.search and (self.kind != "document" or self.paper_indices):
+            raise ValueError("관련 논문 검색과 자료 비교는 따로 요청해 주세요.")
         return self
 
 
@@ -79,7 +82,7 @@ def _resolve_research_ref(
     ref_id = ref.id.strip()
     if not ref_id:
         raise HTTPException(status_code=422, detail="연구 자료 ID가 비어 있습니다")
-    source = ref.model_dump(exclude_none=True)
+    source = ref.model_dump(exclude_none=True, exclude_defaults=True)
     source["id"] = ref_id
     if ref.paper_indices:
         if turns is None:
@@ -93,6 +96,13 @@ def _resolve_research_ref(
         from routers.bookmarks import _get_owned
 
         return {**source, "bookmark": _get_owned(ref_id, principal)}
+    if ref.kind == "document":
+        document = _get_conversation_db().use_document(ref_id, principal.username, principal.account_incarnation)
+        if document is None:
+            raise HTTPException(
+                status_code=404, detail="PDF 본문의 보관 기간(30일)이 지났거나 삭제됐어요. PDF를 다시 열어 주세요."
+            )
+        return {**source, "document": document, "search": ref.search}
     from routers.reviews import resolve_owned_completed_review
 
     review = resolve_owned_completed_review(ref_id, principal)
@@ -103,7 +113,7 @@ def _source_blocks(source: Optional[dict]) -> Optional[list[dict]]:
     if not source:
         return None
     # Never persist the resolved bookmark or review in the conversation.
-    return [{"type": "research_ref", **{key: source[key] for key in ResearchRef.model_fields if key in source}}]
+    return [{"type": "research_ref", **{key: source[key] for key in ResearchRef.model_fields if key in source and (key != "search" or source[key])}}]
 
 
 def _stored_research_ref(turn: Dict[str, Any]) -> Optional[ResearchRef]:
@@ -114,6 +124,11 @@ def _stored_research_ref(turn: Dict[str, Any]) -> Optional[ResearchRef]:
             except ValueError as exc:
                 raise HTTPException(status_code=409, detail="저장된 자료를 다시 선택해 주세요.") from exc
     return None
+
+
+def _uses_document(turns: List[Dict[str, Any]]) -> bool:
+    """Whether the user's own PDF was ever a source here, failed turns included."""
+    return any((ref := _stored_research_ref(turn)) and ref.kind == "document" for turn in turns)
 
 
 def _owned(conversation_id: str, principal: AuthenticatedPrincipal) -> Dict[str, Any]:
@@ -212,7 +227,7 @@ async def run_turn(
     task = asyncio.create_task(
         turn_runner.run_turn(
             db, conversation_id, turn_id, principal, history, emit,
-            research_ref=resolved_ref,
+            research_ref=resolved_ref, private=_uses_document(turns),
         )
     )
     active = _RunningTurn(turn_id, task, queue, text, blocks_so_far)

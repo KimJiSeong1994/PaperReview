@@ -38,7 +38,7 @@
   transition: all 0.2s;
   display: inline-block;
   border: 1px solid var(--wov-08);
-  font-family: 'Pretendard', sans-serif;
+  font-family: 'Pretendard Variable', 'Pretendard', sans-serif;
 }
 
 .detail-button:hover {
@@ -89,7 +89,7 @@
   text-transform: uppercase;
   letter-spacing: 0.5px;
   color: var(--text-muted);
-  font-family: 'Pretendard', sans-serif;
+  font-family: 'Pretendard Variable', 'Pretendard', sans-serif;
 }
 
 .metric-value {
@@ -185,7 +185,7 @@
   letter-spacing: 0.5px;
   color: var(--text-muted);
   margin-bottom: 12px;
-  font-family: 'Pretendard', sans-serif;
+  font-family: 'Pretendard Variable', 'Pretendard', sans-serif;
 }
 
 .detail-abstract p {

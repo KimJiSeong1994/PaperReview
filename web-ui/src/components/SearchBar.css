@@ -42,7 +42,7 @@
   border: none;
   border-radius: 0;
   font-size: 16px;
-  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
   background: transparent;
   color: var(--text-hi);
   outline: none;
@@ -117,7 +117,7 @@
   justify-content: center;
   gap: 6px;
   animation: guidance-in 0.2s ease-out, guidance-out 0.4s ease-in 2.6s forwards;
-  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 /* Errors stay put; only the transient hint fades out. */

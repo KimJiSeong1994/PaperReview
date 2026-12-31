@@ -8,6 +8,7 @@ import rehypeRaw from 'rehype-raw';
 import rehypeSlug from 'rehype-slug';
 import rehypeKatex from 'rehype-katex';
 import rehypeKoreanStrong from '../utils/rehypeKoreanStrong';
+import rehypeFigureSizes from '../utils/rehypeFigureSizes';
 import './BlogPage.css';
 import SEOHead from './SEOHead';
 import BlogTableOfContents from './BlogTableOfContents';
@@ -16,6 +17,9 @@ import ThemeToggle from './ThemeToggle';
 import { useOptionalAuth } from '../contexts/AuthContext';
 import {
   SITE_URL,
+  BLOG_TITLE,
+  BLOG_DESCRIPTION,
+  CATEGORY_SEO,
   blogCanonical,
   blogReadingCanonical,
   blogPostingGraph,
@@ -258,9 +262,6 @@ function CategoryBadge({ category }: { category?: string }) {
 
 // ── Helpers ───────────────────────────────────────────────────────────
 
-const BLOG_TITLE = 'Jiphyeonjeon Blog - Paper Research Notes';
-const BLOG_DESCRIPTION = 'Research writeups, experiments, and product notes from Jiphyeonjeon.';
-
 function formatDate(isoString: string): string {
   try {
     return new Date(isoString).toLocaleDateString('en-US', {
@@ -422,6 +423,8 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   ), [selectedPost, isDeepReading]);
   useEffect(() => () => { editorRequestRef.current += 1; }, [location.key]);
   const [loading, setLoading] = useState(!initialSeed);
+  // False while only the newest page is on screen; tag counts wait for the rest.
+  const [listComplete, setListComplete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // True only when the API definitively said the post is gone (404/410).
   const [postNotFound, setPostNotFound] = useState(false);
@@ -477,36 +480,65 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   // ── Data fetching ──────────────────────────────────────────────────
 
   const listRequestId = useRef(0);
+  // Read when the first response lands, not tracked: paging must not refetch.
+  const requested = useRef({ page: 1, hash: '' });
+  useEffect(() => {
+    requested.current = { page: Math.max(1, Number(searchParams.get('page')) || 1), hash: location.hash };
+  }, [searchParams, location.hash]);
   const loadPosts = useCallback(async () => {
     const requestId = ++listRequestId.current;
     setLoading(true);
+    setListComplete(false);
     setError(null);
-    try {
-      // Fetch the full set (both categories) so the segmented control can
-      // show accurate counts and switch tabs client-side without refetching.
-      // With ?tag= the server narrows it first; the category tabs then filter
-      // that already-narrowed set client-side, exactly as before.
-      const collected: BlogPost[] = [];
-      for (let page = 1; ; page += 1) {
-        const { data } = await fetchBlogPosts(tagFilter || undefined, undefined, page, 100);
-        if (requestId !== listRequestId.current) return;
-        if (!Array.isArray(data?.posts) || data.page !== page
-          || !Number.isInteger(data.pages) || data.pages < page) {
-          throw new Error('Invalid blog pagination response.');
-        }
-        collected.push(...data.posts);
-        if (page === data.pages) break;
+    let shown = false;
+    // Fetch the full set (both categories): series covers and tag counts read
+    // every post. With ?tag= the server narrows it first.
+    const fetchPage = async (page: number) => {
+      const { data } = await fetchBlogPosts(tagFilter || undefined, undefined, page, 100);
+      if (!Array.isArray(data?.posts) || data.page !== page
+        || !Number.isInteger(data.pages) || data.pages < page) {
+        throw new Error('Invalid blog pagination response.');
       }
-      setPosts(collected);
+      return data as { posts: BlogPost[]; pages: number };
+    };
+    try {
+      const first = await fetchPage(1);
+      if (requestId !== listRequestId.current) return;
+      // Paint now only if the older posts cannot change what is on screen: the
+      // hub has its rows and a full pager window from these alone. Otherwise a
+      // sparse category would flash "no posts" and ?page=40 the wrong page.
+      // A #fragment is scrolled to once, so its target must not move afterwards;
+      // on narrow screens the tag card still to come sits above the series shelf.
+      const inHub = initialCategory
+        ? first.posts.filter((p) => normalizeCategory(p.category) === initialCategory)
+        : first.posts;
+      const { page, hash } = requested.current;
+      if (!hash && inHub.length >= (page + PAGE_WINDOW) * PAGE_SIZE) {
+        shown = true;
+        setPosts(first.posts);
+        setLoading(false);
+      }
+      const older = (await Promise.all(
+        Array.from({ length: first.pages - 1 }, (_, i) => fetchPage(i + 2)),
+      )).flatMap((data) => data.posts);
+      if (requestId !== listRequestId.current) return;
+      // Append rather than replace: an admin may have edited the painted rows.
+      setPosts((prev) => {
+        const base = shown ? prev : first.posts;
+        const seen = new Set(base.map((p) => p.id));
+        return [...base, ...older.filter((p) => !seen.has(p.id))];
+      });
+      setListComplete(true);
     } catch {
       if (requestId !== listRequestId.current) return;
       setError('글 목록을 불러오지 못했습니다. 다시 시도해 주세요.');
-      // Fall back to empty list so UI is usable
-      setPosts([]);
+      // Never present a truncated list as the whole one, but do not take away
+      // rows a reader already has either.
+      if (!shown) setPosts([]);
     } finally {
       if (requestId === listRequestId.current) setLoading(false);
     }
-  }, [tagFilter]);
+  }, [tagFilter, initialCategory]);
 
   const publishQuery = useCallback((value: string) => {
     setSearchParams(previous => {
@@ -668,7 +700,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
     () => (heroPosts.length ? recentPosts.slice(3, 8) : []),
     [heroPosts, recentPosts],
   );
-  const topTags = useMemo(() => mergedTagCounts(posts).slice(0, 8), [posts]);
+  const topTags = useMemo(() => (listComplete ? mergedTagCounts(posts).slice(0, 8) : []), [posts, listComplete]);
 
   useEffect(() => {
     if (slug) return;
@@ -1492,7 +1524,10 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
                     alt=""
                     width={520}
                     height={280}
-                    loading="lazy"
+                    // Only the first slide is on screen at load; the server
+                    // preloads this same URL (routers/seo.py::_hero_preload).
+                    loading={i === 0 ? 'eager' : 'lazy'}
+                    fetchPriority={i === 0 ? 'high' : 'auto'}
                     decoding="async"
                     onError={(e) => { e.currentTarget.parentElement!.style.display = 'none'; }}
                   />
@@ -1830,7 +1865,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
         <div className="blog-detail-content">
           <ReactMarkdown
             remarkPlugins={BLOG_REMARK_PLUGINS}
-            rehypePlugins={[rehypeRaw, rehypeKoreanStrong, rehypeSlug, rehypeKatex]}
+            rehypePlugins={[rehypeRaw, [rehypeFigureSizes, selectedPost.figure_sizes], rehypeKoreanStrong, rehypeSlug, rehypeKatex]}
           >
             {normalizeBlogMarkdown(displayedPost.content)}
           </ReactMarkdown>
@@ -2046,9 +2081,11 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   const seoTitle = seoMeta
     ? seoMeta.title + readingLabel
     : initialCategory
-      ? `${CATEGORY_META[initialCategory].label} | Jiphyeonjeon Blog`
+      ? CATEGORY_SEO[initialCategory].title
       : BLOG_TITLE;
-  const seoDescription = seoMeta ? seoMeta.description : BLOG_DESCRIPTION;
+  const seoDescription = seoMeta
+    ? seoMeta.description
+    : initialCategory ? CATEGORY_SEO[initialCategory].description : BLOG_DESCRIPTION;
   const hasSlugError = Boolean(slug && view === 'detail' && !loading && !seoPost && postNotFound);
   const seoRobots = hasSlugError || seoPost?.published === false || (categoryView && (query || tagFilter))
     ? 'noindex,nofollow'
@@ -2065,7 +2102,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
       : listCanonical;
   const seoLocale = seoPost
     ? localeFor(detectLang(`${seoPost.title} ${seoPost.content || seoPost.excerpt || ''}`))
-    : undefined;
+    : 'ko_KR';
 
   // Preserve the server-rendered head until a requested article is resolved.
   // A pending/failed API call cannot determine a detailed URL's canonical.

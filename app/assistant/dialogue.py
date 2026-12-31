@@ -50,7 +50,7 @@ class Discussion:
                 state = cls(search_seq=seq, constraints=constraints)
                 users = {question.get("seq"), *constraints} & users
                 continue
-            if "bookmark_refs" in blocks or turn.get("intent") == "search":
+            if "bookmark_refs" in blocks or "document_ref" in blocks or turn.get("intent") == "search":
                 state = cls(search_seq=state.search_seq)
                 continue
             if saved and saved.get("search_seq") == state.search_seq:

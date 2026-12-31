@@ -78,7 +78,7 @@
   font-weight: 600;
   color: var(--text-hi);
   letter-spacing: -0.5px;
-  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 .mypage-header-actions {

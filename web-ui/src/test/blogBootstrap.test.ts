@@ -87,4 +87,22 @@ describe('blog bootstrap reader', () => {
       .resolves.toBe('ready');
     expect(calls).toBe(0);
   });
+
+  it.each(['/blog', '/blog/', '/blog/category/paper-review'])('keeps the server-rendered hub until its chunk loads: %s', async (path) => {
+    document.body.innerHTML = '<div id="root"><div class="blog-container"></div></div>';
+    let calls = 0;
+    await expect(prepareBlogBootstrap(document, path, async () => { calls += 1; })).resolves.toBe('ready');
+    expect(calls).toBe(1);
+    await expect(prepareBlogBootstrap(document, path, () => Promise.reject(new Error('chunk unavailable'))))
+      .resolves.toBe('preserve-ssr');
+  });
+
+  it.each([['/blog', ''], ['/blog/tags', '<div class="blog-container"></div>']])(
+    'mounts at once when there is no hub markup to keep: %s', async (path, markup) => {
+      document.body.innerHTML = `<div id="root">${markup}</div>`;
+      let calls = 0;
+      await expect(prepareBlogBootstrap(document, path, async () => { calls += 1; })).resolves.toBe('ready');
+      expect(calls).toBe(0);
+    },
+  );
 });

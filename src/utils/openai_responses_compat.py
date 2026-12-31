@@ -152,8 +152,23 @@ def _chat_like_stream(events: Iterable[Any]) -> Iterator[Any]:
         yield SimpleNamespace(choices=[choice])
 
 
+def _plain_text_messages(kwargs: Mapping[str, Any]) -> Dict[str, Any]:
+    """Turn ``input_text`` blocks into plain strings for models without explicit cache marks."""
+    model = kwargs.get("model")
+    if not kwargs.get("messages") or (str(model).startswith("gpt-6") and _supports_responses_api_model(model)):
+        return dict(kwargs)
+    messages = []
+    for message in kwargs["messages"]:
+        content = message.get("content") if isinstance(message, Mapping) else None
+        if isinstance(content, list) and all(part.get("type") == "input_text" for part in content):
+            message = {**message, "content": "".join(part["text"] for part in content)}
+        messages.append(message)
+    return {**kwargs, "messages": messages}
+
+
 def create_chat_completion(client: Any, **kwargs: Any) -> Any:
     """Create a completion, routing supported real-model calls through Responses."""
+    kwargs = _plain_text_messages(kwargs)
     model = kwargs.get("model")
     if not _should_use_responses(client, model):
         return client.chat.completions.create(**kwargs)

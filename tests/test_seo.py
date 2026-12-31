@@ -1974,3 +1974,144 @@ def test_tags_hub_url_encodes_published_tag_values(monkeypatch) -> None:
 
 def test_tags_hub_head_request(client: TestClient) -> None:
     assert client.head("/blog/tags").status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("path", "title"),
+    [
+        ("/blog", "AI 논문 리뷰 블로그 | 집현전"),
+        ("/blog/category/engineering", "AI 연구 도구 개발 기록 | 집현전"),
+        ("/blog/tags", "태그별 논문 리뷰 | 집현전"),
+    ],
+)
+def test_blog_hubs_declare_korean(client: TestClient, path: str, title: str) -> None:
+    body = client.get(path).text
+    assert '<html lang="ko"' in body
+    assert '<meta property="og:locale" content="ko_KR">' in body
+    assert f"<title>{title}</title>" in body
+
+
+def test_blog_hub_copy_matches_frontend() -> None:
+    """The client rewrites the head on boot, so both sides must agree."""
+    from routers import seo
+
+    root = Path(__file__).resolve().parents[1] / "web-ui" / "src"
+    hubs = " ".join((root / "seo" / "structuredData.ts").read_text(encoding="utf-8").split())
+    tags = (root / "components" / "BlogTagsPage.tsx").read_text(encoding="utf-8")
+    assert f"BLOG_TITLE = '{seo.BLOG_TITLE}';" in hubs
+    assert f"BLOG_DESCRIPTION = '{seo.BLOG_DESCRIPTION}';" in hubs
+    for category, (_label, description) in seo.BLOG_CATEGORIES.items():
+        entry = f"{{ title: '{seo.CATEGORY_TITLES[category]}', description: '{description}', }}"
+        assert re.search(rf"'?{category}'?: {re.escape(entry)}", hubs), category
+    assert f"TAGS_TITLE = '{seo.TAGS_TITLE}';" in tags
+    assert f"TAGS_DESCRIPTION = '{seo.TAGS_DESCRIPTION}';" in tags
+
+
+def test_article_figures_carry_their_dimensions(monkeypatch, tmp_path) -> None:
+    from PIL import Image
+
+    (tmp_path / "figures").mkdir()
+    Image.new("RGB", (800, 600)).save(tmp_path / "figures" / "a.png")
+    (tmp_path / "figures" / "broken.png").write_bytes(b"not an image")
+    monkeypatch.setattr("routers.blog.BLOG_DIR", tmp_path)
+    figure = "/api/blog/figures/"
+    post = {
+        **_FIXED_POSTS[0],
+        "content": f"![a]({figure}a.png)\n\n![b]({figure}broken.png)\n\n![m]({figure}missing.png)"
+        f'\n\n<img src="{figure}a.png" width="300">'
+        f"\n\n![v]({figure}a.png?v=2)\n\n![h](https://jiphyeonjeon.kr{figure}a.png)"
+        f'\n\n<img src="{figure}nul\0.png">',
+    }
+    monkeypatch.setattr("routers.seo._load_posts", lambda: [post])
+    monkeypatch.setattr("routers.seo._load_deleted", lambda: set())
+    body = TestClient(app).get(f"/blog/{post['slug']}").text
+
+    assert f'<img width="800" height="600" src="{figure}a.png"' in body
+    assert f'<img src="{figure}broken.png"' in body
+    assert f'<img src="{figure}missing.png"' in body
+    assert f'<img src="{figure}a.png" width="300">' in body
+    # The client re-renders the article from this payload.
+    assert f'<img width="800" height="600" src="{figure}a.png?v=2"' in body
+    assert f'<img width="800" height="600" src="https://jiphyeonjeon.kr{figure}a.png"' in body
+    payload = json.loads(re.search(r'id="blog-bootstrap"[^>]*>(.*?)</script>', body, re.S).group(1))
+    assert payload["post"]["figure_sizes"] == {
+        f"{figure}a.png": [800, 600],
+        f"{figure}a.png?v=2": [800, 600],
+        f"https://jiphyeonjeon.kr{figure}a.png": [800, 600],
+    }
+
+
+def test_article_shell_holds_the_client_header_space(client: TestClient) -> None:
+    body = client.get(f"/blog/{PUBLISHED_SLUG}").text
+    order = ["blog-app-header", "blog-detail-layout", 'class="blog-detail-back" href="/blog"', "<h1"]
+    positions = [body.index(part) for part in order]
+    assert positions == sorted(positions)
+
+
+def test_article_document_links_its_stylesheet(client: TestClient, monkeypatch, tmp_path) -> None:
+    from routers import seo
+
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / "blog.css").write_text("")
+    (tmp_path / "assets" / "index.css").write_text("")
+    (tmp_path / "index.html").write_text('<link rel="stylesheet" href="/assets/index.css">')
+    (tmp_path / "series-manifest.json").write_text(
+        json.dumps({"src/components/BlogPage.tsx": {"css": ["assets/index.css", "assets/blog.css"]}})
+    )
+    monkeypatch.setattr(seo, "DIST_INDEX", tmp_path / "index.html")
+    body = client.get(f"/blog/{PUBLISHED_SLUG}").text
+    assert body.count("/assets/blog.css") == 1
+    assert body.count("/assets/index.css") == 1
+
+
+def test_hubs_link_the_list_stylesheet(client: TestClient, monkeypatch) -> None:
+    from routers import seo
+
+    monkeypatch.setattr(seo, "_series_stylesheets", lambda entry: f"<!--css:{entry}-->")
+    for path in ("/blog", "/blog/category/paper-review", "/blog/category/unknown"):
+        assert client.get(path).text.count("<!--css:src/components/BlogPage.tsx-->") == 1
+
+
+def test_hero_preload_matches_the_image_the_client_requests() -> None:
+    from routers import seo
+
+    post = {"content": "![f](/api/blog/figures/a.png)"}
+    assert seo._hero_preload([post, {}, {}]) == (
+        '<link rel="preload" as="image" href="/api/blog/figures/a.png?w=640">'
+    )
+    # The client shows no hero below three posts, and resizes only blog figures.
+    assert seo._hero_preload([post, {}]) == ""
+    assert seo._hero_preload([{"thumbnail_url": "https://example.com/a.png"}, {}, {}]) == ""
+    assert seo._hero_preload([{"content": "text"}, {}, {}]) == ""
+    source = (Path(seo.__file__).parent.parent / "web-ui/src/components/BlogPage.tsx").read_text(encoding="utf-8")
+    assert "src={figureSrc(post.thumbnail_url, 640)}" in source
+
+
+def test_hubs_preload_their_newest_posts_figure(client: TestClient, monkeypatch) -> None:
+    posts = [
+        {
+            "id": f"{category}-{day}",
+            "slug": f"{category}-{day}",
+            "title": "t",
+            "excerpt": "e",
+            "author": "a",
+            "tags": ["RAG"],
+            "category": category,
+            "content": f"![f](/api/blog/figures/{category}-{day}.png)",
+            "created_at": f"2026-01-{day}T00:00:00+00:00",
+            "published": True,
+        }
+        # Newest neither first nor last, so the stored order cannot pass for sorted.
+        for category, days in (("paper-review", (11, 20, 12)), ("engineering", (13, 19, 14)))
+        for day in days
+    ]
+    monkeypatch.setattr("routers.seo._load_posts", lambda: posts)
+    for path, figure in (
+        ("/blog", "paper-review-20"),
+        ("/blog/category/paper-review", "paper-review-20"),
+        ("/blog/category/engineering", "engineering-19"),
+    ):
+        preloads = re.findall(r'<link rel="preload" as="image" href="([^"]+)">', client.get(path).text)
+        assert preloads == [f"/api/blog/figures/{figure}.png?w=640"]
+        # ?tag= narrows the client's list, so the hero may be another post.
+        assert 'as="image"' not in client.get(f"{path}?tag=RAG").text

@@ -25,6 +25,9 @@ const SeriesPage = lazy(() => import('./components/SeriesPage'));
 const IntroducePage = lazy(() => import('./components/IntroducePage'));
 const ConversationPage = lazy(() => import('./components/conversation/ConversationPage'));
 const SampleConversationPage = lazy(() => import('./components/conversation/SampleConversationPage'));
+// A viewport tall, so the shared footer waits below the fold instead of being
+// pushed down when the page replaces this line.
+const BLOG_FALLBACK = <div className="app-loading" style={{ minHeight: '100vh' }}>Loading...</div>;
 
 const HOME_TITLE = 'AI 논문 검색·리뷰 도구 | 집현전';
 const HOME_DESCRIPTION = '집현전은 여러 학술 소스의 AI 논문 검색, 다중 논문 비교·딥리뷰, 원문 근거 검증, 인용 그래프와 다음 읽기를 한곳에서 잇는 연구 도구입니다.';
@@ -314,7 +317,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
         <Route
           path="/blog"
           element={
-            <Suspense fallback={<div className="app-loading">Loading...</div>}>
+            <Suspense fallback={BLOG_FALLBACK}>
               <BlogPage isAdmin={userRole === 'admin'} />
             </Suspense>
           }
@@ -322,7 +325,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
         <Route
           path="/blog/category/:category"
           element={
-            <Suspense fallback={<div className="app-loading">Loading...</div>}>
+            <Suspense fallback={BLOG_FALLBACK}>
               <BlogCategoryRoute isAdmin={userRole === 'admin'} Page={BlogPage} />
             </Suspense>
           }
@@ -330,7 +333,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
         <Route
           path="/blog/series/:seriesId"
           element={
-            <Suspense fallback={<div className="app-loading">Loading...</div>}>
+            <Suspense fallback={BLOG_FALLBACK}>
               <BlogSeriesRoute />
             </Suspense>
           }
@@ -339,7 +342,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
         <Route
           path="/blog/tags"
           element={
-            <Suspense fallback={<div className="app-loading">Loading...</div>}>
+            <Suspense fallback={BLOG_FALLBACK}>
               <BlogTagsPage />
             </Suspense>
           }
@@ -347,7 +350,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
         <Route
           path="/blog/:slug"
           element={
-            <Suspense fallback={<div className="app-loading">Loading...</div>}>
+            <Suspense fallback={BLOG_FALLBACK}>
               <BlogPostRoute isAdmin={userRole === 'admin'} Page={BlogPage} />
             </Suspense>
           }

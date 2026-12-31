@@ -1,6 +1,3 @@
-/* Self-host the article face without replacing the site's existing Pretendard. */
-@import '@fontsource-variable/pretendard/dynamic-subset.css';
-
 /* ===== Theme tokens — dark default, light override via html[data-theme] =====
    Only neutrals + accent text/borders flip; translucent accent tints and the
    logo background stay literal (they read correctly on both grounds). */
@@ -143,7 +140,7 @@
   font-weight: 600;
   color: var(--text-hi);
   letter-spacing: -0.5px;
-  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 .blog-header-actions {
