@@ -3343,6 +3343,20 @@
 }
 .mypage-recovered-note button:first-of-type { font-weight: 650; color: #fff; background: #514aca; }
 
+.mypage-action-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 24px 12px;
+  padding: 4px 8px 4px 16px;
+  border: 1px solid #b42318;
+  border-radius: 10px;
+  color: var(--text-hi);
+  font-size: 14px;
+}
+.mypage-action-error button { min-height: 44px; padding: 0 12px; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+
 /* The public projection is generated before publishing, inside an owner-only dialog. */
 .share-settings {
   position: fixed;

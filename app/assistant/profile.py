@@ -192,7 +192,9 @@ async def get_research_profile(username: str, incarnation: str, *, refresh: bool
     profile = await build_research_profile(soul)
     profile["source_hash"] = digest
     profile["updated_at"] = datetime.now(timezone.utc).isoformat()
-    db.save_profile(username, incarnation, profile, digest)
+    # Something may have been forgotten while the model ran; its profile must not come back.
+    if source_hash(db.get_soul(username, incarnation)) == digest:
+        db.save_profile(username, incarnation, profile, digest)
     return profile
 
 

@@ -7,7 +7,7 @@
   GET    /api/me/research-profile      derived research profile card (no UI; recommendations/newsletter)
 """
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from src.storage.soul_db import MAX_USER_MD, render_markdown
@@ -40,10 +40,16 @@ async def put_user_md(body: UserMdRequest, principal: AuthenticatedPrincipal = D
 
 
 @router.delete("/memories/{memory_id}")
-async def delete_memory(memory_id: str, principal: AuthenticatedPrincipal = Depends(get_authenticated_principal)):
+async def delete_memory(
+    memory_id: str, background: BackgroundTasks,
+    principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
+):
     """Forget one of the caller's memories."""
     if not _get_soul_db().delete_memory(memory_id, principal.username, principal.account_incarnation):
         raise HTTPException(status_code=404, detail="메모리를 찾을 수 없습니다")
+    from app.assistant.turn_runner import refresh_profile
+
+    background.add_task(refresh_profile, principal)
     return {"ok": True}
 
 

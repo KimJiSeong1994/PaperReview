@@ -5,6 +5,8 @@
   POST /api/conversations/{id}/turns/{turn_id}/stop  cancel the specified answer
   GET  /api/me/conversations               caller's recent conversations
   GET  /api/conversations/{id}             conversation with turns
+  PATCH /api/conversations/{id}            rename
+  DELETE /api/conversations/{id}           delete it and its turns for good
   POST /api/conversations/{id}/archive     hide from the list
 """
 
@@ -14,13 +16,14 @@ import logging
 from dataclasses import dataclass
 from typing import Annotated, Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from app.assistant import turn_runner
 from .deps.auth import AuthenticatedPrincipal, get_authenticated_principal
 from .deps.middleware import limiter
+from .deps import storage
 from .deps.storage import _get_conversation_db
 from src.storage.conversation_db import CANCELLED_TEXT
 
@@ -68,6 +71,10 @@ class ResearchRef(BaseModel):
 class CreateConversationRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     research_ref: Optional[ResearchRef] = None
+
+
+class RenameRequest(BaseModel):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 
 
 class TurnRequest(BaseModel):
@@ -328,6 +335,39 @@ async def get_conversation(
         "updated_at": conv["updated_at"],
         "turns": [_public_turn(t) for t in conv["turns"]],
     }
+
+
+@router.patch("/conversations/{conversation_id}")
+async def rename_conversation(
+    conversation_id: str,
+    body: RenameRequest,
+    principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
+):
+    """Rename the caller's conversation."""
+    if not _get_conversation_db().rename(
+        conversation_id, body.title, principal.username, principal.account_incarnation
+    ):
+        raise HTTPException(status_code=404, detail="대화를 찾을 수 없습니다")
+    return {"ok": True, "title": body.title}
+
+
+@router.delete("/conversations/{conversation_id}")
+async def delete_conversation(
+    conversation_id: str,
+    background: BackgroundTasks,
+    principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
+):
+    """Delete the caller's conversation, its turns and what was remembered from it. Saved papers and reviews stay."""
+    # First, so a failure here leaves the conversation in place to try again.
+    if storage._get_soul_db().forget_conversation(principal.username, principal.account_incarnation, conversation_id):
+        background.add_task(turn_runner.refresh_profile, principal)
+    if not _get_conversation_db().delete(conversation_id, principal.username, principal.account_incarnation):
+        raise HTTPException(status_code=404, detail="대화를 찾을 수 없습니다")
+    running = _running_turns.pop(conversation_id, None)
+    if running is not None:
+        running.task.cancel()
+        running.queue.put_nowait({"error": CANCELLED_TEXT, "stopped": True})
+    return {"ok": True}
 
 
 @router.post("/conversations/{conversation_id}/archive")

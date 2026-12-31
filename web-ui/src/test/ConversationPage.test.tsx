@@ -29,6 +29,7 @@ vi.mock('../api/conversations', () => ({
   streamTurn: vi.fn(),
   stopTurn: vi.fn(),
   createConversation: vi.fn(),
+  renameConversation: vi.fn(async (_id: string, title: string) => ({ title })),
   fetchMyConversations: vi.fn().mockResolvedValue([
     { id: 'conv-1', title: '그래프 RAG', updated_at: new Date().toISOString(), turn_count: 1, last_intent: null },
   ]),
@@ -284,6 +285,18 @@ describe('ConversationPage', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: '근거 리뷰 R1: 선택한 리뷰' }));
     await waitFor(() => expect(getReviewReport).toHaveBeenCalledWith('r7'));
+  });
+
+  it('keeps a name the user chose while the answer was still being written', async () => {
+    renderPage();
+    await waitFor(() => expect(live).toBeTruthy());
+    fireEvent.click(await screen.findByRole('button', { name: '대화 이름 변경·삭제' }));
+    fireEvent.change(screen.getByLabelText('대화 이름'), { target: { value: '내 이름' } });
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    expect(await screen.findByText('대화 이름을 바꿨습니다.')).toBeInTheDocument();
+    act(() => { live!.onDone({ turn_id: 'a1', intent: 'chat', title: '라우터 제목' }); });
+    expect(screen.queryByText('라우터 제목')).toBeNull();
+    expect(screen.getAllByText('내 이름').length).toBeGreaterThan(0);
   });
 
   it('binds a library selection to the edited turn and preserves it on a rejected send', async () => {

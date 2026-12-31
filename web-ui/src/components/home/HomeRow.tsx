@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 
 // One stroke set for every row's leading slot (16px grid).
 const ICON_PATH = {
+  more: 'M2.4 8a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0M7.4 8a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0M12.4 8a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0',
   pin: 'M6 2h6l-1.5 2v3l2 2H9l-1 5-1-5H3.5l2-2V4L4 2z',
   panel: 'M2 3h12v10H2zM6 3v10',
   bookmark: 'M4 2h8v12l-4-2.5L4 14z',
