@@ -112,6 +112,15 @@ describe('ReviewTab', () => {
     expect(screen.getAllByRole('link', { name: '원문 열기 ↗' })).toHaveLength(2);
   });
 
+  it('withholds a historical verification rate if evidence is missing', async () => {
+    vi.mocked(getVerificationDetail).mockResolvedValue({
+      session_id: 'rev-1', claims: [], cross_references: [], consensus: [],
+    });
+    render(<ReviewTab sessionId="rev-1" title="HippoRAG" />);
+    expect(await screen.findByText('검증한 주장이 없어요.')).toBeTruthy();
+    expect(screen.queryByText(/완전 확인 33%/)).toBeNull();
+  });
+
   it('shows the cell coordinates and does not endorse a legacy number match', async () => {
     vi.mocked(getVerificationDetail).mockResolvedValue({
       session_id: 'rev-1', cross_references: [], consensus: [],

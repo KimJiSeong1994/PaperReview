@@ -922,6 +922,16 @@ describe('ConversationPage', () => {
     });
 
     it('opens the report in the 리뷰 tab', async () => {
+      reviewApi.getVerificationDetail.mockResolvedValue({
+        session_id: 'rev-1', cross_references: [], consensus: [],
+        claims: Array.from({ length: 10 }, (_, i) => ({
+          id: String(i), text: '원문 근거 ' + i, source_paper_id: 'p1',
+          claim_type: i < 8 ? 'factual' : 'interpretive',
+          verification_status: i < 6 ? 'verified' : i === 6 ? 'partially_verified' : 'unverified',
+          verification_method: 'verbatim', evidence: '원문 근거 ' + i,
+          evidence_source: { paper_id: 'p1', scope: 'full_text' },
+        })),
+      });
       vi.mocked(getReviewStatus).mockResolvedValue({ session_id: 'rev-1', status: 'completed', report_available: true });
       vi.mocked(getReviewReport).mockResolvedValue({
         session_id: 'rev-1', report_markdown: '## 핵심 기여\n\n그래프 기반 기억.', num_papers: 1, created_at: '',
