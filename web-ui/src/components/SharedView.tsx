@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { getSharedBookmark } from '../api/client';
-import type { SharedBookmarkData, HighlightItem } from '../api/client';
+import type { SharedBookmarkData } from '../api/client';
 import './MyPage.css';
 import SEOHead from './SEOHead';
 import { copyToClipboard } from '../utils/clipboard';
@@ -13,7 +13,7 @@ const SITE_URL = 'https://jiphyeonjeon.kr';
 interface SharedPaperSummary {
   title?: string;
   authors?: string[];
-  year?: number;
+  year?: number | string;
   url?: string;
   pdf_url?: string;
   doi?: string;
@@ -41,8 +41,6 @@ function SharedReport({ token }: { token?: string }) {
   const [data, setData] = useState<SharedBookmarkData | null>(null);
   const [loading, setLoading] = useState(!!token);
   const [error, setError] = useState<SharedError>(token ? null : 'not_found');
-  const [copy, setCopy] = useState<{ index: number; failed: boolean } | null>(null);
-
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
@@ -69,48 +67,6 @@ function SharedReport({ token }: { token?: string }) {
       cancelled = true;
     };
   }, [token, attempt]);
-
-  const highlights = useMemo(() => data?.highlights ?? [], [data]);
-
-  const applyHighlights = (children: React.ReactNode): React.ReactNode => {
-    if (highlights.length === 0) return children;
-    const processNode = (node: React.ReactNode): React.ReactNode => {
-      if (typeof node === 'string') {
-        let result: React.ReactNode[] = [node];
-        for (const hl of highlights) {
-          const nextResult: React.ReactNode[] = [];
-          for (const part of result) {
-            if (typeof part !== 'string') { nextResult.push(part); continue; }
-            const idx = part.indexOf(hl.text);
-            if (idx === -1) { nextResult.push(part); continue; }
-            if (idx > 0) nextResult.push(part.slice(0, idx));
-            nextResult.push(
-              <mark
-                key={`sh-${hl.id}-${idx}`}
-                className="mypage-user-highlight shared-hl"
-                style={hl.color && hl.color !== '#a5b4fc' ? { background: `${hl.color}33`, borderBottomColor: `${hl.color}aa` } : undefined}
-                title={hl.memo || undefined}
-              >
-                {hl.text}
-              </mark>
-            );
-            if (idx + hl.text.length < part.length) nextResult.push(part.slice(idx + hl.text.length));
-          }
-          result = nextResult;
-        }
-        return result.length === 1 ? result[0] : <>{result}</>;
-      }
-      if (Array.isArray(node)) return node.map((child) => processNode(child));
-      return node;
-    };
-    if (Array.isArray(children)) return children.map((child) => processNode(child));
-    return processNode(children);
-  };
-
-  const sortedHighlights = useMemo(() =>
-    [...highlights].sort((a, b) => (b.significance ?? 3) - (a.significance ?? 3)),
-    [highlights],
-  );
 
   const seo = (
     <SEOHead
@@ -170,18 +126,6 @@ function SharedReport({ token }: { token?: string }) {
     );
   }
 
-  const hasReport = Boolean(data.report_markdown?.trim());
-  const sections = [
-    ...(hasReport ? [{ id: 'shared-report', label: '리포트' }] : []),
-    ...(data.papers?.length ? [{ id: 'shared-papers', label: `논문 ${data.papers.length}편` }] : []),
-    ...(highlights.length ? [{ id: 'shared-highlights', label: `하이라이트 ${highlights.length}개` }] : []),
-  ];
-  const markdownComponents = highlights.length > 0 ? {
-    p: ({ children }: { children?: React.ReactNode }) => <p>{applyHighlights(children)}</p>,
-    li: ({ children }: { children?: React.ReactNode }) => <li>{applyHighlights(children)}</li>,
-    td: ({ children }: { children?: React.ReactNode }) => <td>{applyHighlights(children)}</td>,
-  } : undefined;
-
   return (
     <main className="shared-view" id="main" tabIndex={-1}>
       {seo}
@@ -208,19 +152,83 @@ function SharedReport({ token }: { token?: string }) {
         </div>
       </header>
 
+      <SharedReportContent data={data} />
+
+      {/* ── Footer ── */}
+      <footer className="shared-view-footer">
+        <a href="#main">맨 위로 ↑</a>
+      </footer>
+    </main>
+  );
+}
+
+
+/** The owner sees the same public projection that a link recipient will read. */
+export function SharedReportContent({ data, preview = false }: { data: SharedBookmarkData; preview?: boolean }) {
+  const [copy, setCopy] = useState<{ index: number; failed: boolean } | null>(null);
+
+  const highlights = useMemo(() => data?.highlights ?? [], [data]);
+
+  const applyHighlights = (children: React.ReactNode): React.ReactNode => {
+    if (highlights.length === 0) return children;
+    const processNode = (node: React.ReactNode): React.ReactNode => {
+      if (typeof node === 'string') {
+        let result: React.ReactNode[] = [node];
+        for (const hl of highlights) {
+          const nextResult: React.ReactNode[] = [];
+          for (const part of result) {
+            if (typeof part !== 'string') { nextResult.push(part); continue; }
+            const idx = part.indexOf(hl.text);
+            if (idx === -1) { nextResult.push(part); continue; }
+            if (idx > 0) nextResult.push(part.slice(0, idx));
+            nextResult.push(
+              <mark
+                key={`sh-${hl.id}-${idx}`}
+                className="mypage-user-highlight shared-hl"
+                style={hl.color && hl.color !== '#a5b4fc' ? { background: `${hl.color}33`, borderBottomColor: `${hl.color}aa` } : undefined}
+                title={hl.memo || undefined}
+              >
+                {hl.text}
+              </mark>
+            );
+            if (idx + hl.text.length < part.length) nextResult.push(part.slice(idx + hl.text.length));
+          }
+          result = nextResult;
+        }
+        return result.length === 1 ? result[0] : <>{result}</>;
+      }
+      if (Array.isArray(node)) return node.map((child) => processNode(child));
+      return node;
+    };
+    if (Array.isArray(children)) return children.map((child) => processNode(child));
+    return processNode(children);
+  };
+
+  const sortedHighlights = useMemo(() =>
+    [...highlights].sort((a, b) => (b.significance ?? 3) - (a.significance ?? 3)),
+    [highlights],
+  );
+
+  const hasReport = Boolean(data.report_markdown?.trim());
+  const sections = [
+    ...(hasReport ? [{ id: 'shared-report', label: '리포트' }] : []),
+    ...(data.papers?.length ? [{ id: 'shared-papers', label: `논문 ${data.papers.length}편` }] : []),
+    ...(data.notes ? [{ id: 'shared-notes', label: '연구 메모' }] : []),
+    ...(highlights.length ? [{ id: 'shared-highlights', label: `하이라이트 ${highlights.length}개` }] : []),
+  ];
+  const markdownComponents = highlights.length > 0 ? {
+    p: ({ children }: { children?: React.ReactNode }) => <p>{applyHighlights(children)}</p>,
+    li: ({ children }: { children?: React.ReactNode }) => <li>{applyHighlights(children)}</li>,
+    td: ({ children }: { children?: React.ReactNode }) => <td>{applyHighlights(children)}</td>,
+  } : undefined;
+
+  return (
+    <>
       {/* ── Hero section ── */}
       <div className="shared-view-hero">
         <div className="shared-view-hero-inner">
           <h1 className="shared-view-title">{data.title || '제목 없는 리포트'}</h1>
           <div className="shared-view-meta">
-            {data.query && (
-              <span className="shared-view-meta-item">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="13" height="13">
-                  <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
-                </svg>
-                {data.query}
-              </span>
-            )}
             <span className="shared-view-meta-item">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="13" height="13">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
@@ -242,7 +250,7 @@ function SharedReport({ token }: { token?: string }) {
 
       <div className="shared-view-body">
         <div className="shared-view-body-inner">
-          {sections.length > 1 && (
+          {!preview && sections.length > 1 && (
             <nav className="shared-view-toc" aria-label="공유 리포트 목차">
               {sections.map(({ id, label }) => <a key={id} href={`#${id}`}>{label}</a>)}
             </nav>
@@ -315,6 +323,13 @@ function SharedReport({ token }: { token?: string }) {
             </section>
           )}
 
+          {data.notes && (
+            <section className="shared-view-notes" id="shared-notes" tabIndex={-1}>
+              <h2 className="shared-view-section-title">연구 메모</h2>
+              <p>{data.notes}</p>
+            </section>
+          )}
+
           {/* ── Highlights section ── */}
           {sortedHighlights.length > 0 && (
             <section className="shared-view-highlights" id="shared-highlights" tabIndex={-1}>
@@ -326,7 +341,7 @@ function SharedReport({ token }: { token?: string }) {
                 하이라이트 {sortedHighlights.length}개
               </h2>
               <div className="shared-view-highlights-list">
-                {sortedHighlights.map((hl: HighlightItem) => (
+                {sortedHighlights.map((hl) => (
                   <div key={hl.id} className="shared-view-hl-item">
                     <div className="shared-view-hl-bar" style={hl.color && hl.color !== '#a5b4fc' ? { background: hl.color } : undefined} />
                     <div className="shared-view-hl-body">
@@ -367,11 +382,6 @@ function SharedReport({ token }: { token?: string }) {
           )}
         </div>
       </div>
-
-      {/* ── Footer ── */}
-      <footer className="shared-view-footer">
-        <a href="#main">맨 위로 ↑</a>
-      </footer>
-    </main>
+    </>
   );
 }

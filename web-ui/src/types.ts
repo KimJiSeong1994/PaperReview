@@ -240,9 +240,21 @@ export interface DocumentRefBlock {
   page_count: number;
   /** Reading stopped here when the PDF is too long. */
   read_pages: number;
+  partial_page?: number;
+}
+
+export interface EvidenceScopeBlock {
+  type: 'evidence_scope';
+  scope: 'all' | 'selection' | 'summary';
+  total: number;
+  paper_indices: number[];
+  abstract_indices: number[];
+  full_text_indices: number[];
+  inherited?: boolean;
 }
 
 export type TurnBlock =
+  | EvidenceScopeBlock
   | DocumentRefBlock
   | ReviewRefBlock
   | (ResearchRef & { type: 'research_ref' })

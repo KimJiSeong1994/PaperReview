@@ -22,13 +22,19 @@ _FENCED_CODE = re.compile(r"```.*?```", re.S)
 _INLINE_CODE = re.compile(r"`[^`\n]*`")
 _PAPER_CITATION = re.compile(r"(?<![!\\])\[(\d{1,3})\](?!\s*\()")
 _BOOKMARK_CITATION = re.compile(r"(?<![!\\])\[B(\d{1,3})\](?!\s*\()", re.I)
+_REVIEW_CITATION = re.compile(r"(?<![!\\])\[R(\d{1,3})\](?!\s*\()")
+_PAGE_CITATION = re.compile(r"(?<![!\\])\[P(\d{1,3})\](?!\s*\()")
 _NUMBERED_PAPER = re.compile(r"(?<!\d)(\d{1,3})\s*번(?!째)")
 _NUMBERED_RANGE = re.compile(r"(?<!\d)(\d{1,3})\s*번?\s*(?:부터|~|-|–|에서)\s*(\d{1,3})(?!\d)\s*번?(?:\s*까지)?")
 
 _METRIC_DEFINITIONS = {
     "numeric_citation_identifier_in_range_count": "Numeric citation occurrences whose 1-based number exists in the latest successful search.",
     "bookmark_citation_identifier_valid_count": "Bookmark citation occurrences whose number exists in the same turn's bookmark_refs block.",
-    "answers_with_any_valid_citation_count": "Evidence-bearing answers with at least one valid paper or bookmark citation.",
+    "review_citation_identifier_valid_count": "R1 citations with a review reference in the same reply.",
+    "page_citation_identifier_in_range_count": "Page citations in the reported PDF range, including its partial last page.",
+    "mixed_comparison_with_all_sources_cited_count": "Mixed comparisons citing the saved source and every selected search rank.",
+    "whole_result_answer_with_all_ranks_supplied_count": "Whole-result replies supplied all latest search ranks, even metadata-only records.",
+    "answers_with_any_valid_citation_count": "Evidence-bearing answers with at least one valid source citation.",
     "valid_numeric_citation_with_abstract_or_summary_count": "Valid numeric citation occurrences whose paper record contains an abstract or summary.",
     "explicit_numbered_question_identifier_cited_count": "Valid N번 identifiers in evidence-bearing user questions that the answer cites.",
 }
@@ -42,6 +48,14 @@ def _blank_metrics() -> dict[str, int]:
         "numeric_citation_identifier_in_range_count": 0,
         "bookmark_citation_identifier_count": 0,
         "bookmark_citation_identifier_valid_count": 0,
+        "review_citation_identifier_count": 0,
+        "review_citation_identifier_valid_count": 0,
+        "page_citation_identifier_count": 0,
+        "page_citation_identifier_in_range_count": 0,
+        "mixed_comparison_count": 0,
+        "mixed_comparison_with_all_sources_cited_count": 0,
+        "whole_result_answer_count": 0,
+        "whole_result_answer_with_all_ranks_supplied_count": 0,
         "answers_with_source_evidence_count": 0,
         "answers_with_any_valid_citation_count": 0,
         "valid_numeric_citation_identifier_count": 0,
@@ -114,8 +128,18 @@ def audit_conversations(conversations: Iterable[dict[str, Any]]) -> dict[str, An
             if search is not None:
                 latest_papers = list(search.get("papers") or [])
             bookmarks = list((_block(turn, "bookmark_refs") or {}).get("bookmarks") or [])
-            numeric = _citation_numbers(str(turn.get("content") or ""), _PAPER_CITATION)
-            bookmark_numbers = _citation_numbers(str(turn.get("content") or ""), _BOOKMARK_CITATION)
+            review = _block(turn, "review_ref")
+            document = _block(turn, "document_ref") or {}
+            scope = _block(turn, "evidence_scope") or {}
+            ranks = set(scope.get("paper_indices") or [])
+            text = str(turn.get("content") or "")
+            numeric = _citation_numbers(text, _PAPER_CITATION)
+            bookmark_numbers = _citation_numbers(text, _BOOKMARK_CITATION)
+            review_numbers = _citation_numbers(text, _REVIEW_CITATION)
+            page_numbers = _citation_numbers(text, _PAGE_CITATION) if document else []
+            valid_reviews = [n for n in review_numbers if n == 1 and review]
+            read = document.get("read_pages") or 0
+            valid_pages = [n for n in page_numbers if 1 <= n <= read or n == document.get("partial_page")]
             valid_numeric = [number for number in numeric if 1 <= number <= len(latest_papers)]
             valid_bookmarks = [number for number in bookmark_numbers if 1 <= number <= len(bookmarks)]
             valid_requested = [number for number in pending_user_numbers if 1 <= number <= len(latest_papers)]
@@ -125,18 +149,36 @@ def audit_conversations(conversations: Iterable[dict[str, Any]]) -> dict[str, An
             metrics["numeric_citation_identifier_in_range_count"] += len(valid_numeric)
             metrics["bookmark_citation_identifier_count"] += len(bookmark_numbers)
             metrics["bookmark_citation_identifier_valid_count"] += len(valid_bookmarks)
+            metrics["review_citation_identifier_count"] += len(review_numbers)
+            metrics["review_citation_identifier_valid_count"] += len(valid_reviews)
+            metrics["page_citation_identifier_count"] += len(page_numbers)
+            metrics["page_citation_identifier_in_range_count"] += len(valid_pages)
             metrics["valid_numeric_citation_identifier_count"] += len(valid_numeric)
             metrics["valid_numeric_citation_with_abstract_or_summary_count"] += sum(
                 _has_abstract(latest_papers[number - 1]) for number in valid_numeric
             )
 
             intent = turn.get("intent")
-            if intent == "answer_from_bookmarks":
-                available, valid = bookmarks, valid_bookmarks
+            saved_answer = {
+                "answer_from_bookmarks": (bookmarks, valid_bookmarks),
+                "answer_from_review": (review, valid_reviews),
+                "answer_from_document": (document, valid_pages),
+            }.get(intent)
+            available, valid = [], []
+            if saved_answer:
+                available, valid = saved_answer
+                if scope.get("scope") == "selection" and ranks:
+                    metrics["mixed_comparison_count"] += 1
+                    cited = ranks.intersection(valid_numeric)
+                    metrics["mixed_comparison_with_all_sources_cited_count"] += int(bool(valid) and cited == ranks)
+                    valid = valid or cited
             elif intent == "answer" or (intent == "search" and search):
                 available, valid = latest_papers, valid_numeric
-            else:
-                available, valid = [], []
+                if scope.get("scope") == "all":
+                    metrics["whole_result_answer_count"] += 1
+                    metrics["whole_result_answer_with_all_ranks_supplied_count"] += int(
+                        bool(latest_papers) and ranks == set(range(1, len(latest_papers) + 1))
+                    )
             if available:
                 metrics["answers_with_source_evidence_count"] += 1
                 metrics["answers_with_any_valid_citation_count"] += int(bool(valid))
@@ -157,6 +199,18 @@ def audit_conversations(conversations: Iterable[dict[str, Any]]) -> dict[str, An
         "bookmark_citation_identifiers_valid": _rate(
             metrics["bookmark_citation_identifier_valid_count"],
             metrics["bookmark_citation_identifier_count"],
+        ),
+        "review_citation_identifiers_valid": _rate(
+            metrics["review_citation_identifier_valid_count"], metrics["review_citation_identifier_count"],
+        ),
+        "page_citation_identifiers_in_range": _rate(
+            metrics["page_citation_identifier_in_range_count"], metrics["page_citation_identifier_count"],
+        ),
+        "mixed_comparisons_with_all_sources_cited": _rate(
+            metrics["mixed_comparison_with_all_sources_cited_count"], metrics["mixed_comparison_count"],
+        ),
+        "whole_result_answers_with_all_ranks_supplied": _rate(
+            metrics["whole_result_answer_with_all_ranks_supplied_count"], metrics["whole_result_answer_count"],
         ),
         "evidence_answers_with_valid_citations": _rate(
             metrics["answers_with_any_valid_citation_count"],

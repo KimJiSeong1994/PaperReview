@@ -5,6 +5,7 @@ import ReviewTab from './ReviewTab';
 import { usePosterPreview } from './usePosterPreview';
 import { searchLabel } from './conversationBlocks';
 
+import PaperComparison from './PaperComparison';
 import EvidencePanel from './EvidencePanel';
 import ReadingGraph from './ReadingGraph';
 import { type ReadingContext } from './readingGraphData';
@@ -12,12 +13,14 @@ import { type ReadingContext } from './readingGraphData';
 // The /paper-viewer route's viewer: same pdf.js core, proxy and highlight overlay.
 const PaperViewerPanel = lazy(() => import('../mypage/PaperViewerPanel'));
 
-export type ArtifactTab = 'evidence' | 'list' | 'graph' | 'review' | 'pdf';
+export type ArtifactTab = 'evidence' | 'list' | 'graph' | 'compare' | 'review' | 'pdf';
 
 interface ArtifactPanelProps {
   wide: boolean;
   previous: boolean;
-  onInsertNumber?: (rank: number, question?: string) => void;
+  comparison?: number[];
+  onCompare?: (ranks: number[]) => void;
+  onInsertNumber?: (rank: number, question?: string, selection?: number[]) => void;
   context: ReadingContext;
   resultSeq?: number;
   search: SearchResultsBlock | null;
@@ -37,16 +40,17 @@ interface ArtifactPanelProps {
   onClose: () => void;
 }
 
-const TAB_LABEL: Partial<Record<ArtifactTab, string>> = { evidence: '답변 근거', graph: '관계 그래프', review: '리뷰', pdf: 'PDF' };
+const TAB_LABEL: Partial<Record<ArtifactTab, string>> = { evidence: '답변 근거', graph: '관계 그래프', compare: '비교표', review: '리뷰', pdf: 'PDF' };
 
 /** One source set powers citation details, full list and relationship map. */
-function ArtifactPanel({ wide, previous, onInsertNumber, context, resultSeq, search, graph, graphPending, review, pdf, pdfKey, tab, onTab, selectedPaper, onSelect, onClose }: ArtifactPanelProps) {
+function ArtifactPanel({ wide, previous, comparison, onCompare, onInsertNumber, context, resultSeq, search, graph, graphPending, review, pdf, pdfKey, tab, onTab, selectedPaper, onSelect, onClose }: ArtifactPanelProps) {
   const posterPreview = usePosterPreview(review?.sessionId);
   const papers = useMemo(() => search?.papers ?? [], [search]);
   const tabs: ArtifactTab[] = [
     ...(search && context.cited.length > 0 ? ['evidence' as const] : []),
     'list',
     'graph',
+    ...(papers.length > 1 ? ['compare' as const] : []),
     ...(review ? ['review' as const] : []),
     ...(pdf ? ['pdf' as const] : []),
   ];
@@ -65,6 +69,15 @@ function ArtifactPanel({ wide, previous, onInsertNumber, context, resultSeq, sea
   }, [wide]);
 
   const panel = useRef<HTMLDivElement>(null);
+  const tabList = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const row = tabList.current;
+    const current = row?.querySelector<HTMLButtonElement>('[aria-selected=true]');
+    if (!row || !current) return;
+    const offset = current.getBoundingClientRect().left - row.getBoundingClientRect().left;
+    if (offset < 0) row.scrollLeft += offset;
+    else if (offset + current.offsetWidth > row.clientWidth) row.scrollLeft += offset + current.offsetWidth - row.clientWidth;
+  }, [tab, wide, tabs.length]);
   useLayoutEffect(() => {
     if (panel.current) panel.current.scrollTop = 0;
   }, [tab, resultSeq, selectedPaper]);
@@ -86,7 +99,7 @@ function ArtifactPanel({ wide, previous, onInsertNumber, context, resultSeq, sea
             <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
           </svg>
         </button>
-        <div className="conv-tabs" role="tablist" aria-label="보기">
+        <div className="conv-tabs" ref={tabList} role="tablist" aria-label="보기">
           {tabs.map(name => (
             <button
               key={name}
@@ -121,7 +134,7 @@ function ArtifactPanel({ wide, previous, onInsertNumber, context, resultSeq, sea
           ))}
         </div>
       </div>
-      {previous && (tab === 'evidence' || tab === 'graph' || tab === 'list') && (
+      {previous && (tab === 'evidence' || tab === 'graph' || tab === 'list' || tab === 'compare') && (
         <div className="conv-previous">
           <strong>이전 검색 결과</strong> · 질문의 논문 번호는 최근 검색 기준이에요.
         </div>
@@ -150,6 +163,12 @@ function ArtifactPanel({ wide, previous, onInsertNumber, context, resultSeq, sea
           <ReviewTab posterPreview={posterPreview} key={review.sessionId} sessionId={review.sessionId} title={review.title} />
         ) : !search ? (
           <p className="conv-artifact-empty">검색 결과가 생기면 관계 그래프와 목록이 여기에 열립니다.</p>
+        ) : tab === 'compare' ? (
+          <PaperComparison key={resultSeq} papers={papers} cited={context.cited}
+            selectedRank={selectedPaper ? papers.indexOf(selectedPaper) + 1 : undefined}
+            ranks={comparison} onChange={onCompare}
+            onInsert={onInsertNumber ? ranks => onInsertNumber(ranks[0],
+              `${ranks.map(n => n + '번').join(', ')} 논문의 연구 방법, 실험 조건과 한계를 비교해 줘. 직접 비교할 수 없는 지표를 구분하고 근거를 달아 줘.`, ranks) : undefined} />
         ) : tab === 'evidence' || tab === 'list' ? (
           <EvidencePanel key={`${resultSeq}:${tab}`} all={tab === 'list'} search={search} graph={graph} context={context} selectedPaper={selectedPaper}
             onSelect={onSelect} onInsertNumber={onInsertNumber}

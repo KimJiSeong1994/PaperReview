@@ -16,6 +16,7 @@ import { useHomeData } from './useHomeData';
 
 interface HomeWorkspaceProps {
   attemptedQuery: string;
+  busy?: boolean;
   onSearch: (query: string, reference?: ResearchSource) => void;
   guidanceMessage: string | null;
   guidanceSticky: boolean;
@@ -60,6 +61,7 @@ const STARTER_QUESTIONS: { text: string; meta: string; icon: IconName }[] = [
  */
 function HomeWorkspace({
   attemptedQuery,
+  busy,
   onSearch,
   guidanceMessage,
   guidanceSticky,
@@ -76,6 +78,7 @@ function HomeWorkspace({
   const recentSearches = useMemo(() => {
     return draftOwner ? readRecentSearches() : [];
   }, [draftOwner]);
+  const [activeDraft, setActiveDraft] = useState<{ query: string; source?: ResearchSource }>({ query: '' });
   const [resetKey, setResetKey] = useState(0);
   const locationDraft = (location.state as { researchDraft?: string } | null)?.researchDraft;
   const [handoff, setHandoff] = useState<ResearchSource | undefined>(() =>
@@ -143,7 +146,8 @@ function HomeWorkspace({
   const startNewSearch = () => { setDraftSuggestion(''); prefill(''); };
   const offerDraft = (text: string) => {
     const existing = composerRef.current?.value.trim();
-    if (existing && existing !== text) { setHandoff(undefined); setDraftSuggestion(text); }
+    if (existing === text) { composerRef.current?.focus(); return; }
+    if (existing || activeDraft.source) { setHandoff(undefined); setDraftSuggestion(text); }
     else prefill(text);
   };
 
@@ -151,6 +155,8 @@ function HomeWorkspace({
     <HomeComposer
       key={`${draftOwner}:${attemptedQuery}#${resetKey}`}
       inputRef={composerRef}
+      busy={busy}
+      onDraft={setActiveDraft}
       initialQuery={draft}
       initialReference={draftSuggestion ? undefined : handoff}
       draftKey={draftOwner ? `home:${draftOwner}` : undefined}
@@ -164,13 +170,23 @@ function HomeWorkspace({
       placeholder={!isAuthenticated && data.samples[0] ? `예) ${data.samples[0].question}` : undefined}
     />
   );
+  const combinedDraft = [activeDraft.query, draftSuggestion].filter(Boolean).join(' ');
+  const differentSources = handoff && activeDraft.source &&
+    (handoff.kind !== activeDraft.source.kind || handoff.id !== activeDraft.source.id);
+  const canCombine = !differentSources && !activeDraft.source?.search && Array.from(combinedDraft.trim()).length <= 2000;
   const suggestion = draftSuggestion ? (
     <aside className="research-draft-suggestion" aria-label="가져온 질문">
       <span><strong>가져온 질문</strong>{draftSuggestion}</span>
-      <button type="button" onClick={() => {
-        prefill([composerRef.current?.value || '', draftSuggestion].filter(Boolean).join(' '), handoff);
+      {canCombine && <button type="button" disabled={busy} onClick={() => {
+        prefill(combinedDraft, handoff ?? activeDraft.source);
         setDraftSuggestion('');
-      }}>현재 초안에 추가</button>
+      }}>현재 초안에 추가</button>}
+      {!canCombine && <small>{differentSources ? '두 초안의 근거가 달라요.' : activeDraft.source?.search
+        ? '외부 검색어와 합치지 않아요.' : '합치면 질문 한도 2,000자를 넘어요.'}</small>}
+      <button type="button" disabled={busy} onClick={() => {
+        prefill(draftSuggestion, handoff);
+        setDraftSuggestion('');
+      }}>가져온 질문으로 교체</button>
       <button type="button" aria-label="가져온 질문 닫기" onClick={() => setDraftSuggestion('')}>×</button>
     </aside>
   ) : null;

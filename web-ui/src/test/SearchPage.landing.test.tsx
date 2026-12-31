@@ -166,6 +166,39 @@ describe('homepage landing content', () => {
     }
   });
 
+  it('creates only one conversation during a pending double submit', async () => {
+    authState.isAuthenticated = true;
+    let finish!: (v: Awaited<ReturnType<typeof createConversation>>) => void;
+    vi.mocked(createConversation).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    renderHome();
+    const box = screen.getByRole('textbox', { name: '논문 검색' });
+    fireEvent.change(box, { target: { value: '같은 질문' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(createConversation).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: '대화 여는 중' })).toBeDisabled();
+    await act(async () => finish({ id: 'only', title: '대화', turn_id: 'first' }));
+    expect(screen.getByText('conversation only run=true')).toBeTruthy();
+  });
+
+  it('ignores a delayed create after leaving the home screen', async () => {
+    authState.isAuthenticated = true;
+    let finish!: (v: Awaited<ReturnType<typeof createConversation>>) => void;
+    vi.mocked(createConversation).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    render(<MemoryRouter initialEntries={['/']}><Routes>
+      <Route path="/" element={<SearchPage />} />
+      <Route path="/blog" element={<p>글 목록</p>} />
+      <Route path="/c/:id" element={<ConversationProbe />} />
+    </Routes></MemoryRouter>);
+    const box = screen.getByRole('textbox', { name: '논문 검색' });
+    fireEvent.change(box, { target: { value: '느린 응답' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    fireEvent.click(screen.getAllByRole('link', { name: '블로그' })[0]);
+    expect(await screen.findByText('글 목록')).toBeVisible();
+    await act(async () => finish({ id: 'late', title: '대화', turn_id: 'first' }));
+    expect(screen.getByText('글 목록')).toBeVisible();
+  });
+
   it('falls back to the direct results search when the conversation cannot be created', async () => {
     authState.isAuthenticated = true;
     vi.mocked(createConversation).mockRejectedValueOnce(new Error('503'));

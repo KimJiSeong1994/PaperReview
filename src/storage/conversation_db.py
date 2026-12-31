@@ -105,6 +105,82 @@ def _turn_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
     return turn
 
 
+class _ComparisonEvidence:
+    """SQLite aggregate. Only anonymous counts leave the connection, never answers or IDs."""
+
+    def __init__(self):
+        self.whole = dict(answers=0, requested_papers=0, supplied_papers=0, papers_with_text=0,
+                          all_supplied_answers=0)
+        self.mixed = dict(answers=0, fully_cited=0, missing_source=0, missing_search_papers=0)
+
+    def step(self, intent: str, raw_blocks: str, content: Optional[str]) -> None:
+        try:
+            values = json.loads(raw_blocks)
+        except (ValueError, TypeError):
+            return
+        if not isinstance(values, list):
+            return
+        blocks = {b["type"]: b for b in values if isinstance(b, dict) and isinstance(b.get("type"), str)}
+        scope = blocks.get("evidence_scope", {})
+        total = scope.get("total")
+        if type(total) is not int or total < 1 or not isinstance(scope.get("paper_indices"), list):
+            return
+
+        def ranks(key: str) -> set[int]:
+            items = scope.get(key)
+            return {n for n in items if type(n) is int and 1 <= n <= total} if isinstance(items, list) else set()
+
+        selected = ranks("paper_indices")
+        if intent == "answer" and scope.get("scope") == "all":
+            self.whole["answers"] += 1
+            self.whole["requested_papers"] += total
+            readable = selected & (ranks("abstract_indices") | ranks("full_text_indices"))
+            # An entirely title-only set produces a local notice. No prompt goes to a writer.
+            if readable:
+                self.whole["supplied_papers"] += len(selected)
+                self.whole["papers_with_text"] += len(readable)
+                self.whole["all_supplied_answers"] += int(len(selected) == total)
+            return
+        if scope.get("scope") != "selection" or not selected:
+            return
+
+        marker = {"answer_from_bookmarks": "B1", "answer_from_review": "R1", "answer_from_document": "P"}.get(intent)
+        if not marker:
+            return
+
+        # Use the same link, code span and page rules as streamed answers.
+        from app.assistant.evidence import CitationStream
+
+        allowed = {str(n) for n in selected}
+        if marker == "B1" and blocks.get("bookmark_refs", {}).get("bookmarks"):
+            allowed.add(marker)
+        elif marker == "R1" and blocks.get("review_ref", {}).get("session_id"):
+            allowed.add(marker)
+        elif marker == "P":
+            document = blocks.get("document_ref", {})
+            read, partial = document.get("read_pages"), document.get("partial_page")
+            if type(read) is int:
+                allowed.update(f"P{n}" for n in range(1, min(read, 999) + 1))
+            if type(partial) is int and 1 <= partial <= 999:
+                allowed.add(f"P{partial}")
+        guard = CitationStream(lambda _: None, allowed, [marker, *selected])
+        guard.feed(content or "")
+        guard.finish()
+        self.mixed["answers"] += 1
+        self.mixed["fully_cited"] += int(not guard.missing)
+        self.mixed["missing_source"] += int(marker in guard.missing)
+        self.mixed["missing_search_papers"] += int(bool(guard.missing - {marker}))
+
+    def finalize(self) -> str:
+        whole, mixed = self.whole, self.mixed
+        return json.dumps({
+            "whole": {**whole, "text_coverage_ratio": round(whole["papers_with_text"] / whole["requested_papers"], 3)
+                      if whole["requested_papers"] else None},
+            "mixed": {**mixed, "all_cited_ratio": round(mixed["fully_cited"] / mixed["answers"], 3)
+                      if mixed["answers"] else None},
+        })
+
+
 class ConversationDB:
     """Thread-safe SQLite store for conversations (BookmarkDB pattern)."""
 
@@ -531,6 +607,25 @@ class ConversationDB:
         )
         return [dict(r) for r in rows]
 
+    def _comparison_evidence_since(self, since: str) -> Dict[str, Any]:
+        # A read-only WAL snapshot keeps the per-answer citation scan off the write lock.
+        conn = self._connect()
+        try:
+            conn.create_aggregate("comparison_evidence", 3, _ComparisonEvidence)
+            result = conn.execute(
+                """
+                SELECT comparison_evidence(intent, blocks_json, CASE WHEN intent != 'answer' THEN content END)
+                  FROM turns
+                 WHERE created_at >= ? AND role = 'assistant' AND status = 'done'
+                   AND intent IN ('answer', 'answer_from_bookmarks', 'answer_from_review', 'answer_from_document')
+                   AND instr(blocks_json, '"evidence_scope"') > 0
+                """,
+                (since,),
+            ).fetchone()[0]
+            return json.loads(result or _ComparisonEvidence().finalize())
+        finally:
+            conn.close()
+
     def research_quality_since(self, since: str) -> Dict[str, Any]:
         """Privacy-safe continuity counters from structured turn blocks.
 
@@ -656,7 +751,8 @@ class ConversationDB:
             round(supported / qualified["selected_papers"], 3)
             if qualified["selected_papers"] else None
         )
-        return {"source_continuity": source, "qualified_searches": qualified}
+        return {"source_continuity": source, "qualified_searches": qualified,
+                "comparison_evidence": self._comparison_evidence_since(since)}
 
     def project_counts_by_owner(self) -> Dict[Tuple[str, str], int]:
         """Current research-project count per account incarnation."""

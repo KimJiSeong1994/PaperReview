@@ -35,6 +35,7 @@ interface Entry {
   status?: string;
   pinned?: boolean;
   question?: string | null;
+  reportAvailable?: boolean;
 }
 
 interface LibraryContext {
@@ -174,7 +175,7 @@ export default function ResearchLibrary() {
     reviews: (reviews.data?.sessions ?? []).map(item => ({
       id: item.session_id, title: item.title || `딥리뷰 ${item.num_papers}편`, at: item.created_at,
       href: '/mypage?review=' + encodeURIComponent(item.session_id), icon: 'review',
-      status: reviewStates[item.status] ?? '상태 확인',
+      status: reviewStates[item.status] ?? '상태 확인', reportAvailable: item.report_available,
       meta: reviewStates[item.status] === '진행 중' && item.progress
         ? item.progress : item.num_papers ? `논문 ${item.num_papers}편` : '',
     })),
@@ -318,7 +319,10 @@ export default function ResearchLibrary() {
 
     const other = key === 'saved' ? 'reviews' : 'saved';
     const targets = [...edges[other]].filter(id => inScope(other, id));
-    const direct = key === 'saved' && savedById.get(item.id)?.manual_conversation_id;
+    const savedItem = key === 'saved' ? savedById.get(item.id) : undefined;
+    const direct = savedItem?.manual_conversation_id;
+    const missingLink = !edges.history.size && (direct || savedItem?.source_conversation_ids?.length);
+    const checking = missingLink && (history.status === 'loading' || history.linkStatus === 'loading');
     const follow = () => {
       // Only scope to a conversation that owns both ends of this particular edge.
       const shared = [...edges.history].filter(id => targets.some(target => links(other, target).history.has(id)));
@@ -332,7 +336,11 @@ export default function ResearchLibrary() {
             {other === 'saved' ? '연결 자료 보기' : '딥리뷰 보기'}{targets.length > 1 && ` ${targets.length}건`} →
           </button>
         )}
-        {!edges.history.size && (key === 'saved' || item.status === '완료') && (
+        {missingLink && <span className="library-link-state">{checking ? '이전 연결 대화를 확인하고 있어요…'
+          : history.status === 'error' || history.linkStatus === 'error'
+            ? <button type="button" onClick={history.status === 'error' ? history.reload : history.retryLinks}>연결 대화 다시 확인</button>
+            : '이전 연결 대화를 찾을 수 없어요.'}</span>}
+        {!checking && !edges.history.size && (key === 'saved' || item.status === '완료') && (
           <button type="button" onClick={() => navigate('/', { state: {
             researchDraft: `「${item.title}」의 핵심 내용과 한계를 근거와 함께 설명해 줘.`,
             researchRef: { kind: key === 'saved' ? 'bookmark' : 'review', id: item.id, title: item.title },
@@ -350,7 +358,7 @@ export default function ResearchLibrary() {
             연결 대화 {edges.history.size}건 →
           </button>
         )}
-        {key === 'saved' && (direct || !edges.history.size) && history.status === 'ready' && (
+        {key === 'saved' && !checking && (direct || !edges.history.size) && history.status === 'ready' && (
           <button type="button" className="library-secondary" onClick={() => editConnection(item)}>
             {direct ? '연결 변경' : '대화에 연결하기'}
           </button>
@@ -482,9 +490,10 @@ export default function ResearchLibrary() {
             </div>
           </header>
           {projects.active && (
-            <ProjectOverview project={projects.active} clear={() => selectProject()}
-              open={() => projects.setPicker(true)}
-              onQuestion={researchDraft => navigate('/', { state: { researchDraft } })} />
+            <ProjectOverview key={projects.active.id + ':' + projects.active.revision}
+              project={projects.active} items={projectItems} incomplete={incomplete.length > 0}
+              savedById={savedById} clear={() => selectProject()} open={() => projects.setPicker(true)}
+              onQuestion={(researchDraft, researchRef) => navigate('/', { state: { researchDraft, researchRef } })} />
           )}
           {projectItems && projectId && !incomplete.length && (
             <ProjectMap projectId={projectId} items={projectItems} connections={links} follow={jump}
@@ -557,10 +566,10 @@ export default function ResearchLibrary() {
           <div className="ws-library-foot">
             {hasOlder && <button className="project-more" type="button" onClick={() => setExtended(true)}>이전 기록까지 불러오기</button>}
             <span>{full ? (incomplete.length ? '전체 기록 중 일부를 확인하고 있습니다.' : '불러온 전체 기록 기준')
-              : scoped || term ? '최근 대화 100건, 딥리뷰 20건과 저장한 자료를 기준으로 표시합니다.'
+              : scoped || term ? `불러온 대화 ${history.data?.length ?? 0}건, 딥리뷰 ${reviews.data?.sessions.length ?? 0}건과 저장한 자료를 기준으로 표시합니다.`
               : view === 'reviews' ? (reviewTotal && reviewTotal > lists.reviews.length
                 ? `전체 ${reviewTotal}건 중 최근 ${lists.reviews.length}건을 표시합니다.` : '최근 딥리뷰를 최대 20건까지 표시합니다.')
-              : view === 'history' ? '최근 대화 100건까지 표시합니다. 고정은 이 기기에만 적용됩니다.'
+              : view === 'history' ? `최근 대화 ${history.data?.length ?? 0}건을 표시합니다. 고정은 이 기기에만 적용됩니다.`
               : '저장한 논문과 리포트를 포함합니다.'}</span>
             {showReviewTools && hasHighlight && (
               <button type="button" disabled={reviews.status === 'loading'} onClick={reviews.reload}>상태 새로고침</button>

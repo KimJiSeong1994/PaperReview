@@ -5,7 +5,8 @@ import type React from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeSlug from 'rehype-slug';
-import type { HighlightItem, ShareInfo } from '../../api/client';
+import ShareDialog from './ShareDialog';
+import type { ConfirmedShare, HighlightItem, ShareInfo } from '../../api/client';
 import type { CitationTreeData } from './types';
 import ConsensusMeter from './ConsensusMeter';
 import TableOfContents from '../BlogTableOfContents';
@@ -72,8 +73,8 @@ export interface ReportViewerProps {
   // Share
   shareInfo: ShareInfo | null;
   shareLoading: boolean;
-  onCreateShare: () => void;
-  onRevokeShare: () => void;
+  onCreateShare: (settings: ConfirmedShare) => Promise<void>;
+  onRevokeShare: () => Promise<void>;
   /** "이 리포트로 새 대화": start a conversation about this bookmark's report. */
   onOpenInConversation?: () => void;
   openingConversation?: boolean;
@@ -113,6 +114,9 @@ export default function ReportViewer({
     ? ['report', 'verification', 'poster', 'further-reading'] : ['report', 'further-reading'];
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
+  const [editingShare, setEditingShare] = useState(false);
+  const [revokeError, setRevokeError] = useState(false);
+  const shareUrl = useRef<HTMLInputElement>(null);
   const [shareCopy, setShareCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
   const [expandedCitationId, setExpandedCitationId] = useState<string | null>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
@@ -358,7 +362,12 @@ export default function ReportViewer({
           )}
           <button
             className={`mypage-export-btn mypage-share-btn${shareInfo && !shareExpired ? ' active' : ''}`}
-            onClick={shareInfo && !shareExpired ? undefined : onCreateShare}
+            onClick={() => {
+              if (shareInfo && !shareExpired) {
+                shareUrl.current?.focus();
+                shareUrl.current?.select();
+              } else setEditingShare(true);
+            }}
             disabled={shareLoading}
             title={shareInfo && !shareExpired ? '공유 링크 사용 중' : '공유 링크 만들기'}
           >
@@ -371,6 +380,8 @@ export default function ReportViewer({
         </div>
       </div>
 
+      {editingShare && <ShareDialog id={bookmarkDetail.id} title={bookmarkDetail.title}
+        onClose={() => setEditingShare(false)} publish={onCreateShare} />}
       {/* Share panel */}
       {shareInfo && (
         <div className={`mypage-share-panel${shareExpired ? ' is-expired' : ''}`}>
@@ -382,6 +393,8 @@ export default function ReportViewer({
             ) : (
               <>
                 <input
+                  ref={shareUrl}
+                  aria-label="공유 링크 주소"
                   className="mypage-share-url-input"
                   value={`${window.location.origin}/share/${shareInfo.token}`}
                   readOnly
@@ -404,7 +417,10 @@ export default function ReportViewer({
                 </button>
               </>
             )}
-            <button className="mypage-share-revoke-btn" onClick={onRevokeShare}
+            <button className="mypage-share-revoke-btn" disabled={shareLoading} onClick={async () => {
+              setRevokeError(false);
+              try { await onRevokeShare(); } catch { setRevokeError(true); }
+            }}
               title={shareExpired ? '만료된 링크 정리' : '공유 링크 해제'}>
               {shareExpired ? '정리' : '해제'}
             </button>
@@ -412,8 +428,13 @@ export default function ReportViewer({
           <div className="mypage-share-panel-meta">
             {shareExpired
               ? `${new Date(shareInfo.expires_at).toLocaleDateString()} 만료됨 · 위 "공유"로 새 링크를 만들 수 있습니다`
-              : `${new Date(shareInfo.expires_at).toLocaleDateString()}까지 유효`}
+              : `${new Date(shareInfo.expires_at).toLocaleDateString()}까지 유효 · ${shareInfo.mode === 'snapshot' ? '공유 시점 내용' : '변경 사항 자동 반영'}`}
           </div>
+          {!shareExpired && (shareInfo.include_notes || shareInfo.include_highlight_memos) && (
+            <div className="mypage-share-panel-meta">{[shareInfo.include_notes && '개인 연구 메모',
+              shareInfo.include_highlight_memos && '하이라이트 메모'].filter(Boolean).join(' · ')} 공유 중</div>
+          )}
+          {revokeError && <p role="alert" className="share-error">링크 해제를 확인하지 못했습니다. 아직 열릴 수 있으니 다시 확인해 주세요.</p>}
         </div>
       )}
 

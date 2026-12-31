@@ -278,6 +278,13 @@ def _conversation_stats(days: int) -> Dict[str, Any]:
                 "privacy": "IDs are compared in storage and are not returned",
                 "accuracy": "identity continuity only; prose meaning is not graded",
             },
+            "comparison_evidence": {
+                "population": "completed answers with recorded whole-result or mixed evidence scope",
+                "text_coverage_ratio": "whole-result papers supplied with abstract, summary or text / requested papers",
+                "all_cited_ratio": "mixed answers citing the reference and every selected paper / mixed answers",
+                "missing": "one mixed answer may lack both its reference and one or more search citations",
+                "accuracy": "input coverage and citation structure only; semantic accuracy is not graded",
+            },
             "qualified_searches": {
                 "population": "completed search turns with stored fit verdicts and selected summary indices",
                 "selection_supported_ratio": "selected papers classified yes or partial / all selected papers",

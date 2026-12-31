@@ -4,7 +4,7 @@ import './MyPage.css';
 import { useBookmarks } from '../hooks/useBookmarks';
 import { useHighlights } from '../hooks/useHighlights';
 import { useExploration } from '../hooks/useExploration';
-import { createShareLink, revokeShareLink } from '../api/client';
+import { createShareLink, revokeShareLink, type ConfirmedShare } from '../api/client';
 import { createConversation } from '../api/conversations';
 import type { Bookmark } from './mypage/types';
 import BookmarkSidebar from './mypage/BookmarkSidebar';
@@ -133,17 +133,15 @@ function MyPage({ onBack }: MyPageProps) {
   // direct projection of the selected bookmark instead of synchronized state.
   const shareInfo = bm.bookmarkDetail?.share ?? null;
 
-  const handleCreateShare = useCallback(async () => {
+  const handleCreateShare = useCallback(async (settings: ConfirmedShare) => {
     if (!bm.selectedBookmark || shareLoading) return;
     setShareLoading(true);
     try {
-      const info = await createShareLink(bm.selectedBookmark.id);
+      const info = await createShareLink(bm.selectedBookmark.id, settings);
       bm.setBookmarkDetail((prev: any) => prev?.id === bm.selectedBookmark?.id ? { ...prev, share: info } : prev);
       bm.setBookmarks((prev: Bookmark[]) => prev.map(b =>
         b.id === bm.selectedBookmark!.id ? { ...b, has_share: true } : b
       ));
-    } catch (error) {
-      console.error('Failed to create share link:', error);
     } finally {
       setShareLoading(false);
     }
@@ -182,8 +180,6 @@ function MyPage({ onBack }: MyPageProps) {
       bm.setBookmarks((prev: Bookmark[]) => prev.map(b =>
         b.id === bm.selectedBookmark!.id ? { ...b, has_share: false } : b
       ));
-    } catch (error) {
-      console.error('Failed to revoke share link:', error);
     } finally {
       setShareLoading(false);
     }

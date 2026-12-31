@@ -352,6 +352,17 @@ _CITED = re.compile(r"(?<![!\\])\[(\d{1,3})\](?!\()")
 _SYNTHESIS_ASK = re.compile(r"논문들|결과들|전체|종합|요지|정리")
 
 
+_ALL_RESULTS = re.compile(
+    r"(?:결과들?|논문들?|목록|\d{1,2}\s*편)(?:을|를)?\s*(?:전체|전부|모두)|(?:전체|모든)\s*(?:검색\s*)?(?:논문|결과|목록)"
+    r"|^(?:전체|전부)(?:를)?\s*(?:비교|분석|요약|정리|종합)"
+    r"|\b(?:all|every|entire)\s+(?:the\s+)?(?:search\s+)?(?:results?|papers?|list)\b", re.I
+)
+_MIXED_PAIR = re.compile(
+    r"(?<![가-힣])(?:(?:그|이)\s*둘|둘\s*중|(?:그|이|앞의|위의|앞서 본|방금 비교한)\s*두\s*(?:후보|자료|논문|방법|연구|접근법))"
+    r"|\b(?:the two|both of them|those two)\b", re.I
+)
+
+
 def answer_refs(message: str, history: List[Dict[str, Any]], papers: List[Dict[str, Any]]) -> List[int]:
     """Resolve explicit ranks before title heads, and only then anaphora."""
     numbers = paper_numbers(message)
@@ -376,7 +387,7 @@ def answer_refs(message: str, history: List[Dict[str, Any]], papers: List[Dict[s
 
 def _discussion_papers(history: List[Dict[str, Any]]) -> List[int]:
     """Last discussed set, including any requested papers the comparison omitted."""
-    if {"bookmark_refs", "document_ref"} & _previous_blocks(history).keys():
+    if {"bookmark_refs", "review_ref", "document_ref"} & _previous_blocks(history).keys():
         return []
     content = re.sub(r"```.*?```|`[^`\n]*`", "", _last_assistant(history), flags=re.S)
     cited = list(dict.fromkeys(int(n) for n in _CITED.findall(content)))
@@ -886,6 +897,11 @@ def precheck_route(
         return finalize_route(
             {"action": "search", "query": query, "lead": "관련 논문을 찾아 근거와 함께 답해 볼게요."}, message, papers, bookmarks
         )
+    if (papers and _ALL_RESULTS.search(message) and not paper_numbers(message)
+            and not _NEW_LOOKUP.search(message) and not _FOLLOWUP_FILTER.search(message)):
+        route = finalize_route({"action": "answer"}, message, papers)
+        route.update(scope="results", answer_refs=[], explicit_all=True)
+        return route
     if resume := _resume_answer(message, Discussion.restore(history, paper_numbers), papers):
         return resume
     refs = answer_refs(message, history, papers) if papers else []
@@ -995,6 +1011,8 @@ async def route_turn(
         if any(not 1 <= i <= len(papers) for i in explicit):
             return _clarify_results(f"결과는 {len(papers)}편이에요. 1–{len(papers)}번 중에서 골라 주세요.", message, papers)
         route["answer_refs"] = explicit
+    elif scope == "comparison" and state.mixed:
+        route["resume_mixed"] = True
     elif scope:
         refs = state.resolve(scope, data.get("paper_indices"), len(papers))
         if refs is None:
@@ -1214,7 +1232,7 @@ async def stream_llm(messages: List[Dict[str, str]], emit: Emit) -> str:
 
 async def _speak(
     messages: List[Dict[str, str]], fallback: str, emit: Emit, *,
-    allowed: Optional[Sequence[str]] = None, required: Sequence[int] = (),
+    allowed: Optional[Sequence[str]] = None, required: Sequence[int | str] = (),
 ) -> tuple:
     """Stream checked text. A partial reply must remain retryable, never a completed fallback."""
     parts = []
@@ -1488,6 +1506,25 @@ def _without_document_exchanges(history: List[Dict[str, Any]]) -> List[Dict[str,
     return masked
 
 
+def _reopen_comparison(state: Discussion, history: list[dict], principal: Any) -> dict:
+    """Re-resolve the pinned ID and the latest search anchor on every follow-up."""
+    from fastapi import HTTPException
+    from routers.conversations import _resolve_research_ref, _stored_research_ref
+
+    mixed = state.mixed
+    if not mixed:
+        raise _TurnError("이전에 비교한 자료와 논문을 다시 선택해 주세요.")
+    request = next((turn for turn in history if turn.get("seq") == mixed.request_seq), None)
+    try:
+        ref = _stored_research_ref(request) if request else None
+        if (ref and ref.search_seq == state.search_seq and ref.id == mixed.source_id
+                and ref.kind == mixed.kind and tuple(ref.paper_indices or ()) == mixed.ranks):
+            return _resolve_research_ref(ref, principal, history)
+    except HTTPException as exc:
+        raise _TurnError("이전에 비교한 자료를 열 수 없습니다. 자료와 논문을 다시 선택해 주세요.") from exc
+    raise _TurnError("이전에 비교한 자료와 논문을 다시 선택해 주세요.")
+
+
 async def run_turn(
     db: Any, conversation_id: str, turn_id: str, principal: Any, turns: List[Dict[str, Any]], emit: Emit,
     *, research_ref: Optional[Dict[str, Any]] = None, private: bool = False,
@@ -1526,6 +1563,44 @@ async def run_turn(
         bookmarks = [] if research_ref else load_owned_bookmarks(principal)
         state = Discussion.restore(history, paper_numbers)
         user_seq = turns[-1].get("seq", len(turns))
+        inherited = False
+        # A PDF stays pinned between turns. A direct reference to the same pair
+        # may carry over ranks, never an explicit new rank, a new document or a search.
+        pair = (state.mixed and _MIXED_PAIR.search(message) and not paper_numbers(message)
+                and not _NEW_LOOKUP.search(message) and not _FOLLOWUP_FILTER.search(message)
+                and not _ALL_RESULTS.search(message))
+        if (pair and research_ref and research_ref["kind"] == state.mixed.kind == "document"
+                and research_ref["id"] == state.mixed.source_id and len(state.mixed.ranks) == 1
+                and not research_ref.get("search") and not research_ref.get("paper_indices")
+                and not re.search(r"(?:PDF|원고|문서|본문)(?:에서)?만|그\s*둘\s*(?:대신|말고)", message, re.I)):
+            # The just-resolved PDF already passed the server's ownership and expiry checks.
+            research_ref = {**research_ref, "paper_indices": list(state.mixed.ranks)}
+            inherited = True
+        if not research_ref:
+            route = precheck_route(message, history, latest_papers, bookmarks)
+            if pair and (not route or route["action"] == "answer"):
+                if len(state.mixed.ranks) != 1:
+                    route = _clarify_results("앞서 세 개 이상의 자료를 비교했어요. 어떤 두 자료를 볼까요?", message, latest_papers)
+                else:
+                    route = {"resume_mixed": True}
+            elif route is None or (route["action"] == "answer" and not (
+                route.get("resuming") or route.get("explicit_all") or paper_numbers(message)
+            )):
+                route = await route_turn(
+                    history, message, latest_papers, memory, bookmarks,
+                    state=state, user_seq=user_seq, fallback=route,
+                )
+            if route.get("resume_mixed"):
+                # A missing document pin is a deliberate detach. Never resend
+                # private page text merely because a pronoun matched the last pair.
+                if state.mixed and state.mixed.kind == "document":
+                    route = _clarify_results(
+                        "이전 비교에 사용한 PDF가 지금은 선택되지 않았어요. 내 자료에서 PDF를 다시 선택하고 "
+                        "함께 비교할 논문 번호를 넣어 주세요.", message, latest_papers,
+                    )
+                else:
+                    research_ref = _reopen_comparison(state, history, principal)
+                    inherited = True
         if research_ref and research_ref["kind"] == "bookmark":
             exact = research_ref["bookmark"]
             bookmarks = [exact]
@@ -1550,20 +1625,10 @@ async def run_turn(
             route = await route_turn([], message, [], memory, state=Discussion(), user_seq=user_seq)
             if route["action"] != "search":
                 route = finalize_route({"action": "search"}, message, [])
-        else:
-            route = precheck_route(message, history, latest_papers, bookmarks)
         if research_ref and research_ref.get("paper_indices"):
             route["paper_indices"] = research_ref["paper_indices"]
-        # Explicit ranks and tool commands are cheap and unambiguous. Resolve
-        # implicit content questions semantically, retaining the local fallback.
-        implicit = route and route["action"] == "answer" and not (
-            route.get("resuming") or paper_numbers(message)
-        )
-        if route is None or implicit:
-            route = await route_turn(
-                history, message, latest_papers, memory, bookmarks,
-                state=state, user_seq=user_seq, fallback=route,
-            )
+            route["inherited"] = inherited
+            route["mixed_request_seq"] = state.mixed.request_seq if inherited else user_seq
         if route["action"] == "answer":
             route.setdefault("constraint_turns", state.constraints)
             retired = tuple(set(state.constraints) - set(route["constraint_turns"]))
@@ -1639,7 +1704,9 @@ async def run_turn(
     try:
         answer_context = None
         if status == "done":
-            if latest and (intent == "answer" or (intent == "clarify" and route.get("pending"))):
+            if route.get("mixed_request_seq"):
+                answer_context = {"mixed_request_seq": route["mixed_request_seq"]}
+            elif latest and (intent == "answer" or (intent == "clarify" and route.get("pending"))):
                 answer_context = state.advance(route, user_seq)
             elif intent in ("search", "chat") and "constraint_turns" in route:
                 # A new result set cannot inherit an old paper selection.

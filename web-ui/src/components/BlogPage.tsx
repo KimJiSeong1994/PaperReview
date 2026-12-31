@@ -531,7 +531,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
       setListComplete(true);
     } catch {
       if (requestId !== listRequestId.current) return;
-      setError('글 목록을 불러오지 못했습니다. 다시 시도해 주세요.');
+      setError(shown ? '이전 글 목록을 불러오지 못했습니다. 지금까지 받은 글만 표시합니다.' : '글 목록을 불러오지 못했습니다. 다시 시도해 주세요.');
       // Never present a truncated list as the whole one, but do not take away
       // rows a reader already has either.
       if (!shown) setPosts([]);
@@ -1594,7 +1594,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
 
       {error && <div className="blog-error" role="alert">{error} <button className="blog-retry" onClick={loadPosts}>다시 불러오기</button></div>}
 
-      {error ? null : loading ? (
+      {error && !posts.length ? null : loading ? (
         <div className="blog-skeleton-grid">
           {[0, 1, 2, 3].map((i) => <BlogSkeletonCard key={i} />)}
         </div>

@@ -248,6 +248,7 @@ def test_search_turn_stream_order_and_persistence(env):
     assert turn["content"] == lead + "요약 [1]" and turn["status"] == "done"
     assert events[-1]["done"]["title"] is None
     assert [b["type"] for b in turn["blocks"]] == ["search_results", "graph"]
+    assert turn["blocks"][0]["summary_paper_indices"] == [1, 2]
 
     # The message is answered: running again without a new message is rejected.
     assert env.client.post(f"/api/conversations/{conv_id}/turns", json={}).status_code == 400
@@ -297,7 +298,8 @@ def test_follow_up_answer_path_uses_latest_results(env, monkeypatch):
 
     env.calls["route"] = '{"action": "answer", "query": null, "lead": ""}'
     events = _events(env.client, conv_id, "결과 중에 제일 최신 건 뭐야?")  # names no paper → general answer
-    assert not any("block" in e for e in events) and events[-1]["done"]["intent"] == "answer"
+    assert [e["block"]["type"] for e in events if "block" in e] == ["evidence_scope"]
+    assert events[-1]["done"]["intent"] == "answer"
     assert len(env.calls["search"]) == 1
     system, papers = env.calls["llm"][-1][0], env.calls["llm"][-1][1]
     assert system["role"] == "system" and "[1]" not in system["content"]
@@ -668,7 +670,7 @@ def test_qualified_search_summarises_the_papers_that_meet_the_request(env, monke
     assert turn_runner._FIT_SUMMARY_RULE in env.calls["llm"][-1][0]["content"]
 
     _events(env.client, conv_id, "이번 검색 결과 전체의 공통점을 정리해줘")
-    assert _summary_numbers(env) == [f"[{i}]" for i in range(1, 9)]
+    assert _summary_numbers(env) == [f"[{i}]" for i in range(1, 26)]
     assert turn_runner._FIT_SUMMARY_RULE not in env.calls["llm"][-1][0]["content"]
 
     _events(env.client, conv_id, "1번만 설명해줘")
@@ -686,7 +688,7 @@ def test_unusable_check_leaves_the_summary_as_it_was(env, fit):
     assert _summary_numbers(env) == [f"[{i}]" for i in range(1, 9)]
     assert "<fit>" not in user and turn_runner._FIT_SUMMARY_RULE not in system
     block = env.client.get(f"/api/conversations/{conv_id}").json()["turns"][-1]["blocks"][0]
-    assert "summary_paper_indices" not in block and "fit_verdicts" not in block
+    assert block["summary_paper_indices"] == list(range(1, 9)) and "fit_verdicts" not in block
 
 
 def test_check_that_finds_nothing_says_so_and_keeps_the_top_ranks(env):

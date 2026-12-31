@@ -450,15 +450,11 @@ Content after the formula.`,
 
   it('marks shared report token routes noindex,nofollow', async () => {
     vi.mocked(getSharedBookmark).mockResolvedValue({
-      id: 'shared-1',
       title: 'Private Shared Report',
-      query: 'private query',
       papers: [],
       num_papers: 1,
       report_markdown: 'Private report body',
       created_at: '2026-06-14T00:00:00.000Z',
-      tags: [],
-      topic: 'private topic',
       highlights: [],
     });
 
@@ -536,15 +532,11 @@ Content after the formula.`,
 
   it('resets private route robots metadata to indexable on the public home route', async () => {
     vi.mocked(getSharedBookmark).mockResolvedValue({
-      id: 'shared-1',
       title: 'Private Shared Report',
-      query: 'private query',
       papers: [],
       num_papers: 1,
       report_markdown: 'Private report body',
       created_at: '2026-06-14T00:00:00.000Z',
-      tags: [],
-      topic: 'private topic',
       highlights: [],
     });
 

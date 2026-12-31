@@ -159,6 +159,17 @@ describe('explicit comparisons', () => {
     expect(onSearch).toHaveBeenCalledWith('인용문 ‘1번’ 번역', source);
   });
 
+  it('requires an explicit decision before answering a typed mixed comparison', () => {
+    const onSearch = vi.fn();
+    render(<HomeComposer {...props} variant="reply" initialReference={source} replyPapers={[paper]}
+      replySearchSeq={4} initialQuery="1번과 비교해 줘" onSearch={onSearch} />);
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+    expect(onSearch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '1번 비교에 추가' }));
+    fireEvent.click(screen.getByRole('button', { name: '보내기' }));
+    expect(onSearch).toHaveBeenCalledWith('1번과 비교해 줘', expect.objectContaining({ paper_indices: [1] }));
+  });
+
   it('leaves a dialog keyboard shortcut inside the dialog', () => {
     render(<><HomeComposer {...props} /><div role="dialog"><button>닫기</button></div></>);
     const button = screen.getByText('닫기');

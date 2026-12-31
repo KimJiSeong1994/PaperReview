@@ -4,14 +4,15 @@ import { Link } from 'react-router-dom';
 import { Icon } from './HomeRow';
 import { categories, type Category } from './libraryConnections';
 import type { useProjects } from './useProjects';
+import type { ResearchSource } from '../../types';
+import type { Bookmark } from '../mypage/types';
+import { contextFields, projectFields as fields, projectMarkdown, saveProjectMarkdown } from './projectExport';
 import './ResearchProjects.css';
 
-export type ProjectItems = Record<Category, { id: string; title: string }[]>;
+export type ProjectItems = Record<Category, {
+  id: string; title: string; at?: string; status?: string; reportAvailable?: boolean;
+}[]>;
 const titles = { history: '대화', saved: '저장 자료', reviews: '딥리뷰' };
-const fields = [
-  ['goal', '연구 목표', 2000], ['findings', '주요 발견', 6000], ['conflicts', '서로 다른 결과와 조건', 3000],
-  ['questions', '미해결 질문', 3000],
-] as const;
 const blank: ProjectBody = { name: '', goal: '', findings: '', conflicts: '', questions: '', entries: [] };
 const keyOf = (entry: ProjectLink) => entry.kind + ':' + entry.id;
 
@@ -227,29 +228,156 @@ export function ProjectDialog({ state, items, onSelect, loading, incomplete }: P
   );
 }
 
-export function ProjectOverview({ project, clear, onQuestion, open }: {
-  project: Project; clear: () => void; onQuestion: (draft: string) => void; open: () => void;
-}) {
+type ProjectWorkspaceProps = {
+  project: Project;
+  items?: ProjectItems;
+  savedById: Map<string, Bookmark>;
+  incomplete: boolean;
+  clear: () => void;
+  onQuestion: (draft: string, source?: ResearchSource) => void;
+  open: () => void;
+};
+
+export function ProjectOverview({ project, items, savedById, incomplete, clear, onQuestion, open }: ProjectWorkspaceProps) {
+  const [panel, setPanel] = useState<'compose' | 'export'>();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  function closePanel() {
+    dialog.current?.close?.();
+    setPanel(undefined);
+    trigger.current?.focus({ preventScroll: true });
+  }
+  const [includeNotes, setIncludeNotes] = useState(false);
+  const [selection, setSelection] = useState('');
+  const [draft, setDraft] = useState(() => projectBody(project));
+  const [included, setIncluded] = useState({ goal: false, findings: false, conflicts: false });
+  const [downloadFailed, setDownloadFailed] = useState(false);
+  useEffect(() => {
+    const modal = dialog.current;
+    if (!modal || !panel) return;
+    if (modal.showModal) modal.showModal();
+    else modal.open = true;
+    return () => modal.close?.();
+  }, [panel]);
+
+  const available = items?.reviews.filter(item => item.status === '완료' && item.reportAvailable !== false) ?? [];
+  const sources = [
+    ...(items?.saved ?? []).map(({ id, title, at }) => ({ ref: { kind: 'bookmark' as const, id, title }, at })),
+    ...available.map(({ id, title, at }) => ({ ref: { kind: 'review' as const, id, title }, at })),
+  ];
+  const source = sources.find(({ ref }) => ref.kind + ':' + ref.id === selection)?.ref;
+  const missing = Boolean(selection && !source);
+  const optional = contextFields.filter(([key]) => project[key].trim());
+  const question = [
+    `프로젝트 · ${project.name}`,
+    ...optional.flatMap(([key, label]) => included[key] && draft[key].trim()
+      ? [label + '\n' + draft[key].trim()] : []),
+    draft.questions.trim(),
+  ].filter(Boolean).join('\n\n');
+  const length = Array.from(question).length;
+  const markdown = panel === 'export' && items ? projectMarkdown(project, items, savedById, includeNotes) : '';
+  const unseen = items && !incomplete ? project.entries.filter(entry =>
+    !items[entry.kind].some(item => item.id === entry.id)).length : 0;
+
   return (
     <section className="project-overview" aria-label="현재 프로젝트">
       <header><strong><Icon name="library" />{project.name}</strong><button type="button" onClick={clear}>전체 연구 ×</button></header>
-      <p>{project.goal || '연구 목표를 추가해 보세요.'}</p>
-      {(project.findings || project.conflicts || project.questions) && (
-        <details>
-          <summary>발견과 미해결 질문</summary>
-          {fields.slice(1).map(([key, label]) => project[key] && (
+      {project.goal && <p className="project-goal">{project.goal}</p>}
+      {items && <div className="project-totals">
+        <span>대화 <b>{items.history.length}</b></span>
+        <span>저장 자료 <b>{items.saved.length}</b></span>
+        <span>완료 리뷰 <b>{available.length}</b></span>
+      </div>}
+      {items && incomplete && <p className="project-warning" role="status">현재 불러온 자료만 표시합니다. 모든 목록을 확인한 뒤 내보낼 수 있어요.</p>}
+      {unseen > 0 && <p className="project-warning">확인할 수 없는 연결 자료 {unseen}건은 제외했어요.</p>}
+      {(project.goal || project.findings || project.conflicts || project.questions) && (
+        <details className="project-notes">
+          <summary>연구 메모와 미해결 질문</summary>
+          {fields.map(([key, label]) => project[key] && (
             <div key={key}><h3>{label}</h3><p>{project[key]}</p></div>
           ))}
-          {project.questions && <>
-            <p>목표와 메모를 편집할 수 있는 초안으로 가져옵니다. 연결 자료 원문은 포함되지 않아요.</p>
-            <button type="button" onClick={() => onQuestion([
-              `프로젝트 · ${project.name}`,
-              ...fields.filter(([key]) => project[key]).map(([key, label]) => `${label}\n${project[key]}`),
-            ].join('\n\n'))}>질문 초안 열기 →</button>
-          </>}
         </details>
       )}
-      <button type="button" onClick={open}>프로젝트 및 연결 자료 관리 →</button>
+      {items && project.questions && <div className="project-next">
+        <span>다음 질문</span>
+        <p>{project.questions}</p>
+      </div>}
+      <div className="project-overview-actions">
+        {items && <>
+          <button type="button" className="project-primary" onClick={event => { trigger.current = event.currentTarget; setPanel('compose'); }}>질문 준비</button>
+          <button type="button" disabled={incomplete} onClick={event => {
+            trigger.current = event.currentTarget;
+            setIncludeNotes(false);
+            setDownloadFailed(false);
+            setPanel('export');
+          }}>결과 내보내기</button>
+        </>}
+        <button type="button" onClick={open}>자료 관리</button>
+      </div>
+      {panel && items && <dialog className="library-dialog project-dialog project-work" ref={dialog}
+        aria-labelledby="project-work-title" onCancel={event => { event.preventDefault(); closePanel(); }}>
+        <header>
+          <h2 id="project-work-title">{panel === 'compose' ? '프로젝트 질문 준비' : '프로젝트 결과 내보내기'}</h2>
+          <button type="button" aria-label="닫기" onClick={closePanel}>×</button>
+        </header>
+        {panel === 'compose' ? <>
+          <p>이곳에서 다듬은 내용은 프로젝트 원본에 영향을 주지 않아요. 질문창에서 확인한 뒤 전송하세요.</p>
+          <label>내 질문<textarea rows={3} value={draft.questions} placeholder="무엇을 더 확인할까요?"
+            onChange={event => setDraft({ ...draft, questions: event.target.value })} /></label>
+          {optional.length > 0 && <fieldset>
+            <legend>함께 보낼 연구 메모</legend>
+            {optional.map(([key, label]) => <div key={key}>
+              <label className="project-check">
+                <input type="checkbox" checked={included[key]}
+                  onChange={event => setIncluded({ ...included, [key]: event.target.checked })} />
+                {label}<small>{Array.from(draft[key]).length.toLocaleString('ko-KR')}자</small>
+              </label>
+              {included[key] && <textarea rows={3} aria-label={label + ' 내용'} value={draft[key]}
+                onChange={event => setDraft({ ...draft, [key]: event.target.value })} />}
+            </div>)}
+          </fieldset>}
+          <label>답변 근거
+            <select aria-label="답변 근거" value={selection} onChange={e => setSelection(e.target.value)}>
+              <option value="">자료 지정 없이 질문</option>
+              {sources.map(({ ref: item, at }, index) => {
+                const key = item.kind + ':' + item.id;
+                return <option key={key} value={key}>
+                  {index + 1}. {item.kind === 'bookmark' ? '저장 자료' : '딥리뷰'} · {at && at.slice(0, 10) + ' · '}{item.title}
+                </option>;
+              })}
+            </select>
+          </label>
+          {missing ? <p role="alert">선택한 자료를 확인할 수 없어요. 근거를 다시 선택해 주세요.</p>
+            : <p className="project-source-note">{source ? '이 자료 한 건만 답변의 근거로 지정해요. ' + source.title
+              : '선택한 메모는 질문에 포함됩니다. 다른 자료는 자동으로 전달되지 않아요.'}</p>}
+          <label>질문 미리보기
+            <textarea rows={4} readOnly value={question} />
+          </label>
+          <div className="project-form-buttons">
+            <div className="project-length" role="status" data-over={length > 2000}>
+              {length > 2000 ? `${(length - 2000).toLocaleString('ko-KR')}자를 줄여 주세요.`
+                : `${length.toLocaleString('ko-KR')} / 2,000자`}
+            </div>
+            <button type="button" className="project-primary" disabled={missing || length > 2000 || !draft.questions.trim()}
+              onClick={() => onQuestion(question, source)}>질문창에서 이어 쓰기</button>
+          </div>
+        </> : <>
+          <p>프로젝트 이름, 저장 자료의 제목과 서지 정보, 완료된 리뷰 제목을 이 기기에 저장합니다. 대화 내용과 논문별 메모는 제외해요.</p>
+          <label className="project-check">
+            <input type="checkbox" checked={includeNotes} onChange={e => setIncludeNotes(e.target.checked)} />
+            프로젝트 메모 포함
+          </label>
+          {includeNotes && <p className="project-source-note">연구 목표, 발견, 서로 다른 결과와 미해결 질문이 파일에 포함됩니다.</p>}
+          <label>내보낼 Markdown<textarea rows={9} readOnly value={markdown} /></label>
+          {downloadFailed && <p role="alert">파일을 저장하지 못했어요. 위 내용을 복사해 주세요.</p>}
+          <div className="project-form-buttons">
+            <button type="button" className="project-primary" disabled={incomplete} onClick={() => {
+              try { saveProjectMarkdown(markdown); closePanel(); }
+              catch { setDownloadFailed(true); }
+            }}>Markdown 저장</button>
+          </div>
+        </>}
+      </dialog>}
     </section>
   );
 }

@@ -1,126 +1,164 @@
-"""
-Share endpoints for public read-only access to bookmark highlights:
-  POST   /api/bookmarks/{bookmark_id}/share   (auth required)
-  DELETE /api/bookmarks/{bookmark_id}/share   (auth required)
-  GET    /api/shared/{share_token}            (public, rate-limited)
-"""
+"""Owner-approved, read-only report sharing with revocable links."""
 
-import logging
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
 import secrets
-from datetime import datetime, timedelta
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
-from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
-from .deps import modify_bookmarks, get_current_user, limiter
+from .bookmarks import _account_guard, _belongs, _get_owned
+from .deps import limiter
+from .deps.auth import AuthenticatedPrincipal, get_authenticated_principal
 from .deps.storage import _get_bookmark_db
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["share"])
 
-# ── Pydantic models ───────────────────────────────────────────────────
-
 
 class CreateShareRequest(BaseModel):
-    expires_in_days: Optional[int] = 30
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["snapshot", "live"] = "snapshot"
+    expires_in_days: int = Field(default=30, strict=True, ge=1, le=90)
+    include_report: StrictBool = True
+    include_papers: StrictBool = True
+    include_highlights: StrictBool = False
+    include_highlight_memos: StrictBool = False
+    include_notes: StrictBool = False
+    preview_revision: str | None = None
+
+    @model_validator(mode="after")
+    def validate_scope(self):
+        if self.include_highlight_memos and not self.include_highlights:
+            raise ValueError("하이라이트와 함께 메모를 선택해 주세요.")
+        if not any((self.include_report, self.include_papers, self.include_highlights, self.include_notes)):
+            raise ValueError("공개할 항목을 선택해 주세요.")
+        return self
 
 
-class CreateShareResponse(BaseModel):
-    token: str
-    share_url: str
-    created_at: str
-    expires_at: str
+def _strings(record: dict, *names: str) -> dict:
+    return {key: record[key] for key in names if isinstance(record.get(key), str)}
 
 
-# ── Sensitive fields to strip from public response ────────────────────
+def _public_content(bookmark: dict, scope: dict) -> dict:
+    """Allowlist nested fields too. Query, account IDs, projects and local paths stay private."""
+    result = _strings(bookmark, "title", "created_at")
+    papers = []
+    if scope.get("include_papers") is True:
+        for paper in bookmark.get("papers") or []:
+            if not isinstance(paper, dict):
+                continue
+            item = _strings(paper, "title", "doi", "year")
+            for key in ("url", "pdf_url"):
+                if isinstance(paper.get(key), str) and paper[key].startswith("https://"):
+                    item[key] = paper[key]
+            if isinstance(paper.get("year"), int):
+                item["year"] = paper["year"]
+            if isinstance(paper.get("authors"), list):
+                item["authors"] = [author for author in paper["authors"] if isinstance(author, str)]
+            papers.append(item)
+    result.update(papers=papers, num_papers=len(papers))
+    if scope.get("include_report") is True:
+        result.update(_strings(bookmark, "report_markdown"))
+    if scope.get("include_notes") is True:
+        result.update(_strings(bookmark, "notes"))
+    if scope.get("include_highlights") is True:
+        highlights = []
+        for mark in bookmark.get("highlights") or []:
+            if not isinstance(mark, dict) or not isinstance(mark.get("text"), str) or not mark["text"]:
+                continue
+            item = {"id": str(len(highlights) + 1), **_strings(mark, "text", "color", "section")}
+            if scope.get("include_highlight_memos") is True:
+                item.update(_strings(mark, "memo"))
+            highlights.append(item)
+        result["highlights"] = highlights
+    return result
 
-_STRIP_FIELDS = {
-    "workspace_path",
-    "session_id",
-    "username",
-    "source_conversation_ids",
-    "manual_conversation_id",
-    "curriculum_origin",
-}
+
+def _preview(bookmark: dict, settings: CreateShareRequest) -> dict:
+    scope = settings.model_dump(exclude={"preview_revision"})
+    content = _public_content(bookmark, scope)
+    if not any(content.get(key) for key in ("report_markdown", "papers", "highlights", "notes")):
+        raise HTTPException(status_code=422, detail="선택한 항목에 공유할 내용이 없습니다.")
+    # A concurrent edit or a changed option invalidates the owner's preview.
+    payload = json.dumps([content, scope], ensure_ascii=False, sort_keys=True)
+    return {"content": content, "revision": hashlib.sha256(payload.encode()).hexdigest()}
 
 
-# ── Endpoints ─────────────────────────────────────────────────────────
+@router.post("/bookmarks/{bookmark_id}/share/preview")
+async def preview_share_link(
+    bookmark_id: str, request: CreateShareRequest,
+    principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
+):
+    return _preview(_get_owned(bookmark_id, principal), request)
 
 
 @router.post("/bookmarks/{bookmark_id}/share")
 async def create_share_link(
     bookmark_id: str,
     request: CreateShareRequest = CreateShareRequest(),
-    username: str = Depends(get_current_user),
+    principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
 ):
-    """Generate a public share token for a bookmark."""
+    """Create or replace one link. Store only approved content for a snapshot."""
     token = f"sh_{secrets.token_urlsafe(16)}"
-    now = datetime.now()
-    expires_days = request.expires_in_days or 30
-    expires_at = now + timedelta(days=expires_days)
-
-    with modify_bookmarks() as data:
-        for bm in data["bookmarks"]:
-            if bm["id"] == bookmark_id:
-                if bm.get("username") != username:
-                    raise HTTPException(status_code=404, detail="Bookmark not found")
-                bm["share"] = {
-                    "token": token,
-                    "created_at": now.isoformat(),
-                    "expires_at": expires_at.isoformat(),
-                }
-                return CreateShareResponse(
-                    token=token,
-                    share_url=f"/share/{token}",
-                    created_at=now.isoformat(),
-                    expires_at=expires_at.isoformat(),
-                )
-        raise HTTPException(status_code=404, detail="Bookmark not found")
+    now = datetime.now(timezone.utc)
+    info = {
+        "token": token, "share_url": f"/share/{token}",
+        "created_at": now.isoformat(),
+        "expires_at": (now + timedelta(days=request.expires_in_days)).isoformat(),
+        **request.model_dump(exclude={"preview_revision"}),
+    }
+    with _account_guard(principal) as account, _get_bookmark_db().transaction() as tx:
+        bookmark = tx.get_by_id(bookmark_id)
+        if not bookmark or not _belongs(bookmark, principal, account):
+            raise HTTPException(status_code=404, detail="Bookmark not found")
+        preview = _preview(bookmark, request)
+        if request.preview_revision is not None and request.preview_revision != preview["revision"]:
+            raise HTTPException(status_code=409, detail="내용이 변경됐습니다. 다시 미리보기 해 주세요.")
+        bookmark["share"] = info
+        tx.upsert(bookmark)
+        if request.mode == "snapshot":
+            tx.save_share_snapshot(bookmark_id, token, preview["content"])
+    return info
 
 
 @router.delete("/bookmarks/{bookmark_id}/share")
 async def revoke_share_link(
     bookmark_id: str,
-    username: str = Depends(get_current_user),
+    principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
 ):
-    """Revoke the public share link for a bookmark."""
-    with modify_bookmarks() as data:
-        for bm in data["bookmarks"]:
-            if bm["id"] == bookmark_id:
-                if bm.get("username") != username:
-                    raise HTTPException(status_code=404, detail="Bookmark not found")
-                if "share" not in bm:
-                    raise HTTPException(status_code=404, detail="No share link exists")
-                del bm["share"]
-                return {"success": True, "message": "Share link revoked"}
-        raise HTTPException(status_code=404, detail="Bookmark not found")
+    with _account_guard(principal) as account, _get_bookmark_db().transaction() as tx:
+        bookmark = tx.get_by_id(bookmark_id)
+        if not bookmark or not _belongs(bookmark, principal, account) or "share" not in bookmark:
+            raise HTTPException(status_code=404, detail="Share link not found")
+        del bookmark["share"]
+        tx.upsert(bookmark)
+    return {"success": True, "message": "Share link revoked"}
 
 
 @router.get("/shared/{share_token}")
 @limiter.limit("30/minute")
-async def get_shared_bookmark(share_token: str, request: Request):
-    """Public endpoint: retrieve a shared bookmark by token (no auth required)."""
-    # Indexed lookup of the one row. This path is unauthenticated, so its cost
-    # is whatever an anonymous caller asks for — it must not grow with the
-    # number of bookmarks in the table.
-    bm = _get_bookmark_db().get_by_share_token(share_token)
-    if bm is None:
+async def get_shared_bookmark(share_token: str, request: Request, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    bookmark = _get_bookmark_db().get_by_share_token(share_token)
+    share = (bookmark or {}).get("share") or {}
+    if not bookmark or share.get("token") != share_token:
         raise HTTPException(status_code=404, detail="Shared bookmark not found")
+    try:
+        expiry = datetime.fromisoformat(share.get("expires_at") or "")
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=410, detail="Share link has expired") from None
+    if expiry <= datetime.now(expiry.tzinfo):
+        raise HTTPException(status_code=410, detail="Share link has expired")
 
-    # Check expiration
-    share = bm.get("share") or {}
-    expires_at = share.get("expires_at")
-    if expires_at:
-        try:
-            if datetime.fromisoformat(expires_at) < datetime.now():
-                raise HTTPException(status_code=410, detail="Share link has expired")
-        except ValueError:
-            pass
-
-    # Build safe response: strip sensitive fields
-    safe = {k: v for k, v in bm.items() if k not in _STRIP_FIELDS}
-    # Remove the share metadata itself from the response
-    safe.pop("share", None)
-    return safe
+    if share.get("mode") == "snapshot":
+        snapshot = bookmark.get("share_snapshot")
+        if not isinstance(snapshot, dict):
+            raise HTTPException(status_code=410, detail="Snapshot unavailable")
+        return _public_content(snapshot, share)
+    if share.get("mode") == "live":
+        return _public_content(bookmark, share)
+    # Legacy links never collected consent for private notes or annotations.
+    return _public_content(bookmark, {"include_report": True, "include_papers": True})

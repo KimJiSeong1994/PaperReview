@@ -234,6 +234,19 @@ describe('HomeWorkspace', () => {
     expect(screen.queryByText('Dynamic Graph RAG with Event-Centric Reasoning')).toBeNull();
   });
 
+  it('retains the active source when adding an example to a library draft', async () => {
+    const onSearch = vi.fn();
+    const source = { kind: 'bookmark', id: 'selected', title: '연구 근거' };
+    render(<MemoryRouter initialEntries={[{ pathname: '/', state: { researchDraft: '연구 요약', researchRef: source } }]}>
+      <HomeWorkspace attemptedQuery="" onSearch={onSearch} guidanceMessage={null} guidanceSticky={false} onQueryChange={vi.fn()} />
+    </MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: /GraphRAG가 기존/ }));
+    fireEvent.click(screen.getByRole('button', { name: '현재 초안에 추가' }));
+    expect(screen.getByRole('group', { name: '이번 질문의 근거' })).toHaveTextContent('연구 근거');
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+    expect(onSearch).toHaveBeenCalledWith(expect.stringContaining('GraphRAG'), source);
+  });
+
   it('shows the hero face close-up next to the eyebrow', () => {
     renderHome();
     const eyebrow = document.querySelector('.home-eyebrow')!;

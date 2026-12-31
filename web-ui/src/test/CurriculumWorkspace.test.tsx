@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchCurricula, fetchCurriculumProgress, getSharedCurriculum, saveBookmark, startDeepReview, updateCurriculumProgress } from '../api/client';
+import { getBookmarks } from '../api/bookmarks';
+import { getReviewReport, getReviewStatus, fetchCurricula, fetchCurriculumProgress, getSharedCurriculum, saveBookmark, startDeepReview, updateCurriculumProgress } from '../api/client';
 import CurriculumPage from '../components/CurriculumPage';
 import SharedCurriculumView from '../components/SharedCurriculumView';
 import type { CurriculumCourse } from '../components/curriculum/types';
@@ -20,6 +21,7 @@ const course: CurriculumCourse = {
   })),
 };
 
+vi.mock('../api/bookmarks', () => ({ getBookmarks: vi.fn() }));
 vi.mock('../api/client', () => ({
   fetchCurricula: vi.fn(),
   getSharedCurriculum: vi.fn(),
@@ -59,6 +61,7 @@ beforeEach(() => {
   vi.stubGlobal('sessionStorage', storage());
   localStorage.setItem('username', 'reader');
   localStorage.setItem('access_token', 'test');
+  vi.mocked(getBookmarks).mockResolvedValue({ bookmarks: [] });
   vi.mocked(fetchCurricula).mockResolvedValue({ curricula: [course] });
   vi.mocked(getSharedCurriculum).mockResolvedValue({ summary: course, course });
   vi.mocked(saveBookmark).mockResolvedValue({ id: 'saved/one' });
@@ -79,7 +82,7 @@ describe('curriculum workspace', () => {
     first.unmount();
     const again = workspace();
     await screen.findByRole('heading', { name: '연구 2' });
-    expect(screen.getByTestId('position')).toHaveTextContent('/curriculum?course=course-ID&module=m2&paper=p2');
+    await waitFor(() => expect(screen.getByTestId('position')).toHaveTextContent('/curriculum?course=course-ID&module=m2&paper=p2'));
     again.unmount();
     const explicit = workspace('/curriculum?course=course-ID&module=m1&paper=p2');
     await screen.findByRole('heading', { name: '수업 1' });
@@ -105,6 +108,36 @@ describe('curriculum workspace', () => {
     expect(await screen.findByRole('checkbox', { name: '연구 1 읽음 표시' })).toHaveAttribute('aria-checked', 'false');
   });
 
+  it('hydrates existing reviews by authenticated curriculum identity in a new tab', async () => {
+    vi.mocked(getBookmarks).mockResolvedValueOnce({ bookmarks: [
+      { id: 'wrong', session_id: 's0', curriculum_origin: { course: 'other', module: 'm1', paper: 'p1' } },
+      { id: 'exact', session_id: 's1', created_at: '2026-12-11', curriculum_origin: { course: 'course-ID', module: 'm1', paper: 'p1' } },
+      { id: 'older', session_id: 's2', created_at: '2026-11-01', curriculum_origin: { course: 'course-ID', module: 'm1', paper: 'p1' } },
+    ] });
+    workspace('/curriculum?course=course-ID&module=m1&paper=p1');
+    expect(await screen.findByRole('link', { name: /분석 완료/ })).toHaveAttribute('href', '/mypage?bookmark=exact');
+    expect(getBookmarks).toHaveBeenCalledWith(expect.any(AbortSignal), true);
+    expect(startDeepReview).not.toHaveBeenCalled();
+  });
+
+  it('retries a completed report fetch directly without reanalyzing or repolling', async () => {
+    vi.mocked(getReviewReport).mockRejectedValueOnce(new Error('offline'));
+    workspace('/curriculum?course=course-ID&module=m1&paper=p1');
+    const analyze = await screen.findByRole('button', { name: '심층 분석 후 저장' });
+    vi.useFakeTimers();
+    await act(async () => { fireEvent.click(analyze); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+    vi.useRealTimers();
+    expect(screen.queryByRole('button', { name: '분석 다시 시도' })).toBeNull();
+    expect(saveBookmark).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '리포트 다시 불러오기' }));
+    expect(await screen.findByRole('link', { name: /분석 완료/ })).toBeInTheDocument();
+    expect(startDeepReview).toHaveBeenCalledOnce();
+    expect(getReviewStatus).toHaveBeenCalledOnce();
+    expect(getReviewReport).toHaveBeenCalledTimes(2);
+    expect(saveBookmark).toHaveBeenCalledOnce();
+  });
+
   it('keeps a saved paper review across visits, links the exact result and only reruns after confirmation', async () => {
     const first = workspace('/curriculum?course=course-ID&module=m1&paper=p1');
     const analyze = await screen.findByRole('button', { name: '심층 분석 후 저장' });
@@ -118,6 +151,9 @@ describe('curriculum workspace', () => {
     expect(screen.getByTestId('position').textContent).toBe('/mypage?bookmark=saved%2Fone');
     expect(startDeepReview).toHaveBeenCalledOnce();
     first.unmount();
+    vi.mocked(getBookmarks).mockResolvedValueOnce({ bookmarks: [
+      { id: 'saved/one', session_id: 'session-1', curriculum_origin: { course: 'course-ID', module: 'm1', paper: 'p1' } },
+    ] });
     workspace('/curriculum?course=course-ID');
     const rerun = await screen.findByRole('button', { name: '다시 분석' });
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);

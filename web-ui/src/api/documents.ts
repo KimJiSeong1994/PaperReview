@@ -23,3 +23,10 @@ export const fetchMyDocuments = async (signal?: AbortSignal): Promise<StoredDocu
 export const deleteDocument = async (id: string): Promise<void> => {
   await api.delete(`/api/documents/${encodeURIComponent(id)}`);
 };
+
+export async function getDocumentPage(id: string, page: number, signal: AbortSignal) {
+  const response = await api.get<{ page: number; text: string; page_count: number }>(
+    `/api/documents/${encodeURIComponent(id)}/pages/${page}`, { signal },
+  );
+  return response.data;
+}

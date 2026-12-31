@@ -13,6 +13,9 @@ import {
   createCurriculumShareLink,
   revokeCurriculumShareLink,
 } from '../api/client';
+import { getBookmarks } from '../api/bookmarks';
+import type { Bookmark } from '../components/mypage/types';
+import type { ReviewState } from '../components/curriculum/ReviewAction';
 import type { CurriculumGenerateProgress } from '../api/client';
 import type {
   CurriculumSummary,
@@ -22,6 +25,10 @@ import type {
 import { forgetSelection, rememberedReviews, rememberReviews, savedReviewKey } from '../components/curriculum/memory';
 import { useDeepReview } from './useDeepReview';
 import { paperQuestion } from '../utils/blogPaperReference';
+
+function hasAccount() {
+  try { return Boolean(localStorage.getItem('access_token')); } catch { return false; }
+}
 
 function progressKey(course: string) {
   const username = localStorage.getItem('username');
@@ -336,6 +343,34 @@ export function useCurriculum() {
 
   // ── Deep Review & Bookmark integration ──
   const [savedReviews, setSavedReviews] = useState(rememberedReviews);
+  const [reviewIndex, setReviewIndex] = useState<'loading' | 'ready' | 'failed'>(() =>
+    hasAccount() ? 'loading' : 'ready');
+  const [reviewIndexRequest, setReviewIndexRequest] = useState(0);
+  const retryReviewIndex = () => {
+    setReviewIndex('loading');
+    setReviewIndexRequest(key => key + 1);
+  };
+  useEffect(() => {
+    if (!hasAccount()) return;
+    const controller = new AbortController();
+    getBookmarks(controller.signal, true).then(({ bookmarks }: { bookmarks: Bookmark[] }) => {
+      if (controller.signal.aborted) return;
+      const index = new Map<string, string>();
+      for (const row of [...bookmarks].sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))) {
+        const origin = row.curriculum_origin;
+        if (!origin?.course || !row.session_id || !row.id) continue;
+        const key = savedReviewKey(origin.course, origin.module ?? null, origin.paper ?? null);
+        if (!index.has(key)) index.set(key, row.id);
+      }
+      rememberReviews(index);
+      setSavedReviews(index);
+      setReviewIndex('ready');
+    }).catch(() => {
+      if (!controller.signal.aborted) setReviewIndex('failed');
+    });
+    return () => controller.abort();
+  }, [reviewIndexRequest]);
+
   const [reviewTarget, setReviewTarget] = useState<string | null>(null);
   const [requesting, setRequesting] = useState(false);
   type SaveInput = Parameters<typeof saveBookmark>[0];
@@ -343,7 +378,7 @@ export function useCurriculum() {
   const pendingSave = useRef<SaveInput | null>(null);
   const saving = useRef(false);
   const starting = useRef(false);
-  const [saveNotice, setSaveNotice] = useState<{ status: 'saving' | 'saved' | 'failed' | 'startError'; id?: string } | null>(null);
+  const [saveNotice, setSaveNotice] = useState<{ status: NonNullable<ReviewState['saveStatus']>; id?: string } | null>(null);
 
   const saveReport = useCallback(async () => {
     const input = pendingSave.current;
@@ -368,7 +403,7 @@ export function useCurriculum() {
   }, [savedReviews]);
 
   const {
-    reviewStatus, reviewProgress, startReview: startReviewHook, resetReview,
+    reviewStatus, reviewProgress, startReview: startReviewHook, resetReview, retryReport,
   } = useDeepReview({
     autoResetDelay: 0,
     onCompleted: (sessionId, reportMarkdown) => {
@@ -377,6 +412,7 @@ export function useCurriculum() {
       pendingSave.current = { ...source, session_id: sessionId, report_markdown: reportMarkdown };
       void saveReport();
     },
+    onReportError: () => setSaveNotice({ status: 'reportError' }),
     onFailed: () => setSaveNotice({ status: 'startError' }),
     onStatusError: status => {
       if (![401, 403, 404].includes(status)) return false;
@@ -385,8 +421,14 @@ export function useCurriculum() {
       return true;
     },
   });
+  const retryCompletedReport = () => {
+    if (saveNotice?.status !== 'reportError') return;
+    setSaveNotice({ status: 'reading' });
+    retryReport();
+  };
+
   const dismissReview = () => {
-    if (pendingSave.current || saving.current) return;
+    if (pendingSave.current || saving.current || (reviewStatus === 'processing' || reviewStatus === 'reading')) return;
     setSaveNotice(null);
     setReviewTarget(null);
     resetReview();
@@ -395,9 +437,9 @@ export function useCurriculum() {
   const beginReview = useCallback(async (input: CurriculumPaper[], moduleId: string | null, rerun: boolean) => {
     const papers = [...new Map(input.map(p => [p.id, p])).values()];
     // Capture the course and original paper ids before the user can move to a different lesson.
-    if (!courseDetail || !papers.length || starting.current || reviewStatus === 'processing' || pendingSave.current) return;
+    if (!courseDetail || !papers.length || starting.current || (reviewStatus === 'processing' || reviewStatus === 'reading') || pendingSave.current) return;
     const target = savedReviewKey(courseDetail.id, moduleId || selectedModuleId, moduleId ? null : papers[0].id);
-    if (savedReviews.has(target) && !rerun) return;
+    if (reviewIndex !== 'ready' || saveNotice?.status === 'reportError' || (savedReviews.has(target) && !rerun)) return;
     starting.current = true;
     setRequesting(true);
     setSaveNotice(null);
@@ -426,7 +468,7 @@ export function useCurriculum() {
       starting.current = false;
       setRequesting(false);
     }
-  }, [reviewStatus, startReviewHook, courseDetail, selectedModuleId, savedReviews]);
+  }, [reviewStatus, startReviewHook, courseDetail, selectedModuleId, savedReviews, reviewIndex, saveNotice]);
 
   const handleDeepReviewPaper = (paper: CurriculumPaper, rerun = false) => beginReview([paper], null, rerun);
   const handleDeepReviewModule = (moduleId: string, rerun = false) => {
@@ -437,11 +479,11 @@ export function useCurriculum() {
   const reviewFor = (paper: string | null) => {
     const target = savedReviewKey(selectedCourseId ?? '', selectedModuleId, paper);
     const active = target === reviewTarget;
-    const running = requesting || reviewStatus === 'processing';
+    const running = requesting || (reviewStatus === 'processing' || reviewStatus === 'reading');
     return {
       savedId: savedReviews.get(target),
       running: active && running,
-      blocked: running || saveNotice?.status === 'saving' || saveNotice?.status === 'failed',
+      blocked: reviewIndex !== 'ready' || saveNotice?.status === 'reportError' || running || saveNotice?.status === 'saving' || saveNotice?.status === 'failed',
       saveStatus: active ? saveNotice?.status : undefined,
       onSave: saveReport,
     };
@@ -517,6 +559,9 @@ export function useCurriculum() {
     generateProgress,
     reviewStatus,
     saveNotice,
+    reviewIndex,
+    retryReviewIndex,
+    retryCompletedReport,
     saveReport,
     dismissReview,
     reviewProgress,

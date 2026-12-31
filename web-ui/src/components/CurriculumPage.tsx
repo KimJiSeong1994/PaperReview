@@ -114,8 +114,20 @@ export default function CurriculumPage() {
         )}
       </header>
 
+      {cur.reviewIndex === 'failed' && (
+        <div className="curriculum-save" role="alert">
+          저장한 리뷰를 확인할 수 없습니다. 중복 분석을 막기 위해 먼저 저장 기록을 확인해 주세요.
+          <button type="button" onClick={cur.retryReviewIndex}>저장 기록 다시 확인</button>
+        </div>
+      )}
       {cur.saveNotice && (
-        <div className="curriculum-save" role={cur.saveNotice.status === 'failed' ? 'alert' : 'status'}>
+        <div className="curriculum-save" role={['failed', 'reportError', 'startError'].includes(cur.saveNotice.status) ? 'alert' : 'status'}>
+          {cur.saveNotice.status === 'reportError' && (
+            <>분석은 끝났지만 리포트를 불러오지 못했습니다.
+              <button type="button" onClick={cur.retryCompletedReport}>리포트 다시 불러오기</button>
+            </>
+          )}
+          {cur.saveNotice.status === 'reading' && '완료된 리포트를 불러오는 중…'}
           {cur.saveNotice.status === 'saving' && '리뷰 저장 중…'}
           {cur.saveNotice.status === 'saved' && cur.saveNotice.id && (
             <Link to={'/mypage?bookmark=' + encodeURIComponent(cur.saveNotice.id)} state={{ fromLibrary: 'saved' }}>
@@ -126,7 +138,7 @@ export default function CurriculumPage() {
             <>리뷰는 완료됐지만 저장하지 못했습니다. <button onClick={cur.saveReport}>저장 다시 시도</button></>
           )}
           {cur.saveNotice.status === 'startError' && '분석을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요.'}
-          {['saved', 'startError'].includes(cur.saveNotice.status) && <button onClick={cur.dismissReview}>닫기</button>}
+          {['saved', 'startError', 'reportError'].includes(cur.saveNotice.status) && <button onClick={cur.dismissReview}>닫기</button>}
         </div>
       )}
       {cur.listError && (

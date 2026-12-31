@@ -221,6 +221,17 @@ export interface AdminConversationStats {
     exact_match_ratio: number | null;
     by_kind: Record<'bookmark' | 'review', { requests: number; exact_matches: number }>;
   };
+  /** Older servers have no per-answer evidence-scope counters. */
+  comparison_evidence?: {
+    whole: {
+      answers: number; requested_papers: number; supplied_papers: number; papers_with_text: number;
+      all_supplied_answers: number; text_coverage_ratio: number | null;
+    };
+    mixed: {
+      answers: number; fully_cited: number; missing_source: number; missing_search_papers: number;
+      all_cited_ratio: number | null;
+    };
+  };
   qualified_searches: {
     searches: number; selected_papers: number; selected_yes: number; selected_partial: number;
     selected_no: number; followup_answers: number; selection_supported_ratio: number | null;

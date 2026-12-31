@@ -52,8 +52,14 @@ describe('HomeComposer with the reader\'s own PDF', () => {
     expect(readLocalPdf).not.toHaveBeenCalled();
     expect(createDocument).not.toHaveBeenCalled();
     fireEvent.click(button('이 PDF로 질문하기'));
+    const title = await screen.findByLabelText('저장할 PDF 제목');
+    expect(title).toHaveValue('내 원고');
+    expect(screen.getByRole('article', { hidden: true })).toHaveTextContent('본문');
+    expect(createDocument).not.toHaveBeenCalled();
+    fireEvent.change(title, { target: { value: '공개용 문서 이름' } });
+    fireEvent.click(button('저장하고 질문 준비'));
     await screen.findByTitle('내 원고');
-    expect(createDocument).toHaveBeenCalledExactlyOnceWith(text);
+    expect(createDocument).toHaveBeenCalledExactlyOnceWith({ ...text, title: '공개용 문서 이름' });
     type('핵심은?');
     expect(onSearch).toHaveBeenCalledWith('핵심은?', { kind: 'document', id: 'doc-1', title: '내 원고' });
   });
@@ -83,6 +89,7 @@ describe('HomeComposer with the reader\'s own PDF', () => {
     vi.mocked(createDocument).mockReturnValue(new Promise(resolve => { finish = resolve; }));
     await preview();
     fireEvent.click(button('이 PDF로 질문하기'));
+    fireEvent.click(await screen.findByText('저장하고 질문 준비'));
     await waitFor(() => expect(createDocument).toHaveBeenCalled());
     fireEvent.click(button('PDF 미리보기 닫기'));
     await act(async () => finish(saved));
@@ -96,6 +103,7 @@ describe('HomeComposer with the reader\'s own PDF', () => {
     vi.mocked(deleteDocument).mockRejectedValue(new Error('Network Error'));
     await preview();
     fireEvent.click(button('이 PDF로 질문하기'));
+    fireEvent.click(await screen.findByText('저장하고 질문 준비'));
     await waitFor(() => expect(createDocument).toHaveBeenCalled());
     fireEvent.click(button('PDF 미리보기 닫기'));
     await act(async () => finish(saved));
@@ -110,8 +118,9 @@ describe('HomeComposer with the reader\'s own PDF', () => {
     fail();
     await preview();
     fireEvent.click(button('이 PDF로 질문하기'));
+    if (message !== '암호가 걸린 PDF예요.') fireEvent.click(await screen.findByText('저장하고 질문 준비'));
     expect(await screen.findByText(message)).toBeTruthy();
-    expect(button('이 PDF로 질문하기')).toBeEnabled();
+    expect(button(/이 PDF로 질문하기|저장하고 질문 준비/)).toBeEnabled();
   });
 
   it('keeps the PDF attached for follow-ups and searches related papers once', () => {
@@ -164,12 +173,27 @@ describe('HomeComposer with the reader\'s own PDF', () => {
     const box = screen.getByRole('textbox');
     fireEvent.change(box, { target: { value: '쓰던 질문' } });
     fireEvent.click(button('관련 논문 찾기'));
-    if (way === 'PDF') fireEvent.click(button('이 PDF로 질문하기'));
+    if (way === 'PDF') {
+      fireEvent.click(button('이 PDF로 질문하기'));
+      fireEvent.click(await screen.findByText('저장하고 질문 준비'));
+    }
     else {
       fireEvent.click(button('참조 자료 변경'));
       fireEvent.click(await screen.findByRole('button', { name: /저장 논문/, hidden: true }));
     }
     await waitFor(() => expect(box).toHaveValue('쓰던 질문'));
+  });
+
+  it('keeps the private question across reload without using it in the related search', () => {
+    const composer = <HomeComposer {...props} variant="reply" pinnedDocument={pin} draftKey="home:reader" />;
+    const view = render(composer);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '편집하던 질문' } });
+    fireEvent.click(button('관련 논문 찾기'));
+    view.unmount();
+    render(composer);
+    expect(screen.getByRole('textbox')).toHaveValue('「내 원고」 관련 논문 찾아줘');
+    fireEvent.click(button('PDF로 질문'));
+    expect(screen.getByRole('textbox')).toHaveValue('편집하던 질문');
   });
 
   it('keeps a source chosen while a PDF is still being deleted', async () => {

@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { previewShare } from '../api/share';
 import ReportViewer from '../components/mypage/ReportViewer';
 import { getReviewReport, getVerificationDetail, generatePoster, generatePosterDirect } from '../api/review';
 
+vi.mock('../api/share', () => ({ previewShare: vi.fn() }));
 vi.mock('../api/review', async importOriginal => ({
   ...await importOriginal<typeof import('../api/review')>(),
   getReviewReport: vi.fn(), getVerificationDetail: vi.fn(), generatePoster: vi.fn(), generatePosterDirect: vi.fn(),
@@ -201,6 +203,41 @@ describe('ReportViewer header', () => {
     expect(header).toHaveAttribute('aria-expanded', 'false');
     fireEvent.keyDown(header, { key: 'Enter' });
     expect(base.setPapersCollapsed).toHaveBeenCalledWith(false);
+  });
+
+  it('requires a preview with private fields off, invalidates it on changes and confirms only that revision', async () => {
+    const publish = vi.fn().mockResolvedValue(true);
+    vi.mocked(previewShare).mockResolvedValue({
+      revision: 'abc', content: { title: 'Graph RAG survey', created_at: '', report_markdown: '공유될 결과', papers: [], num_papers: 0 },
+    });
+    render(<ReportViewer {...base} onCreateShare={publish} />);
+    fireEvent.click(screen.getByRole('button', { name: '공유' }));
+    expect(screen.getByRole('dialog', { name: '리포트 공유' })).toBeInTheDocument();
+    expect(screen.getByLabelText('개인 연구 메모')).not.toBeChecked();
+    expect(screen.getByLabelText('하이라이트')).not.toBeChecked();
+    expect(screen.getByLabelText('하이라이트 메모')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '공개 화면 미리보기' }));
+    expect(await screen.findByText('공유될 결과')).toBeVisible();
+    expect(publish).not.toHaveBeenCalled();
+    expect(previewShare).toHaveBeenCalledWith('bm_1', expect.objectContaining({
+      mode: 'snapshot', include_notes: false, include_highlights: false, include_highlight_memos: false,
+    }));
+    fireEvent.click(screen.getByRole('button', { name: '설정 변경' }));
+    expect(screen.queryByRole('button', { name: '링크 만들기' })).toBeNull();
+    fireEvent.click(screen.getByLabelText('하이라이트'));
+    fireEvent.click(screen.getByLabelText('하이라이트 메모'));
+    fireEvent.click(screen.getByRole('button', { name: '공개 화면 미리보기' }));
+    fireEvent.click(await screen.findByRole('button', { name: '링크 만들기' }));
+    await waitFor(() => expect(publish).toHaveBeenCalledWith(expect.objectContaining({
+      include_highlight_memos: true, include_notes: false, preview_revision: 'abc',
+    })));
+  });
+
+  it('keeps an active link visible when revocation fails', async () => {
+    render(<ReportViewer {...base} shareInfo={share} onRevokeShare={vi.fn().mockRejectedValue(new Error('offline'))} />);
+    fireEvent.click(screen.getByRole('button', { name: '해제' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('해제');
+    expect(screen.getByRole('button', { name: '복사' })).toBeEnabled();
   });
 
   it('does not claim a copy that did not happen', async () => {

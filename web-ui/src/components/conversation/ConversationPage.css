@@ -1420,3 +1420,27 @@
 @media (pointer: coarse) {
   .conv-cite { min-width: 32px; min-height: 32px; }
 }
+
+.conv-shell .conv-excerpt { width: min(670px, calc(100% - 24px)); color: var(--ws-ink); }
+.conv-excerpt header strong { color: var(--ws-accent); }
+.conv-excerpt h2 { overflow-wrap: anywhere; margin: 8px 0; }
+.conv-excerpt article { white-space: pre-wrap; overflow-wrap: anywhere; padding-top: 16px; border-top: var(--home-line); line-height: 1.85; font-size: 16px; }
+.conv-shell button.conv-cite.is-page { cursor: pointer; color: var(--ws-jade); }
+
+.answer-scope {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  border-bottom: var(--home-line); margin: 14px 0 4px; font-size: 13px;
+}
+.answer-scope details { flex: 1 1 auto; min-width: 0; }
+.answer-scope details[open] { flex-basis: 100%; }
+.answer-scope summary { color: var(--ws-body); cursor: pointer; font-weight: 600; line-height: 1.6; padding: 9px 0; }
+.answer-scope summary span, .answer-scope p { color: var(--ws-muted); font-weight: 400; line-height: 1.65; }
+.answer-scope button { font: inherit; font-weight: 600; color: var(--ws-accent); min-height: 40px;
+  border: none; background: transparent; padding: 0; cursor: pointer; }
+.answer-scope .scope-compare { margin-left: auto; }
+.scope-index { max-height: min(36dvh, 300px); overflow-y: auto; margin: 10px 0; }
+.scope-index button { display: grid; grid-template-columns: 32px 1fr auto; gap: 6px; align-items: center;
+  width: 100%; text-align: left; border-bottom: var(--home-line); }
+.scope-index button:hover { background: var(--ws-soft); }
+.scope-index button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ws-body); }
+.scope-index small { font-size: 12px; color: var(--ws-muted); }

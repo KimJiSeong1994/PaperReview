@@ -24,10 +24,12 @@ import { Icon } from '../home/HomeRow';
 import { pinnedThreads, togglePin } from '../home/pins';
 import { SavePaperProvider } from './SavePaperButton';
 import SourceReport from './SourceReport';
+import EvidenceScope from './EvidenceScope';
+import DocumentExcerpt from './DocumentExcerpt';
 import { paperOverview } from './paperOverview';
 import { copyToClipboard } from '../../utils/clipboard';
 import { useConversation, type ViewTurn } from '../../hooks/useConversation';
-import type { Conversation, Paper, ResearchSource } from '../../types';
+import type { Conversation, Paper, ResearchSource, DocumentRefBlock } from '../../types';
 import ArtifactPanel, { type ArtifactTab } from './ArtifactPanel';
 import BookmarkRefsStrip from './BookmarkRefsStrip';
 import { paperKey as keyOf, readingContext } from './readingGraphData';
@@ -174,7 +176,7 @@ function ConversationPage({ id }: ConversationPageProps) {
       retry={retry}
       reload={reload}
       navState={navState}
-      onInsertNumber={(rank, question) => replyRef.current?.appendNumber(rank, question)}
+      onInsertNumber={(rank, question, selection) => replyRef.current?.appendNumber(rank, question, selection)}
       onEditQuestion={turn => {
         if (!turn.retryMessage) return false;
         const ref = turn.retryRef;
@@ -221,7 +223,7 @@ interface ConversationViewProps {
   footer: ReactNode;
   sampleLinks?: ReactNode;
   /** Only live conversations have a writable draft. */
-  onInsertNumber?: (rank: number, question?: string) => void;
+  onInsertNumber?: (rank: number, question?: string, selection?: number[]) => void;
   onEditQuestion?: (turn: ViewTurn) => boolean;
 }
 
@@ -236,6 +238,7 @@ export function ConversationView({
 
   const isSample = !onInsertNumber;
   const [pinned, setPinned] = useState(() => pinnedThreads().includes(id));
+  const [excerpt, setExcerpt] = useState<{ source: DocumentRefBlock; page: number }>();
   const [feedback, setFeedback] = useState('');
   useEffect(() => {
     if (!feedback) return;
@@ -258,6 +261,7 @@ export function ConversationView({
   const [tabPref, setTabPref] = useState<{ artifactSeq: number; tab: ArtifactTab } | null>(
     () => (navState.openReview ? { artifactSeq: -1, tab: 'review' } : null),
   );
+  const [comparisons, setComparisons] = useState<Record<number, number[]>>({});
   const [pdfSeq, setPdfSeq] = useState<number | null>(null);
   // Reviews that finished while this page was open (or settled on their first
   // poll after a reload), newest last; the 리뷰 tab shows the chosen one, else the latest.
@@ -302,7 +306,8 @@ export function ConversationView({
   const restoredReview = navState.libraryDraft && navState.openReview &&
     tabPref?.artifactSeq === -1 && latestArtifactSeq <= (conversation?.turns.at(-1)?.seq ?? -1);
   const preferred = tabPref && (tabPref.artifactSeq === latestArtifactSeq || restoredReview) ? tabPref.tab : autoTab;
-  const tab = preferred === 'evidence' && !reading.cited.length ? 'list' : preferred;
+  const tab = (preferred === 'evidence' && !reading.cited.length)
+    || (preferred === 'compare' && (activeSearch?.papers.length ?? 0) < 2) ? 'list' : preferred;
   const setTab = (next: ArtifactTab) => setTabPref({ artifactSeq: latestArtifactSeq, tab: next });
   const liveSeq = turns.find(turn => turn.id === 'live')?.seq;
   const graphPending = Boolean(streaming && active && active.seq === liveSeq);
@@ -455,9 +460,12 @@ export function ConversationView({
       return citationGroup(markers);
     }
     if (href?.startsWith(PAGE_CITE_PREFIX)) {
-      return citationGroup(citedNumbers(href, PAGE_CITE_PREFIX).map(n => (
-        <span key={n} className="conv-cite is-page" aria-label={`PDF ${n}쪽`}>{n}쪽</span>
-      )));
+      const doc = documentRefOf(turn);
+      return citationGroup(citedNumbers(href, PAGE_CITE_PREFIX).map(n =>
+        doc && n > 0 && (n <= doc.read_pages || n === doc.partial_page)
+          ? <button type="button" key={n} className="conv-cite is-page" aria-label={`PDF ${n}쪽`}
+              onClick={() => setExcerpt({ source: doc, page: n })}>{n}쪽</button>
+          : <span key={n} className="conv-cite is-missing">{n}쪽</span>));
     }
     if (!href?.startsWith(CITE_PREFIX)) {
       return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
@@ -508,6 +516,7 @@ export function ConversationView({
     const live = turn.id === 'live';
     const search = searchBlockOf(turn);
     const review = reviewBlockOf(turn);
+    const scope = turn.blocks.find(block => block.type === 'evidence_scope');
     const reviewSource = turn.blocks.find(block => block.type === 'review_ref');
     const pdf = pdfBlockOf(turn);
     const bookmarkRefs = bookmarkRefsOf(turn);
@@ -617,6 +626,22 @@ export function ConversationView({
           />
         )}
 
+        {!live && turn.status === 'done' && source && (search || scope) && <EvidenceScope
+          search={source.search} scope={scope} cited={ranks}
+          onShow={rank => showInArtifact(source.seq, source.search.papers[rank - 1], 'list', turn.seq)}
+          compare={() => {
+            const selected = scope?.scope === 'selection' ? scope.paper_indices : ranks;
+            if (selected.length >= 2) {
+              setComparisons(old => {
+                if (!scope && old[source.seq]) return old;
+                return { ...old, [source.seq]: selected.slice(0, scope?.scope === 'selection' ? 4 : 2) };
+              });
+            }
+            showInArtifact(source.seq, null, 'compare', turn.seq);
+          }}
+          onAll={search && onInsertNumber && source.seq === latest?.seq && !streaming
+            ? () => onInsertNumber(0, '이번 검색 결과 전체의 공통점과 차이점을 근거와 함께 정리해 줘.')
+            : undefined} />}
         {!live && !serverCancelled && turn.status === 'done' && turn.content.trim() && (
           <div className="conv-tools">
             {source && ranks.length > 0 && <button type="button" className="conv-link-btn" onClick={() =>
@@ -778,6 +803,7 @@ export function ConversationView({
         </div>
       </main>
 
+      {excerpt && <DocumentExcerpt {...excerpt} close={() => setExcerpt(undefined)} />}
       {peek && (
         <div
           id={PEEK_ID}
@@ -803,9 +829,11 @@ export function ConversationView({
           previous={active !== latest}
           context={reading}
           resultSeq={active?.seq}
-          onInsertNumber={onInsertNumber && active === latest && !streaming ? (rank, question) => {
+          comparison={active && comparisons[active.seq]}
+          onCompare={ranks => { if (active) setComparisons(previous => ({ ...previous, [active.seq]: ranks })); }}
+          onInsertNumber={onInsertNumber && active === latest && !streaming ? (rank, question, selection) => {
             if (!wide) setArtifactOpen(false);
-            onInsertNumber(rank, question);
+            onInsertNumber(rank, question, selection);
           } : undefined}
           search={activeSearch}
           graph={active?.graph?.graph ?? null}

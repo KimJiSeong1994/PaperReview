@@ -137,6 +137,14 @@ describe('SharedView canary', () => {
     await waitFor(() => expect(content.textContent).toContain('<script>alert(1)</script>'));
   });
 
+  it('shows approved notes with a dedicated section and omits private query metadata', async () => {
+    vi.mocked(getSharedBookmark).mockResolvedValue({ ...DATA, notes: '허용된 메모' });
+    renderShared();
+    expect(await screen.findByText('허용된 메모')).toBeVisible();
+    expect(screen.getByRole('link', { name: '연구 메모' })).toHaveAttribute('href', '#shared-notes');
+    expect(screen.queryByText(DATA.query)).toBeNull();
+  });
+
   it('links HTTPS paper metadata and offers title copy for unsafe or missing URLs', async () => {
     vi.mocked(getSharedBookmark).mockResolvedValue({
       ...DATA,

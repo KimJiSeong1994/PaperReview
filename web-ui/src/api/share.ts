@@ -2,7 +2,17 @@ import axios from 'axios';
 import { api, API_BASE_URL } from './base';
 import type { HighlightItem } from './base';
 
-export interface ShareInfo {
+export interface ShareSettings {
+  mode: 'snapshot' | 'live';
+  expires_in_days: number;
+  include_report: boolean;
+  include_papers: boolean;
+  include_highlights: boolean;
+  include_highlight_memos: boolean;
+  include_notes: boolean;
+}
+
+export interface ShareInfo extends Partial<ShareSettings> {
   token: string;
   share_url: string;
   created_at: string;
@@ -10,33 +20,37 @@ export interface ShareInfo {
 }
 
 export interface SharedBookmarkData {
-  id: string;
   title: string;
-  query: string;
-  papers: any[];
+  papers: { title?: string; authors?: string[]; year?: number | string; doi?: string; url?: string; pdf_url?: string }[];
   num_papers: number;
-  report_markdown: string;
+  report_markdown?: string;
   created_at: string;
-  tags: string[];
-  topic: string;
   notes?: string;
-  highlights?: HighlightItem[];
+  highlights?: (Pick<HighlightItem, 'id' | 'text'> & Partial<HighlightItem>)[];
 }
 
-export const createShareLink = async (bookmarkId: string, expiresInDays?: number): Promise<ShareInfo> => {
-  const body: Record<string, unknown> = {};
-  if (expiresInDays !== undefined) body.expires_in_days = expiresInDays;
-  const response = await api.post<ShareInfo>(`/api/bookmarks/${bookmarkId}/share`, body);
-  return response.data;
-};
+export interface SharePreview {
+  content: SharedBookmarkData;
+  revision: string;
+}
+
+export type ConfirmedShare = ShareSettings & { preview_revision: string };
+const sharePath = (id: string) => `/api/bookmarks/${encodeURIComponent(id)}/share`;
+
+export async function previewShare(bookmarkId: string, options: ShareSettings): Promise<SharePreview> {
+  return (await api.post<SharePreview>(sharePath(bookmarkId) + '/preview', options)).data;
+}
+
+export async function createShareLink(bookmarkId: string, options: ConfirmedShare): Promise<ShareInfo> {
+  return (await api.post<ShareInfo>(sharePath(bookmarkId), options)).data;
+}
 
 export const revokeShareLink = async (bookmarkId: string) => {
-  const response = await api.delete(`/api/bookmarks/${bookmarkId}/share`);
+  const response = await api.delete(sharePath(bookmarkId));
   return response.data;
 };
 
 export const getSharedBookmark = async (token: string): Promise<SharedBookmarkData> => {
-  // Use raw axios to bypass auth interceptor — this is a public endpoint
-  const response = await axios.get<SharedBookmarkData>(`${API_BASE_URL}/api/shared/${token}`);
-  return response.data;
+  // Public links never need the reader's credentials.
+  return (await axios.get<SharedBookmarkData>(`${API_BASE_URL}/api/shared/${encodeURIComponent(token)}`)).data;
 };

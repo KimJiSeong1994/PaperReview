@@ -4,7 +4,7 @@ export interface ReviewState {
   savedId?: string;
   running: boolean;
   blocked: boolean;
-  saveStatus?: 'saving' | 'saved' | 'failed' | 'startError';
+  saveStatus?: 'reading' | 'reportError' | 'saving' | 'saved' | 'failed' | 'startError';
   onSave: () => void;
 }
 
@@ -16,6 +16,11 @@ interface ReviewActionProps {
 
 export default function ReviewAction({ review, label, onStart }: ReviewActionProps) {
   const { running, blocked, savedId, saveStatus, onSave } = review;
+  if (saveStatus === 'reportError' || saveStatus === 'reading') {
+    return <span className="curriculum-review-status">
+      {saveStatus === 'reading' ? '완료된 리포트를 불러오는 중…' : '분석 완료 · 리포트 확인 필요'}
+    </span>;
+  }
   if (running || saveStatus === 'saving') {
     return <span className="curriculum-review-status" role="status">
       {running ? '논문을 분석하고 있습니다…' : '분석을 마쳤습니다. 리뷰를 저장하고 있습니다…'}

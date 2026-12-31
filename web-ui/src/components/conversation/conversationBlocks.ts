@@ -206,6 +206,7 @@ export function turnSummary(turn: ConversationTurn): string | null {
   if (bookmarks) return `북마크 ${bookmarks.bookmarks.length}개 근거`;
   const document = documentRefOf(turn);
   if (document) {
+    if (document.partial_page) return `내 PDF 근거 · ${document.title} · ${document.page_count}쪽 중 ${document.partial_page}쪽 일부까지 검토`;
     return `내 PDF 근거 · ${document.title} · ${document.read_pages < document.page_count
       ? `${document.page_count}쪽 중 ${document.read_pages}쪽까지 읽음` : `${document.page_count}쪽`}`;
   }

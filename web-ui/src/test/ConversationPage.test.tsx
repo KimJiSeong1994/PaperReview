@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ConversationPage from '../components/conversation/ConversationPage';
 import { fetchConversation, stopTurn, streamTurn, type TurnStreamHandlers } from '../api/conversations';
+import { getDocumentPage } from '../api/documents';
 import { getReviewReport, getReviewStatus } from '../api/client';
 import type { Paper } from '../types';
 
@@ -19,6 +20,7 @@ const storageShim = {
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: storageShim });
 Object.defineProperty(window, 'localStorage', { configurable: true, writable: true, value: storageShim });
 
+vi.mock('../api/documents', () => ({ getDocumentPage: vi.fn(), fetchMyDocuments: vi.fn().mockResolvedValue([]) }));
 vi.mock('../contexts/AuthContext', () => ({
   useAuth: () => ({ isAuthenticated: true, setShowLoginModal: vi.fn(), logout: vi.fn() }),
 }));
@@ -99,6 +101,83 @@ describe('ConversationPage', () => {
         created_at: '2026-10-31T00:00:00Z',
       }],
     });
+  });
+
+  it('shows the inspected extent and opens the cited partial page only on request', async () => {
+    const base = { intent: null, status: 'done' as const, created_at: '' };
+    vi.mocked(getDocumentPage).mockResolvedValue({ page: 3, page_count: 9, text: '인용한 쪽의 원문' });
+    vi.mocked(fetchConversation).mockResolvedValue({
+      id: 'conv-1', title: '원고', created_at: '', updated_at: '',
+      turns: [
+        { ...base, id: 'u1', seq: 1, role: 'user', content: '결과는?', blocks: [] },
+        { ...base, id: 'a1', seq: 2, role: 'assistant', content: '인용 [P3].',
+          blocks: [{ type: 'document_ref', id: 'doc-1', title: '논문 원고', page_count: 9, read_pages: 2, partial_page: 3 }] },
+      ],
+    });
+    renderPage(null);
+    expect(await screen.findByText(/9쪽 중 3쪽 일부까지 검토/)).toBeVisible();
+    expect(getDocumentPage).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'PDF 3쪽' }));
+    expect(await screen.findByText('인용한 쪽의 원문')).toBeVisible();
+    expect(getDocumentPage).toHaveBeenCalledWith('doc-1', 3, expect.any(AbortSignal));
+    fireEvent.click(screen.getByRole('button', { name: '인용 페이지 닫기' }));
+    expect(screen.queryByText('인용한 쪽의 원문')).toBeNull();
+  });
+
+  it('restores rejected comparison ranks when the same PDF remains pinned', async () => {
+    vi.mocked(fetchConversation).mockResolvedValue({
+      id: 'conv-1', title: '그래프 RAG', created_at: '', updated_at: '',
+      turns: [{ id: 'a1', role: 'assistant', seq: 2, content: '자료 [1]', intent: 'search', status: 'done', created_at: '',
+        blocks: [{ type: 'search_results', query: 'q', total: 2, query_hash: 'h', papers, degraded: [], partial: false }] }],
+    });
+    renderPage({ libraryDraft: '1번과 비교', researchRef: {
+      kind: 'document', id: 'doc-1', title: 'PDF 연구', paper_indices: [1], search_seq: 2,
+    } });
+    const box = await screen.findByRole('textbox', { name: '이어서 물어보세요' });
+    await screen.findByRole('button', { name: '1번 비교에서 제외' });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    act(() => {
+      live!.onSourceRejected?.();
+      live!.onError('근거 변경', false);
+    });
+    fireEvent.click(screen.getByRole('button', { name: '질문 수정' }));
+    expect(box).toHaveValue('1번과 비교');
+    expect(screen.getByRole('button', { name: '1번 비교에서 제외' })).toBeVisible();
+  });
+
+  it('asks before replacing a pinned source with a whole-search question', async () => {
+    vi.mocked(fetchConversation).mockResolvedValue({
+      id: 'conv-1', title: '선택 연구', created_at: '', updated_at: '',
+      turns: [{ id: 'a1', role: 'assistant', seq: 2, content: '자료 [1]', intent: 'search', status: 'done', created_at: '',
+        blocks: [{ type: 'search_results', query: 'q', total: 2, query_hash: 'h', papers,
+          degraded: [], partial: false, summary_paper_indices: [1] }] }],
+    });
+    renderPage({ libraryDraft: '기존 질문', researchRef: { kind: 'review', id: 'r9', title: '기존 리뷰' } });
+    const input = await screen.findByRole('textbox', { name: '이어서 물어보세요' });
+    fireEvent.click(await screen.findByText(/답변 자료 1\/2편/));
+    fireEvent.click(screen.getByRole('button', { name: '2편 전체로 질문 작성' }));
+    expect(input).toHaveValue('기존 질문');
+    fireEvent.click(screen.getByRole('button', { name: '전체 결과 질문으로 교체' }));
+    expect(screen.queryByRole('group', { name: '이번 질문의 근거' })).toBeNull();
+    expect((input as HTMLTextAreaElement).value).toContain('검색 결과 전체');
+    expect(streamTurn).not.toHaveBeenCalled();
+  });
+
+  it('opens a comparison from a verified scope and prepares a question in the latest draft', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: '그래프 RAG' });
+    act(() => {
+      live!.onBlock({ type: 'search_results', query: 'q', total: 100, query_hash: 'h', partial: false,
+        degraded: [], papers, summary_paper_indices: [2, 1] });
+      live!.onDelta('비교 [2] [1]');
+      live!.onDone({ turn_id: 'a2', intent: 'search' });
+    });
+    expect(screen.getByText(/답변 자료 2\/2편/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '비교표 열기' }));
+    expect(screen.getByRole('tab', { name: '비교표' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('button', { name: '비교 질문 작성' }));
+    expect((screen.getByRole('textbox', { name: '이어서 물어보세요' }) as HTMLTextAreaElement).value).toContain('2번, 1번');
+    expect(streamTurn).toHaveBeenCalledTimes(1);
   });
 
   it('attaches the PDF of the latest answer again after a reload', async () => {

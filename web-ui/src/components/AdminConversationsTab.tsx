@@ -47,6 +47,7 @@ function AnswerQuality({ stats }: { stats: AdminConversationStats }) {
     searches: 0, selected_papers: 0, selected_yes: 0, selected_partial: 0,
     selected_no: 0, followup_answers: 0, selection_supported_ratio: null,
   };
+  const { whole, mixed } = stats.comparison_evidence ?? {};
   return <Details id="answer-quality" title="근거·조건 연속성"
     aside={`명시 자료 ${fmt(source.requests)}건 · 조건 검색 ${fmt(fit.searches)}건`}>
     <div className="conversation-quality-grid">
@@ -70,8 +71,33 @@ function AnswerQuality({ stats }: { stats: AdminConversationStats }) {
           <div><dt>다음 결과 답변</dt><dd>{fmt(fit.followup_answers)}</dd></div>
         </dl>
       </section>
+      <section className="conversation-quality-card" aria-label="전체 요청의 근거 범위">
+        <span>전체 요청의 근거 범위</span>
+        {whole?.answers ? <>
+          <strong>{pct(whole.text_coverage_ratio)}</strong>
+          <p>전체 비교 요청에서 초록·요약 또는 본문을 제공할 수 있었던 논문의 비율입니다.</p>
+          <dl>
+            <div><dt>초록·본문 있음</dt><dd>{fmt(whole.papers_with_text)} / {fmt(whole.requested_papers)}편</dd></div>
+            <div><dt>답변 작성에 전달</dt><dd>{fmt(whole.supplied_papers)} / {fmt(whole.requested_papers)}편</dd></div>
+            <div><dt>전체 전달한 답변</dt><dd>{fmt(whole.all_supplied_answers)} / {fmt(whole.answers)}건</dd></div>
+          </dl>
+        </> : <p>이 기간에 전체 비교 범위 기록 없음</p>}
+      </section>
+      <section className="conversation-quality-card" aria-label="혼합 비교 인용 충족률">
+        <span>혼합 비교 인용 충족률</span>
+        {mixed?.answers ? <>
+          <strong>{pct(mixed.all_cited_ratio)}</strong>
+          <p>저장 자료·딥리뷰·PDF 중 기준 자료 한 건과 선택한 검색 논문을 모두 인용한 답변의 비율입니다.</p>
+          <dl>
+            <div><dt>모두 인용한 답변</dt><dd>{fmt(mixed.fully_cited)} / {fmt(mixed.answers)}건</dd></div>
+            <div><dt>기준 자료 인용 누락</dt><dd className={mixed.missing_source ? 'admin-bad' : undefined}>{fmt(mixed.missing_source)}건</dd></div>
+            <div><dt>검색 논문 인용 누락</dt><dd className={mixed.missing_search_papers ? 'admin-bad' : undefined}>{fmt(mixed.missing_search_papers)}건</dd></div>
+          </dl>
+        </> : <p>이 기간에 혼합 비교 인용 기록 없음</p>}
+      </section>
     </div>
-    <p className="conversation-caption">선택 자료와 답변 근거의 고유 번호를 대조합니다. 조건 충족률에는 충족으로 판정한 논문만 포함합니다. 다음 결과 답변은 검색 직후에 결과를 설명한 횟수입니다. 답변의 의미 정확도와 후속 인용 범위는 별도 평가가 필요합니다.</p>
+    <p className="conversation-caption">선택 자료는 저장 자료·딥리뷰의 고유 번호로 대조합니다. 조건 충족률에는 충족으로 판정한 논문만 포함합니다. 다음 결과 답변은 검색 직후에 결과를 설명한 횟수입니다.</p>
+    <p className="conversation-caption">비교 지표는 근거 범위가 기록된 완료 답변만 집계합니다. 논문 수는 요청별로 합산하며, 한 답변에서 두 종류의 인용이 모두 누락될 수 있습니다. 자료 전달 여부와 인용 표시만 확인하며 답변의 의미 정확도는 별도 평가가 필요합니다.</p>
     <a className="ops-related" href="/admin?tab=system#evaluations">모델 답변 평가 보기 →</a>
   </Details>;
 }
