@@ -59,12 +59,14 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
   const [courseError, setCourseError] = useState(false);
 
   // One short line about the last action, cleared after a few seconds.
-  const [notice, setNotice] = useState('');
+  // An object, so the same line shown again starts its time again.
+  const [notice, showNotice] = useState({ text: '' });
+  const setNotice = useCallback((text: string) => showNotice({ text }), []);
   useEffect(() => {
-    if (!notice) return undefined;
+    if (!notice.text) return undefined;
     const timeout = window.setTimeout(() => setNotice(''), 4000);
     return () => window.clearTimeout(timeout);
-  }, [notice]);
+  }, [notice, setNotice]);
 
   // Selected course detail
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
@@ -83,6 +85,7 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
   // the same action as state so a request can safely inspect it immediately.
   const selectedCourseIdRef = useRef(selectedCourseId);
   const loadedCourseIdRef = useRef<string | null>(null);
+  const courseRequest = useRef(0);
   const generateAbortRef = useRef<AbortController | null>(null);
 
   const selectCourseId = useCallback((courseId: string | null) => {
@@ -93,17 +96,27 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
   // Auth state is checked at call sites via localStorage directly
   // to avoid stale closure issues
 
+  // Only the latest list counts: an older reply must not bring a deleted course back.
+  const listRequest = useRef(0);
   const loadCourses = useCallback(async () => {
+    const request = ++listRequest.current;
     setCoursesError(false);
     try {
-      setCourses((await fetchCurricula()).curricula || []);
+      const { curricula } = await fetchCurricula();
+      if (request === listRequest.current) setCourses(curricula || []);
     } catch (err) {
+      if (request !== listRequest.current) return;
       console.error('Failed to load curricula:', err);
       setCoursesError(true);
     } finally {
       setLoadingCourses(false);
     }
   }, []);
+
+  const retryCourses = () => {
+    setLoadingCourses(true);
+    void loadCourses();
+  };
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- the first load
   useEffect(() => { void loadCourses(); }, [loadCourses]);
@@ -117,6 +130,7 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
 
   // Load a course together with its read marks, so one course's marks never show on another.
   const handleSelectCourse = useCallback(async (courseId: string) => {
+    const request = ++courseRequest.current;
     selectCourseId(courseId);
     setCourseError(false);
     // Back before the next course arrived: this one is still here, with the latest read marks.
@@ -127,23 +141,24 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
     setLoadingCourse(true);
     try {
       const [detail, read] = await Promise.all([fetchCurriculumDetail(courseId), loadReadPapers(courseId)]);
-      if (courseId !== selectedCourseIdRef.current) return;
+      if (request !== courseRequest.current) return;
       loadedCourseIdRef.current = courseId;
       setCourseDetail(detail);
       setReadPapers(read);
     } catch (err) {
-      if (courseId !== selectedCourseIdRef.current) return;
+      if (request !== courseRequest.current) return;
       console.error('Failed to load course:', err);
       loadedCourseIdRef.current = null;
       setCourseDetail(null);
       setCourseError(true);
     } finally {
-      if (courseId === selectedCourseIdRef.current) setLoadingCourse(false);
+      if (request === courseRequest.current) setLoadingCourse(false);
     }
   }, [selectCourseId]);
 
   /** Back to the course list. A review that is running keeps running. */
   const handleCloseCourse = useCallback(() => {
+    courseRequest.current++;
     selectCourseId(null);
     loadedCourseIdRef.current = null;
     setCourseDetail(null);
@@ -176,9 +191,10 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
     const request = Symbol();
     pendingReads.current.set(paperId, request);
     updateCurriculumProgress(courseId, paperId, !wasRead).catch(() => {
-      if (courseId !== selectedCourseIdRef.current || pendingReads.current.get(paperId) !== request) return;
+      if (pendingReads.current.get(paperId) !== request) return;
       setNotice('읽음 표시를 저장하지 못해 이전 상태로 되돌렸습니다. 다시 시도해 주세요.');
-      applyRead(wasRead);
+      // The marks on hand can still be this course's while another one is loading.
+      if (loadedCourseIdRef.current === courseId) applyRead(wasRead);
     }).finally(() => {
       if (pendingReads.current.get(paperId) === request) pendingReads.current.delete(paperId);
     });
@@ -270,6 +286,7 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
     try {
       await deleteCurriculum(courseId);
       forgetSelection(courseId);
+      listRequest.current++;
       setCourses((prev) => prev.filter((c) => c.id !== courseId));
       setNotice('커리큘럼을 삭제했습니다.');
       return true;
@@ -548,8 +565,8 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
     handleDelete,
     handleShare,
     handleRevokeShare,
-    notice,
-    coursesError, loadCourses,
+    notice: notice.text,
+    coursesError, retryCourses,
     courseError, handleCloseCourse,
     handleDeepReviewPaper,
     handleDeepReviewModule,

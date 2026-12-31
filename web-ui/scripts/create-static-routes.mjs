@@ -337,7 +337,7 @@ const curriculumPath = resolve(webUiDirectory, 'dist/curriculum/index.html');
 const curriculum = shell
   .replace(/<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/, '<meta name="robots" content="noindex, follow" />')
   .replace(/<link\s+rel="canonical"[^>]*>/, '')
-  .replace(/<title>[^<]*<\/title>/, '<title>학습 커리큘럼 | 집현전</title>')
+  .replace(/<title>[^<]*<\/title>/, '<title>커리큘럼 | 집현전</title>')
   .replace(homeGraphPattern, '')
   .replace(rootPattern, '<div id="root"></div>');
 if (!curriculum.includes('content="noindex, follow"') || curriculum.includes('rel="canonical"')) {

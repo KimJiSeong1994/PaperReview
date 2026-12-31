@@ -2,12 +2,13 @@ import type { PropsWithChildren } from 'react';
 import { act, renderHook } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { deleteCurriculum, fetchCurricula, fetchCurriculumDetail, fetchCurriculumProgress, forkCurriculum } from '../api/client';
+import { deleteCurriculum, fetchCurricula, fetchCurriculumDetail, fetchCurriculumProgress, forkCurriculum, updateCurriculumProgress } from '../api/client';
 import { useCurriculum } from '../hooks/useCurriculum';
 
 vi.mock('../api/client', async () => ({
   ...await vi.importActual<typeof import('../api/client')>('../api/client'),
   fetchCurricula: vi.fn(), fetchCurriculumDetail: vi.fn(), fetchCurriculumProgress: vi.fn(), forkCurriculum: vi.fn(), deleteCurriculum: vi.fn(),
+  updateCurriculumProgress: vi.fn(),
 }));
 
 const wrapper = ({ children }: PropsWithChildren) => <MemoryRouter>{children}</MemoryRouter>;
@@ -64,5 +65,42 @@ describe('useCurriculum loading', () => {
     await act(async () => arrive({ read_papers: ['b1'] }));
     expect(result.current.courseDetail?.id).toBe('b');
     expect([...result.current.readPapers]).toEqual(['b1']);
+  });
+
+  it('says it is loading again while a failed list is retried', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(fetchCurricula).mockReset().mockRejectedValueOnce(new Error('503')).mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useCurriculum(), { wrapper });
+    await act(async () => {});
+    expect(result.current.coursesError).toBe(true);
+    act(() => result.current.retryCourses());
+    expect(result.current).toMatchObject({ coursesError: false, loadingCourses: true });
+  });
+
+  it('undoes a read mark whose save fails while another course is loading, and ignores an older load', async () => {
+    vi.stubGlobal('localStorage', { getItem: () => 't' });
+    vi.mocked(fetchCurricula).mockReset().mockResolvedValue({ curricula: [] });
+    const replies: (() => void)[] = [];
+    vi.mocked(fetchCurriculumDetail).mockReset().mockImplementation(id => new Promise(done => {
+      replies.push(() => done({ id, name: id, modules: [{ id: 'm', topics: [] }] } as never));
+    }));
+    vi.mocked(fetchCurriculumProgress).mockReset().mockResolvedValue({ read_papers: [] } as never);
+    const { result } = renderHook(() => useCurriculum(), { wrapper });
+    await act(async () => { void result.current.handleSelectCourse('a'); });
+    act(() => result.current.handleCloseCourse());
+    await act(async () => { void result.current.handleSelectCourse('a'); });
+    await act(async () => replies[1]());
+    let fail!: (reason: Error) => void;
+    vi.mocked(updateCurriculumProgress).mockResolvedValueOnce({} as never).mockReturnValue(new Promise((_, no) => { fail = no; }));
+    await act(async () => result.current.handleToggleRead('kept'));
+    await act(async () => replies[0]()); // the first request for the same course, arriving last
+    expect([...result.current.readPapers]).toEqual(['kept']);
+
+    act(() => result.current.handleToggleRead('lost'));
+    await act(async () => { void result.current.handleSelectCourse('b'); });
+    await act(async () => fail(new Error('offline')));
+    expect(result.current.notice).toContain('이전 상태로 되돌렸습니다');
+    await act(async () => { void result.current.handleSelectCourse('a'); });
+    expect([...result.current.readPapers]).toEqual(['kept']);
   });
 });

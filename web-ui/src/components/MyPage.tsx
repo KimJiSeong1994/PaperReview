@@ -80,7 +80,7 @@ function MyPage() {
   const reviewBookmark = wantedReview
     ? bm.bookmarks.find((bookmark: Bookmark) => bookmark.session_id === wantedReview)
     : null;
-  const unbookmarkedReview = !bm.loadingBookmarks && wantedReview && !bm.loadError && !reviewBookmark ? wantedReview : null;
+  const unbookmarkedReview = !bm.loadingBookmarks && wantedReview && !reviewBookmark ? wantedReview : null;
   useEffect(() => {
     if (wantedBookmark || !wantedReview || bm.loadingBookmarks || !reviewBookmark) return;
     setSearchParams((prev) => {
@@ -177,7 +177,7 @@ function MyPage() {
     <div className="home-shell">
       <SEOHead title={`${title} | 집현전`} description="집현전 저장 자료" locale="ko_KR" robots="noindex,follow" />
       <HomeSidebar onNew={() => navigate('/')} onAsk={researchDraft => navigate('/', { state: { researchDraft } })} />
-      <main id="main" className="ws-page mypage" aria-label={wantedBookmark ? '저장한 논문' : '딥리뷰'}>
+      <main id="main" tabIndex={-1} className="ws-page mypage" aria-label={wantedBookmark ? '저장한 논문' : '딥리뷰'}>
         <div className="ws-page-top">
           <Link className="ws-page-back" to={returnTo} state={location.state?.libraryContext}>
             <span aria-hidden="true">←</span> {returnCopy}

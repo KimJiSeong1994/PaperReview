@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useCurriculum } from '../hooks/useCurriculum';
 import CourseCatalogue, { CourseActions } from './curriculum/CourseCatalogue';
@@ -39,7 +39,8 @@ export default function CurriculumPage() {
 
   const course = courseDetail && courseDetail.id === wantedCourse ? courseDetail : null;
   // The address always says exactly what is open, so a reload or a copied link lands here.
-  useEffect(() => {
+  // Before paint: a click right after the course appears must not be overwritten.
+  useLayoutEffect(() => {
     if (!course) return;
     const selection = { course: course.id, module: selectedModuleId, paper: selectedPaperId };
     rememberSelection(selection);
@@ -93,7 +94,7 @@ export default function CurriculumPage() {
     <div className="home-shell">
       <HomeSidebar onNew={() => navigate('/')} onAsk={researchDraft => navigate('/', { state: { researchDraft } })}
         ownCourses={cur.myCourses} />
-      <main id="main" className="ws-page curriculum-page" aria-label="커리큘럼">
+      <main id="main" tabIndex={-1} className="ws-page curriculum-page" aria-label="커리큘럼">
         <div className="ws-page-top">
           {wantedCourse ? (
             <>
@@ -139,7 +140,7 @@ export default function CurriculumPage() {
 
         {!wantedCourse ? (
           <CourseCatalogue presetCourses={cur.presetCourses} myCourses={cur.myCourses} loading={cur.loadingCourses}
-            failed={cur.coursesError} onRetry={cur.loadCourses} lastCourse={lastCourse} {...actions} />
+            failed={cur.coursesError} onRetry={cur.retryCourses} lastCourse={lastCourse} {...actions} />
         ) : cur.courseError ? (
           <div className="curriculum-message" role="alert">
             코스를 열지 못했습니다. 삭제됐거나 연결이 불안정할 수 있습니다.{' '}
@@ -151,7 +152,9 @@ export default function CurriculumPage() {
           <div className="curriculum-course" data-paper={cur.selectedPaper ? 'open' : undefined}>
             <CourseOutline course={course} selectedModuleId={selectedModuleId} progress={cur.progressStats}
               getModuleProgress={cur.getModuleProgress} onSelectModule={onSelectModule} />
+            {/* Keyed so another module or paper starts at its top. */}
             <ModuleView
+              key={selectedModuleId}
               module={cur.selectedModule}
               readPapers={cur.readPapers}
               selectedPaperId={selectedPaperId}
@@ -164,6 +167,7 @@ export default function CurriculumPage() {
             />
             {cur.selectedPaper && (
               <CurriculumDetailPanel
+                key={cur.selectedPaper.id}
                 paper={cur.selectedPaper}
                 onClose={() => onSelectPaper(null)}
                 onSearchPaper={cur.handleSearchPaper}

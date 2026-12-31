@@ -209,4 +209,25 @@ describe('MyPage view wiring', () => {
     }
   });
 
+
+  it('hands the report the real popover setter instead of a no-op', async () => {
+    Object.assign(bm, { selectedBookmark: { id: 'bm_1', title: '논문' } });
+    try {
+      renderAt('/mypage?bookmark=bm_1');
+      await screen.findByTestId('report');
+      expect(reportSpy.mock.lastCall![0].setHighlightPopover).toBe(hl.setHighlightPopover);
+    } finally {
+      Object.assign(bm, { selectedBookmark: null });
+    }
+  });
+
+  it('opens a review by its session even when the saved list cannot be loaded', () => {
+    bm.loadError = true;
+    try {
+      renderAt('/mypage?review=rev-1');
+      expect(screen.getByTestId('direct-review')).toHaveTextContent('rev-1');
+    } finally {
+      bm.loadError = false;
+    }
+  });
 });

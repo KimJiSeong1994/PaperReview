@@ -1,5 +1,6 @@
 /* ── Curriculum, inside the shared research shell (.home-shell) ───────── */
 :where(.curriculum-page) :is(button, select) { font: inherit; }
+.curriculum-page { overflow-wrap: anywhere; word-break: keep-all; }
 .curriculum-page button { cursor: pointer; }
 .curriculum-page button:disabled { opacity: .55; cursor: default; }
 .curriculum-page :is(a, button, select, summary, [role=button], [role=checkbox]):focus-visible {
@@ -142,7 +143,7 @@
 .curriculum-detail-actions, .curriculum-detail-actions .curriculum-review-result { display: grid; gap: 8px; }
 .curriculum-detail-action-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 14px; border: var(--home-line); border-radius: 10px; background: transparent; color: var(--ws-ink); font-size: 14px; font-weight: 600; text-decoration: none; }
 .curriculum-detail-action-btn:hover:not(:disabled) { border-color: var(--ws-accent); color: var(--ws-accent); }
-.curriculum-detail-action-btn.primary { border-color: transparent; background: var(--ws-brand); color: #fff; }
+.curriculum-detail-action-btn.primary, .curriculum-detail-action-btn.primary:hover:not(:disabled) { border-color: transparent; background: var(--ws-brand); color: #fff; }
 
 /* Generate dialog: .thread-dialog with one field per row */
 .home-shell .curriculum-generate { max-height: min(720px, calc(100dvh - 32px)); overflow-y: auto; }

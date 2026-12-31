@@ -12,7 +12,7 @@ const cur = {
   selectedCourseId: null as string | null, selectedModule: null, readPapers: new Set<string>(), progressStats: { read: 0, total: 0, percent: 0 },
   generating: false, forking: false, generateProgress: null, reviewIndex: 'ready',
   saveNotice: null, reviewFor: () => ({ running: false, blocked: false, onSave: vi.fn() }), notice: '',
-  handleSelectCourse: vi.fn(), handleCloseCourse: vi.fn(), loadCourses: vi.fn(),
+  handleSelectCourse: vi.fn(), handleCloseCourse: vi.fn(), retryCourses: vi.fn(),
   handleToggleRead: vi.fn(), handleSearchPaper: vi.fn(), handleGenerate: vi.fn(), handleFork: vi.fn(),
   handleDelete: vi.fn(), handleShare: vi.fn(), handleRevokeShare: vi.fn(),
   handleDeepReviewPaper: vi.fn(), handleDeepReviewModule: vi.fn(), getModuleProgress: () => ({ read: 0, total: 0 }),
@@ -81,7 +81,8 @@ describe('CurriculumPage', () => {
 
   it('writes module and paper to the URL so a reload lands on the same paper', () => {
     Object.assign(cur, { selectedCourseId: 'c2', courseDetail: course('c2', ['m8', 'm9']) });
-    render(tree('/curriculum?course=c2'));
+    render(tree('/curriculum'));
+    fireEvent.click(screen.getByRole('link', { name: 'sidebar c2' }));
     expect(screen.getByTestId('probe').textContent).toBe('/curriculum?course=c2&module=m8');
     fireEvent.click(screen.getByRole('button', { name: /2주차 m9/ }));
     expect(screen.getByTestId('probe')).toHaveTextContent('/curriculum?course=c2&module=m9');
@@ -169,7 +170,7 @@ describe('CurriculumPage', () => {
     cur.coursesError = true;
     const { unmount } = render(tree('/curriculum'));
     fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
-    expect(cur.loadCourses).toHaveBeenCalledOnce();
+    expect(cur.retryCourses).toHaveBeenCalledOnce();
     unmount();
     cur.courseError = true;
     render(tree('/curriculum?course=gone'));
