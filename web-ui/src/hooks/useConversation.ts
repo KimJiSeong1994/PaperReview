@@ -28,6 +28,7 @@ export interface ConversationState {
   stop: () => void;
   retry: () => void;
   reload: () => void;
+  rename: (title: string) => void;
 }
 
 const LIVE_ID = 'live';
@@ -166,5 +167,7 @@ export function useConversation(id: string, runOnLoad: boolean): ConversationSta
 
   const reload = useCallback(() => setLoadKey(key => key + 1), []);
 
-  return { conversation, turns, loadError, streaming, liveStatus, send, stop, retry, reload };
+  const rename = useCallback((title: string) => setConversation(current => (current ? { ...current, title } : current)), []);
+
+  return { conversation, turns, loadError, streaming, liveStatus, send, stop, retry, reload, rename };
 }

@@ -438,6 +438,30 @@ class ConversationDB:
             finally:
                 conn.close()
 
+    def _change_owned(self, sql: str, params: Tuple[Any, ...]) -> bool:
+        with self._lock:
+            conn = self._connect()
+            try:
+                cur = conn.execute(sql, params)
+                conn.commit()
+            finally:
+                conn.close()
+        return cur.rowcount > 0
+
+    def rename(self, conversation_id: str, title: str, username: str, incarnation: str) -> bool:
+        """Set the caller's own title; False when not theirs. Leaves ``updated_at`` (the list order) alone."""
+        return self._change_owned(
+            "UPDATE conversations SET title = ? WHERE id = ? AND username = ? AND account_incarnation = ?",
+            (title, conversation_id, username, incarnation),
+        )
+
+    def delete(self, conversation_id: str, username: str, incarnation: str) -> bool:
+        """Permanently delete the caller's conversation and, by cascade, its turns."""
+        return self._change_owned(
+            "DELETE FROM conversations WHERE id = ? AND username = ? AND account_incarnation = ?",
+            (conversation_id, username, incarnation),
+        )
+
     def archive(self, conversation_id: str, username: str, incarnation: str) -> bool:
         """Hide a conversation from listings; False when not the caller's."""
         with self._lock:

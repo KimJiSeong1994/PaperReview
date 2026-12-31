@@ -6,6 +6,7 @@ import { groupOf, HISTORY_GROUPS, relativeLabel } from './homeTime';
 import { pinnedThreads, togglePin } from './pins';
 import { useResearchLibrary } from './useResearchLibrary';
 import { categories, indexLibrary, type Category } from './libraryConnections';
+import ThreadDialog from './ThreadDialog';
 import LibraryDialog, { type LibraryPicker } from './LibraryDialog';
 import { SavedPapers, SavedRow } from './SavedPapers';
 import { initialSavedOptions, noteSummary, savedKeywords, topicOf, type SavedOptions } from './savedPaper';
@@ -69,6 +70,7 @@ export default function ResearchLibrary() {
   const [localQuery, setLocalQuery] = useState('');
   const [searchAll, setSearchAll] = useState(true);
   const [picker, setPicker] = useState<LibraryPicker | null>(null);
+  const [managed, setManaged] = useState<{ id: string; title: string } | null>(null);
   const main = useRef<HTMLElement>(null);
   const previousScroll = useRef(0);
   const savedOptions = context?.savedOptions ?? initialSavedOptions;
@@ -356,7 +358,13 @@ export default function ResearchLibrary() {
           <strong>{item.title}</strong>
           {item.question && (primary || term) && <span className="library-question"><span>마지막 질문</span> {item.question}</span>}
         </Link>
-        {key === 'history' && pinButton(item)}
+        {key === 'history' && (
+          <div className="library-tools">
+            {pinButton(item)}
+            <button className="library-pin" type="button" title="이름 변경·삭제"
+              aria-label={`이름 변경·삭제 · ${item.title}`} onClick={() => setManaged(item)}><Icon name="more" /></button>
+          </div>
+        )}
         <div className="library-actions">{renderActions(key, item, primary)}</div>
       </li>
     );
@@ -541,6 +549,19 @@ export default function ResearchLibrary() {
         {projects.picker && <ProjectDialog state={projects} items={entries} onSelect={selectProject}
           loading={categories.some(k => sources[k].status === 'loading')}
           incomplete={categories.some(k => sources[k].status === 'error')} />}
+        {managed && <ThreadDialog key={managed.id} id={managed.id} title={managed.title} onClose={() => setManaged(null)}
+          onRenamed={title => {
+            history.setData(list => list?.map(item => item.id === managed.id ? { ...item, title } : item));
+            setManaged(null);
+            setNotice('대화 이름을 바꿨습니다.');
+          }}
+          onDeleted={() => {
+            history.setData(list => list?.filter(item => item.id !== managed.id));
+            if (pins.includes(managed.id) && togglePin(managed.id)) setPins(pinnedThreads());
+            setManaged(null);
+            if (scoped) leaveThread();
+            setNotice('대화를 삭제했습니다.');
+          }} />}
         {picker && <LibraryDialog picker={picker} onClose={() => setPicker(null)} />}
       </main>
     </div>

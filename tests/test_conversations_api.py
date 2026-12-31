@@ -179,6 +179,41 @@ def test_create_list_get_and_ownership(env):
     assert env.client.get("/api/me/conversations").json() == []
 
 
+def test_rename_and_delete_are_owner_scoped_and_permanent(env):
+    url = "/api/conversations/" + env.client.post("/api/conversations", json={"message": "첫 질문"}).json()["id"]
+    before = env.client.get("/api/me/conversations").json()[0]["updated_at"]
+
+    assert env.other.patch(url, json={"title": "훔친 제목"}).status_code == 404
+    assert env.other.delete(url).status_code == 404
+    assert env.anonymous.delete(url).status_code == 401
+    assert env.client.patch(url, json={"title": "   "}).status_code == 422
+    assert env.client.patch(url, json={"title": "가" * 61}).status_code == 422
+    assert env.client.patch(url, json={"title": "  새 제목 "}).json() == {"ok": True, "title": "새 제목"}
+    listed = env.client.get("/api/me/conversations").json()[0]
+    assert (listed["title"], listed["updated_at"]) == ("새 제목", before)
+
+    assert env.client.delete(url).json() == {"ok": True}
+    assert env.client.get(url).status_code == 404
+    assert env.client.delete(url).status_code == 404
+    with env.db._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM turns").fetchone()[0] == 0
+
+
+def test_delete_cancels_the_running_answer(env):
+    class Running:
+        cancelled = False
+
+        def cancel(self):
+            self.cancelled = True
+
+    conv_id = env.client.post("/api/conversations", json={"message": "q"}).json()["id"]
+    conversations._running_turns[conv_id] = running = Running()
+    assert env.other.delete(f"/api/conversations/{conv_id}").status_code == 404
+    assert not running.cancelled
+    assert env.client.delete(f"/api/conversations/{conv_id}").status_code == 200
+    assert running.cancelled and conv_id not in conversations._running_turns
+
+
 def test_library_conversation_links_are_explicit_opt_in_and_owner_scoped(env):
     created = env.client.post("/api/conversations", json={"message": "  첫 질문  "}).json()
     conversation_id = created["id"]

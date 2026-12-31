@@ -12,6 +12,7 @@
   --ws-wash: #292c51;
   --ws-jade: #78e0cf;
   --ws-amber: #f2c67d;
+  --ws-danger: #ff9c9c;
   --home-ease: 160ms ease;
   --home-line: 1px solid var(--ws-line);
   --ws-width: clamp(214px, 16.8vw, 267px);
@@ -50,6 +51,7 @@
   --ws-wash: #eeefff;
   --ws-jade: #07746f;
   --ws-amber: #935d19;
+  --ws-danger: #b42318;
 }
 .home-shell .home-sidebar {
   grid-column: 1;
@@ -218,3 +220,54 @@
   .ws-home-top button { display: inline-flex; }
   .home-shell .research-home-inner { padding-top: 25px; }
 }
+
+/* ── 대화 관리 (이름 변경·삭제) ─────────────────────────────────────── */
+.thread-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(440px, calc(100% - 32px));
+  margin: auto;
+  padding: 18px 22px 22px;
+  border: var(--home-line);
+  border-radius: 18px;
+  background: var(--ws-paper);
+  color: var(--ws-ink);
+}
+.thread-dialog::backdrop { background: rgb(8 14 34 / 50%); }
+.thread-dialog header, .thread-dialog form > div, .thread-dialog section { display: flex; align-items: center; gap: 8px; }
+.thread-dialog header { justify-content: space-between; margin-bottom: 8px; }
+.thread-dialog h2 { margin: 0; font-size: 19px; }
+.thread-dialog label { display: block; margin-bottom: 7px; font-size: 14px; color: var(--ws-muted); }
+.thread-dialog p { margin: 0; font-size: 14px; line-height: 1.65; color: var(--ws-body); }
+.thread-dialog p[role=alert] { margin-top: 10px; color: var(--ws-amber); }
+.thread-dialog section { flex-wrap: wrap; justify-content: flex-end; margin-top: 20px; padding-top: 16px; border-top: var(--home-line); }
+.thread-dialog section p { flex: 1 1 190px; }
+.thread-dialog input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  border: var(--home-line);
+  border-radius: 9px;
+  background: var(--ws-soft);
+  color: var(--ws-ink);
+  font: inherit;
+  font-size: 16px;
+}
+.home-shell .thread-dialog button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: var(--home-line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ws-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.home-shell .thread-dialog button:disabled { opacity: .55; cursor: default; }
+.home-shell .thread-dialog header button { width: 44px; margin-right: -12px; padding: 0; border: none; color: var(--ws-muted); font-size: 23px; }
+.home-shell .thread-dialog form button { border: none; background: var(--ws-brand); color: #fff; }
+.home-shell .thread-dialog .thread-delete { border-color: currentColor; color: var(--ws-danger); }
+@media (max-width: 480px) { .thread-dialog section p { flex-basis: 100%; } }
