@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import type { CurriculumModule, CurriculumPaper } from './types';
 import ReviewAction, { type ReviewState } from './ReviewAction';
 import { CATEGORY_LABEL } from './labels';
@@ -90,6 +91,9 @@ export default function ModuleView({
   review,
   nextModule,
 }: ModuleViewProps) {
+  // Another week starts at its top. Not a `key`: the pressed button must keep the keyboard.
+  const main = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { if (main.current) main.current.scrollTop = 0; }, [module?.id]);
   if (!module) {
     return (
       <div className="curriculum-main">
@@ -101,7 +105,7 @@ export default function ModuleView({
   const mp = getModuleProgress(module.id);
   const nextPaper = module.topics.flatMap(topic => topic.papers).find(paper => !readPapers.has(paper.id));
   return (
-    <div className="curriculum-main">
+    <div className="curriculum-main" ref={main}>
       <div className="curriculum-module-header">
         <div className="curriculum-eyebrow">{module.week}주차</div>
         <h2 className="curriculum-module-header-title">{module.title}</h2>

@@ -286,8 +286,8 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
     try {
       await deleteCurriculum(courseId);
       forgetSelection(courseId);
-      listRequest.current++;
       setCourses((prev) => prev.filter((c) => c.id !== courseId));
+      void loadCourses(); // also drops an older reply that still has this course
       setNotice('커리큘럼을 삭제했습니다.');
       return true;
     } catch (err) {
@@ -295,7 +295,7 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
       setNotice('커리큘럼을 삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.');
       return false;
     }
-  }, []);
+  }, [loadCourses]);
 
   // Generate custom curriculum (3-step pipeline with SSE streaming)
   const handleGenerate = useCallback(async (

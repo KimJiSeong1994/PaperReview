@@ -152,9 +152,7 @@ export default function CurriculumPage() {
           <div className="curriculum-course" data-paper={cur.selectedPaper ? 'open' : undefined}>
             <CourseOutline course={course} selectedModuleId={selectedModuleId} progress={cur.progressStats}
               getModuleProgress={cur.getModuleProgress} onSelectModule={onSelectModule} />
-            {/* Keyed so another module or paper starts at its top. */}
             <ModuleView
-              key={selectedModuleId}
               module={cur.selectedModule}
               readPapers={cur.readPapers}
               selectedPaperId={selectedPaperId}
@@ -166,7 +164,7 @@ export default function CurriculumPage() {
               nextModule={nextModule ? { week: nextModule.week, onSelect: () => onSelectModule(nextModule.id) } : undefined}
             />
             {cur.selectedPaper && (
-              <CurriculumDetailPanel
+              <CurriculumDetailPanel /* keyed: another paper starts at its top */
                 key={cur.selectedPaper.id}
                 paper={cur.selectedPaper}
                 onClose={() => onSelectPaper(null)}
