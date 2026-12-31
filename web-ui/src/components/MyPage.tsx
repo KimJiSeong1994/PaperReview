@@ -265,6 +265,13 @@ function MyPage({ onBack }: MyPageProps) {
         </div>
       </div>
 
+      {bm.actionError && (
+        <div className="mypage-action-error" role="alert">
+          {bm.actionError}
+          <button type="button" onClick={() => bm.setActionError('')}>닫기</button>
+        </div>
+      )}
+
       {/* Bookmarks: the sidebar and the selected bookmark's report. */}
         {unbookmarkedReview ? (
           <section className="mypage-direct-review" aria-label="딥리뷰">

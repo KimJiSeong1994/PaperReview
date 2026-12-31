@@ -111,6 +111,19 @@ def test_profile_cache_rebuilds_on_soul_change_and_age(souls, monkeypatch):
     assert asyncio.run(get("nobody", "inc-x")) is None  # no soul yet
 
 
+def test_profile_built_from_a_since_forgotten_memory_is_not_stored(souls, monkeypatch):
+    _seed(souls)
+    memory_id = souls.get_soul("alice", "inc-a")["memories"][0]["id"]
+
+    async def build(soul):
+        souls.delete_memory(memory_id, "alice", "inc-a")
+        return {"summary": "지운 기억"}
+
+    monkeypatch.setattr(profile_mod, "build_research_profile", build)
+    asyncio.run(profile_mod.get_research_profile("alice", "inc-a"))
+    assert souls.get_profile("alice", "inc-a") is None
+
+
 def test_memory_block_header_and_prompt_rule(souls):
     _seed(souls)
     souls.save_profile("alice", "inc-a", {**MODEL_PROFILE, "interests": [{"label": "그래프 기반 추천", "weight": 1.0}]},

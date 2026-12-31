@@ -7,6 +7,7 @@ import AnalyticsConsentBanner from './components/AnalyticsConsentBanner';
 import SEOHead from './components/SEOHead';
 import SiteFooter from './components/SiteFooter';
 import ThemeToggle from './components/ThemeToggle';
+import NotFoundPage from './components/StatusPage';
 import { useAuth } from './contexts/AuthContext';
 import { INTRODUCE_KO_URL, INTRODUCE_META, INTRODUCE_URL, OG_DEFAULT_IMAGE, introduceGraph } from './seo/structuredData';
 import { preloadBlogPage } from './utils/blogPageLoader';
@@ -27,7 +28,7 @@ const ConversationPage = lazy(() => import('./components/conversation/Conversati
 const SampleConversationPage = lazy(() => import('./components/conversation/SampleConversationPage'));
 // A viewport tall, so the shared footer waits below the fold instead of being
 // pushed down when the page replaces this line.
-const BLOG_FALLBACK = <div className="app-loading" style={{ minHeight: '100vh' }}>Loading...</div>;
+const BLOG_FALLBACK = <div className="app-loading" style={{ minHeight: '100vh' }}>불러오는 중...</div>;
 
 const HOME_TITLE = 'AI 논문 검색·리뷰 도구 | 집현전';
 const HOME_DESCRIPTION = '집현전은 여러 학술 소스의 AI 논문 검색, 다중 논문 비교·딥리뷰, 원문 근거 검증, 인용 그래프와 다음 읽기를 한곳에서 잇는 연구 도구입니다.';
@@ -58,12 +59,21 @@ function SampleRoute() {
   return <SampleConversationPage key={slug} slug={slug} />;
 }
 
+/** Signed-in screens are not search results; the head carries only their tab title. */
+function PrivateHead({ title }: { title: string }) {
+  return <SEOHead title={`${title} | 집현전`} description={HOME_DESCRIPTION} locale="ko_KR" robots="noindex,follow" />;
+}
+
 /** Stay at the requested URL without mounting another account's private content. */
 function SignInRequired() {
   const { setShowLoginModal } = useAuth();
-  useEffect(() => setShowLoginModal(true), [setShowLoginModal]);
+  useEffect(() => {
+    setShowLoginModal(true);
+    return () => setShowLoginModal(false);
+  }, [setShowLoginModal]);
   return (
     <main id="main" className="auth-required">
+      <PrivateHead title="로그인이 필요해요" />
       <MascotFace size={48} />
       <h1>로그인하면 이어서 볼 수 있어요</h1>
       <p>이 연구를 저장한 계정으로 로그인해 주세요.</p>
@@ -257,7 +267,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
         <Route
           path="/share/:token"
           element={
-            <Suspense fallback={<div className="app-loading">Loading...</div>}>
+            <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
               <SharedView />
             </Suspense>
           }
@@ -265,7 +275,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
         <Route
           path="/share/curriculum/:token"
           element={
-            <Suspense fallback={<div className="app-loading">Loading...</div>}>
+            <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
               <SharedCurriculumView />
             </Suspense>
           }
@@ -274,9 +284,12 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
           path="/mypage"
           element={
             isAuthenticated ? (
-              <Suspense fallback={<div className="app-loading">Loading...</div>}>
-                {isLibrary ? <ResearchLibrary /> : <MyPage onBack={() => navigate('/')} />}
-              </Suspense>
+              <>
+                <PrivateHead title={isLibrary ? '내 연구' : '저장한 논문'} />
+                <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
+                  {isLibrary ? <ResearchLibrary /> : <MyPage onBack={() => navigate('/')} />}
+                </Suspense>
+              </>
             ) : (
               <SignInRequired />
             )
@@ -286,9 +299,12 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
           path="/curriculum"
           element={
             isAuthenticated ? (
-              <Suspense fallback={<div className="app-loading">Loading...</div>}>
-                <CurriculumPage />
-              </Suspense>
+              <>
+                <PrivateHead title="학습 커리큘럼" />
+                <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
+                  <CurriculumPage />
+                </Suspense>
+              </>
             ) : (
               <SignInRequired />
             )
@@ -297,7 +313,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
         <Route
           path="/paper-viewer"
           element={
-            <Suspense fallback={<div className="app-loading">Loading...</div>}>
+            <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
               <PaperViewerRoute />
             </Suspense>
           }
@@ -306,9 +322,12 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
           path="/admin"
           element={
             isAuthenticated && userRole === 'admin' ? (
-              <Suspense fallback={<div className="app-loading">Loading...</div>}>
-                <AdminPage />
-              </Suspense>
+              <>
+                <PrivateHead title="관리자" />
+                <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
+                  <AdminPage />
+                </Suspense>
+              </>
             ) : (
               isAuthenticated ? <Navigate to="/" replace /> : <SignInRequired />
             )
@@ -401,7 +420,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
               />
               {header}
               <AnalyticsConsentBanner locale={englishChrome ? 'en' : 'ko'} />
-              <Suspense fallback={<div className="app-loading">Loading...</div>}>
+              <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
                 <IntroducePage locale="en" />
               </Suspense>
             </>
@@ -430,7 +449,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
           }
         />
         <Route
-          path="*"
+          path="/"
           element={
             <>
               {/* No jsonLd here: web-ui/index.html already ships the identical
@@ -445,12 +464,15 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
                 locale="ko_KR"
                 robots={INDEX_ROBOTS}
               />
-              <Suspense fallback={<div className="app-loading">Loading...</div>}>
+              <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
                 <SearchPage header={header} />
               </Suspense>
             </>
           }
         />
+        {/* nginx serves this file name too, and it used to show the home. */}
+        <Route path="/index.html" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<NotFoundPage />} />
       </Routes>
       {/* The home/search workspace and conversations are app surfaces; the site footer lives on the introduce, blog and other reading pages. */}
       {location.pathname !== '/' && location.pathname !== '/admin' && !isLibrary && !location.pathname.startsWith('/c/') && !location.pathname.startsWith('/samples/') && (

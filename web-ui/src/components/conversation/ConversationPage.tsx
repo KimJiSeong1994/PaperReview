@@ -22,6 +22,8 @@ import HomeSidebar from '../home/HomeSidebar';
 import MascotFace from '../home/MascotFace';
 import { Icon } from '../home/HomeRow';
 import { pinnedThreads, togglePin } from '../home/pins';
+import ThreadDialog from '../home/ThreadDialog';
+import SEOHead from '../SEOHead';
 import { SavePaperProvider } from './SavePaperButton';
 import SourceReport from './SourceReport';
 import EvidenceScope from './EvidenceScope';
@@ -135,7 +137,7 @@ function ConversationPage({ id }: ConversationPageProps) {
   const [navState] = useState(() => (location.state ?? {}) as NavState);
   const runOnLoad = Boolean(navState.run);
   const replyRef = useRef<ReplyComposerHandle>(null);
-  const { conversation, turns, loadError, streaming, liveStatus, send, stop, retry, reload,
+  const { conversation, turns, loadError, streaming, liveStatus, send, stop, retry, reload, rename,
     isStopping, isReconciling } = useConversation(id, runOnLoad);
   const latest = resultsOf(turns).at(-1);
 
@@ -166,6 +168,8 @@ function ConversationPage({ id }: ConversationPageProps) {
   }, []);
 
   return (
+    <>
+    <SEOHead title={`${conversation?.title || '대화'} | 집현전`} description="집현전 연구 대화" locale="ko_KR" robots="noindex,follow" />
     <ConversationView
       id={id}
       conversation={conversation}
@@ -176,6 +180,7 @@ function ConversationPage({ id }: ConversationPageProps) {
       retry={retry}
       reload={reload}
       navState={navState}
+      onRenamed={rename}
       onInsertNumber={(rank, question, selection) => replyRef.current?.appendNumber(rank, question, selection)}
       onEditQuestion={turn => {
         if (!turn.retryMessage) return false;
@@ -205,6 +210,7 @@ function ConversationPage({ id }: ConversationPageProps) {
         />
       )}
     />
+    </>
   );
 }
 
@@ -225,6 +231,7 @@ interface ConversationViewProps {
   /** Only live conversations have a writable draft. */
   onInsertNumber?: (rank: number, question?: string, selection?: number[]) => void;
   onEditQuestion?: (turn: ViewTurn) => boolean;
+  onRenamed?: (title: string) => void;
 }
 
 /**
@@ -232,12 +239,13 @@ interface ConversationViewProps {
  * conversations and read-only samples render through this one view.
  */
 export function ConversationView({
-  id, conversation, turns, loadError, streaming, liveStatus, retry, reload, navState, footer, sampleLinks, onInsertNumber, onEditQuestion,
+  id, conversation, turns, loadError, streaming, liveStatus, retry, reload, navState, footer, sampleLinks, onInsertNumber, onEditQuestion, onRenamed,
 }: ConversationViewProps) {
   const navigate = useNavigate();
 
   const isSample = !onInsertNumber;
   const [pinned, setPinned] = useState(() => pinnedThreads().includes(id));
+  const [managing, setManaging] = useState(false);
   const [excerpt, setExcerpt] = useState<{ source: DocumentRefBlock; page: number }>();
   const [feedback, setFeedback] = useState('');
   useEffect(() => {
@@ -713,7 +721,11 @@ export function ConversationView({
                   setPinned(!pinned);
                   setFeedback(pinned ? '대화 고정을 해제했습니다.' : '이 기기의 내 연구 상단에 고정했습니다.');
                 } else setFeedback('이 기기에서 대화를 고정하지 못했습니다.');
-              }}><Icon name="bookmark" /></button>
+              }}><Icon name="pin" /></button>
+          )}
+          {onRenamed && conversation && (
+            <button type="button" className="conv-icon-btn" aria-label="대화 이름 변경·삭제" title="대화 이름 변경·삭제"
+              onClick={() => setManaging(true)}><Icon name="more" /></button>
           )}
           {activeSearch && reading.cited.length > 0 && <SourceReport papers={activeSearch.papers}
             cited={reading.cited} partial={activeSearch.partial || activeSearch.degraded?.includes('source_incomplete')} />}
@@ -748,6 +760,14 @@ export function ConversationView({
           </button>
         </header>
 
+      {managing && conversation && onRenamed && (
+        <ThreadDialog id={id} title={conversation.title} onClose={() => setManaging(false)}
+          onRenamed={title => { onRenamed(title); setManaging(false); setFeedback('대화 이름을 바꿨습니다.'); }}
+          onDeleted={() => {
+            if (pinned) togglePin(id);
+            navigate('/mypage?library=history', { replace: true });
+          }} />
+      )}
       <main id="main" className="conv-main">
         {feedback && <div className="conv-feedback" role="status">{feedback}</div>}
         <div

@@ -171,10 +171,10 @@
   padding: 21px 23px 17px;
   margin-top: 18px;
 }
-.library-record .library-pin { position: absolute; top: 10px; right: 0; }
-.library-record.is-recent .library-pin { right: 10px; }
+.library-tools { position: absolute; top: 10px; right: 0; display: flex; }
+.library-record.is-recent .library-tools { right: 10px; }
 .library-open { display: block; border-radius: 6px; }
-.library-record:has(.library-pin) .library-open { padding-right: 38px; }
+.library-record:has(.library-tools) .library-open { padding-right: 88px; }
 .library-open strong {
   color: var(--ws-ink);
   font-size: 17px;
@@ -276,8 +276,8 @@
   .library-record:is(.is-recent,.is-linked) { padding: 15px 16px; margin-top: 15px; }
   .library-open strong { font-size: 16px; }
   .library-record.is-recent strong { font-size: 19px; }
-  .library-record .library-pin { top: 5px; right: -4px; }
-  .library-record.is-recent .library-pin { right: 4px; }
+  .library-tools { top: 5px; right: -4px; }
+  .library-record.is-recent .library-tools { right: 4px; }
   .library-question { font-size: 13px; }
   .library-actions { column-gap: 16px; }
   .library-record.is-recent .library-actions { margin-top: 12px; padding-top: 6px; }

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { ConversationSummary } from '../../types';
 import { relativeLabel } from './homeTime';
+import { useModalDialog } from './useModalDialog';
 
 export interface LibraryPicker {
   title: string;
@@ -12,18 +13,11 @@ export interface LibraryPicker {
 }
 
 export default function LibraryDialog({ picker, onClose }: { picker: LibraryPicker; onClose: () => void }) {
-  const modal = useRef<HTMLDialogElement>(null);
+  const modal = useModalDialog();
   const [filter, setFilter] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
   const threads = picker.threads?.filter(t => t.title.toLowerCase().includes(filter.trim().toLowerCase()));
-
-  useEffect(() => {
-    const dialog = modal.current!;
-    if (dialog.showModal) dialog.showModal();
-    else dialog.setAttribute('open', '');
-    return () => dialog.close?.();
-  }, []);
 
   async function choose(action: () => void | Promise<void>) {
     if (saving) return;

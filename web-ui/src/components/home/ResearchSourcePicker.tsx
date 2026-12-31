@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { getBookmarks } from '../../api/bookmarks';
 import { deleteDocument, fetchMyDocuments } from '../../api/documents';
 import { fetchMyReviewSessions } from '../../api/me';
 import type { ResearchSource } from '../../types';
 import type { Bookmark } from '../mypage/types';
+import { useModalDialog } from './useModalDialog';
 
 interface Option extends ResearchSource {
   description: string;
@@ -12,7 +13,7 @@ interface Option extends ResearchSource {
 export default function ResearchSourcePicker({ choose, close, removed }: {
   choose: (source: ResearchSource) => void; close: () => void; removed: (documentId: string) => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useModalDialog();
   const [filter, setFilter] = useState('');
   const [items, setItems] = useState<Option[]>();
   const [missing, setMissing] = useState(false);
@@ -31,12 +32,6 @@ export default function ResearchSourcePicker({ choose, close, removed }: {
     setConfirming(undefined);
   };
 
-  useEffect(() => {
-    const dialog = ref.current!;
-    if (dialog.showModal) dialog.showModal();
-    else dialog.setAttribute('open', '');
-    return () => dialog.close?.();
-  }, []);
   useEffect(() => {
     const controller = new AbortController();
     void Promise.allSettled([getBookmarks(controller.signal, true), fetchMyReviewSessions(20, controller.signal),

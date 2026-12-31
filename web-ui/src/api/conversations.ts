@@ -70,6 +70,15 @@ export const fetchConversation = async (id: string, signal?: AbortSignal): Promi
   return response.data;
 };
 
+export const renameConversation = async (id: string, title: string): Promise<{ title: string }> => {
+  const response = await api.patch<{ title: string }>(`/api/conversations/${encodeURIComponent(id)}`, { title });
+  return response.data;
+};
+
+export const deleteConversation = async (id: string): Promise<void> => {
+  await api.delete(`/api/conversations/${encodeURIComponent(id)}`);
+};
+
 export const archiveConversation = async (id: string): Promise<{ ok: boolean }> => {
   const response = await api.post<{ ok: boolean }>(`/api/conversations/${encodeURIComponent(id)}/archive`);
   return response.data;

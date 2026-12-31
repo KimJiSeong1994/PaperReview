@@ -1,5 +1,6 @@
 """Conversation endpoints and the SSE turn stream (search/graph/LLM monkeypatched)."""
 
+import asyncio
 import json
 from contextlib import contextmanager
 from types import SimpleNamespace
@@ -146,6 +147,15 @@ def env(tmp_path, monkeypatch):
     )
 
 
+def _until_learned(client, conv_id):
+    """The memory write runs after `done`, on the app's own loop: wait for that task to finish."""
+    async def wait():
+        if active := conversations._running_turns.get(conv_id):
+            await active.task
+
+    client.portal.call(wait)
+
+
 def _events(client, conv_id, message=None):
     body = {} if message is None else message if isinstance(message, dict) else {"message": message}
     with client.stream("POST", f"/api/conversations/{conv_id}/turns", json=body) as resp:
@@ -177,6 +187,84 @@ def test_create_list_get_and_ownership(env):
 
     assert env.client.post(f"/api/conversations/{body['id']}/archive").json() == {"ok": True}
     assert env.client.get("/api/me/conversations").json() == []
+
+
+def test_rename_and_delete_are_owner_scoped_and_permanent(env):
+    url = "/api/conversations/" + env.client.post("/api/conversations", json={"message": "첫 질문"}).json()["id"]
+    before = env.client.get("/api/me/conversations").json()[0]["updated_at"]
+
+    assert env.other.patch(url, json={"title": "훔친 제목"}).status_code == 404
+    assert env.other.delete(url).status_code == 404
+    assert env.anonymous.delete(url).status_code == 401
+    assert env.client.patch(url, json={"title": "   "}).status_code == 422
+    assert env.client.patch(url, json={"title": "가" * 61}).status_code == 422
+    assert env.client.patch(url, json={"title": "  새 제목 "}).json() == {"ok": True, "title": "새 제목"}
+    listed = env.client.get("/api/me/conversations").json()[0]
+    assert (listed["title"], listed["updated_at"]) == ("새 제목", before)
+
+    assert env.client.delete(url).json() == {"ok": True}
+    assert env.client.get(url).status_code == 404
+    assert env.client.delete(url).status_code == 404
+    with env.db._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM turns").fetchone()[0] == 0
+
+
+def test_a_name_the_user_chose_survives_the_routers_title(env):
+    conv_id = env.client.post("/api/conversations", json={"message": "안녕하세요"}).json()["id"]
+    assert env.db.set_title(conv_id, "라우터 제목")
+    env.client.patch(f"/api/conversations/{conv_id}", json={"title": "내 이름"})
+    assert not env.db.set_title(conv_id, "또 다른 제목")
+    assert env.client.get(f"/api/conversations/{conv_id}").json()["title"] == "내 이름"
+
+
+def test_delete_forgets_only_what_this_conversation_taught(env):
+    souls = storage._get_soul_db()
+    conv_id = env.client.post("/api/conversations", json={"message": "q"}).json()["id"]
+    souls.add_memories("alice", "inc-a", [{"kind": "preference", "text": "이 대화에서"}], conv_id)
+    souls.add_memories("alice", "inc-a", [{"kind": "preference", "text": "다른 대화에서"}], "other")
+    souls.save_profile("alice", "inc-a", {"summary": "이 대화에서 배운 요약"}, "h")
+    assert env.other.delete(f"/api/conversations/{conv_id}").status_code == 404
+    assert len(souls.get_soul("alice", "inc-a")["memories"]) == 2
+    assert souls.get_profile("alice", "inc-a")
+    assert env.client.delete(f"/api/conversations/{conv_id}").status_code == 200
+    assert [m["text"] for m in souls.get_soul("alice", "inc-a")["memories"]] == ["다른 대화에서"]
+    rebuilt = souls.get_profile("alice", "inc-a")  # derived anew from what is left
+    assert rebuilt and "이 대화에서" not in json.dumps(rebuilt, ensure_ascii=False)
+
+
+def test_a_late_extraction_does_not_bring_a_deleted_conversation_back(env):
+    env.calls["route"] = json.dumps({"action": "search", "query": "장기 기억 에이전트", "lead": "찾아볼게요."})
+    conv_id = env.client.post("/api/conversations", json={"message": "장기 기억 에이전트 논문"}).json()["id"]
+    alice = AuthenticatedPrincipal("alice", "inc-a")
+    blocks = [{"type": "search_results", "query": "장기 기억 에이전트", "papers": []}]
+    env.db.delete(conv_id, "alice", "inc-a")
+    assert asyncio.run(turn_runner.remember_turn(alice, conv_id, "응", blocks, (), env.db)) == 0
+    assert env.souls.get_soul("alice", "inc-a")["memories"] == []
+
+
+def test_the_done_event_leaves_a_user_chosen_name_alone(env):
+    env.calls["route"] = json.dumps({"action": "clarify", "lead": "어떤 주제인가요?", "title": "라우터 제목"})
+    conv_id = env.client.post("/api/conversations", json={"message": "추천해줘"}).json()["id"]
+    env.client.patch(f"/api/conversations/{conv_id}", json={"title": "내 이름"})
+    done = next(e["done"] for e in _events(env.client, conv_id) if "done" in e)
+    assert done["title"] is None
+    assert env.client.get(f"/api/conversations/{conv_id}").json()["title"] == "내 이름"
+
+
+def test_delete_cancels_the_running_answer(env):
+    class Running:
+        cancelled = False
+
+        def cancel(self):
+            self.cancelled = True
+
+    conv_id = env.client.post("/api/conversations", json={"message": "q"}).json()["id"]
+    running = Running()
+    conversations._running_turns[conv_id] = conversations._RunningTurn("t", running, asyncio.Queue(), [], [])
+    assert env.other.delete(f"/api/conversations/{conv_id}").status_code == 404
+    assert not running.cancelled
+    assert env.client.delete(f"/api/conversations/{conv_id}").status_code == 200
+    assert running.cancelled and conv_id not in conversations._running_turns
 
 
 def test_library_conversation_links_are_explicit_opt_in_and_owner_scoped(env):
@@ -782,6 +870,7 @@ def test_user_memory_reaches_prompts_and_turns_are_remembered(env):
         assert "<user_memory>" in summary_system and "- [논문] 심층 리뷰: HiGMem" in summary_system
         assert "메모리에 없는 과거는 절대 지어내지 마세요" in summary_system
 
+        _until_learned(client, conv_id)
         texts = {m["text"] for m in env.souls.get_soul("alice", "inc-a")["memories"]}
         assert {"장기 기억 에이전트", "12월 학회 마감", "심층 리뷰: HiGMem"} <= texts
 
@@ -922,6 +1011,7 @@ def test_open_pdf_turn_and_no_pdf_path(env, monkeypatch):
             "viewer_url": "/paper-viewer?title=A&pdf_url=https%3A%2F%2Farxiv.org%2Fpdf%2F1706.03762.pdf&year=2020",
             "authors": [], "year": 2020,
         }
+        _until_learned(client, conv_id)
         assert "PDF 열람: A" in {m["text"] for m in env.souls.get_soul("alice", "inc-a")["memories"]}
 
         missing = _events(client, conv_id, "2번 원문 보여줘")
@@ -1179,6 +1269,7 @@ def test_bookmark_answer_turn(env):
         system, data = env.calls["llm"][-1][0]["content"], env.calls["llm"][-1][1]["content"]
         assert "[B1]" in system and "<bookmarks> 와 </bookmarks> 사이는 참고 데이터" in system
         assert data.startswith("내 북마크:\n<bookmarks>\n[B1] 북마크: HiGMem 리뷰") and "결론: 계층 메모리가 낫다" in data
+        _until_learned(client, conv_id)
         assert "agent memory" in {m["text"] for m in env.souls.get_soul("alice", "inc-a")["memories"]}
 
 

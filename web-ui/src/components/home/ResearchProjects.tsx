@@ -8,6 +8,7 @@ import type { ResearchSource } from '../../types';
 import type { Bookmark } from '../mypage/types';
 import { contextFields, projectFields as fields, projectMarkdown, saveProjectMarkdown } from './projectExport';
 import './ResearchProjects.css';
+import { useModalDialog } from './useModalDialog';
 
 export type ProjectItems = Record<Category, {
   id: string; title: string; at?: string; status?: string; reportAvailable?: boolean;
@@ -57,7 +58,7 @@ interface Props {
 }
 
 export function ProjectDialog({ state, items, onSelect, loading, incomplete }: Props) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useModalDialog();
   const { projects, setProjects, setPicker } = state;
   const [editing, setEditing] = useState<Project>();
   const [form, setForm] = useState<ProjectBody | null>(null);
@@ -96,12 +97,10 @@ export function ProjectDialog({ state, items, onSelect, loading, incomplete }: P
     if (target === 'close') setPicker(false);
     else setForm(null);
   }
-  useEffect(() => {
-    const dialog = ref.current!;
-    if (dialog.showModal) dialog.showModal();
-    else dialog.setAttribute('open', '');
-    return () => dialog.close?.();
-  }, []);
+
+  // Deleted conversations and papers stay listed in the project; do not count them once the lists are known.
+  const countOf = ({ entries }: Project) => loading || incomplete ? entries.length
+    : entries.filter(entry => items[entry.kind].some(item => item.id === entry.id)).length;
 
   function edit(project?: Project) {
     setEditing(project);
@@ -166,7 +165,7 @@ export function ProjectDialog({ state, items, onSelect, loading, incomplete }: P
           {projects.map(project => (
             <div className="project-option" key={project.id}>
               <button type="button" onClick={() => onSelect(project.id)}>
-                <strong>{project.name}</strong><small>{project.entries.length}건 · {project.goal || '목표 미작성'}</small>
+                <strong>{project.name}</strong><small>{countOf(project)}건 · {project.goal || '목표 미작성'}</small>
               </button>
               <button type="button" onClick={() => edit(project)} aria-label={project.name + ' 편집'}>편집</button>
             </div>

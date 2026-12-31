@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, startTransition, useContext, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { verifyToken } from '../api/client';
 
@@ -100,9 +100,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem('access_token');
     localStorage.removeItem('username');
     localStorage.removeItem('user_role');
-    setIsAuthenticated(false);
-    setUserRole('user');
-    navigate('/');
+    // navigate() updates inside a transition. Signing out in the same one keeps a
+    // members-only page from showing its sign-in prompt on the way home.
+    startTransition(() => {
+      setIsAuthenticated(false);
+      setUserRole('user');
+      navigate('/');
+    });
   };
 
   return (
