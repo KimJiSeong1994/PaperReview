@@ -228,7 +228,8 @@ def test_delete_forgets_only_what_this_conversation_taught(env):
     assert souls.get_profile("alice", "inc-a")
     assert env.client.delete(f"/api/conversations/{conv_id}").status_code == 200
     assert [m["text"] for m in souls.get_soul("alice", "inc-a")["memories"]] == ["다른 대화에서"]
-    assert souls.get_profile("alice", "inc-a") is None  # derived from the forgotten memory too
+    rebuilt = souls.get_profile("alice", "inc-a")  # derived anew from what is left
+    assert rebuilt and "이 대화에서" not in json.dumps(rebuilt, ensure_ascii=False)
 
 
 def test_a_late_extraction_does_not_bring_a_deleted_conversation_back(env):

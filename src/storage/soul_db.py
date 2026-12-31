@@ -248,7 +248,7 @@ class SoulDB:
     def _forget(self, where: str, value: str, username: str, incarnation: str) -> int:
         """Delete the caller's matching memories and, with them, the profile derived from all of them.
 
-        The profile is rebuilt from what is left the next time it is needed.
+        The caller schedules its rebuild from what is left (``refresh_profile``).
         """
         owner = (username, incarnation)
         with self._lock:

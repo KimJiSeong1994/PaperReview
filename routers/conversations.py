@@ -14,7 +14,7 @@ import json
 import logging
 from typing import Annotated, Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
 
@@ -266,11 +266,13 @@ async def rename_conversation(
 @router.delete("/conversations/{conversation_id}")
 async def delete_conversation(
     conversation_id: str,
+    background: BackgroundTasks,
     principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
 ):
     """Delete the caller's conversation, its turns and what was remembered from it. Saved papers and reviews stay."""
     # First, so a failure here leaves the conversation in place to try again.
-    storage._get_soul_db().forget_conversation(principal.username, principal.account_incarnation, conversation_id)
+    if storage._get_soul_db().forget_conversation(principal.username, principal.account_incarnation, conversation_id):
+        background.add_task(turn_runner.refresh_profile, principal)
     if not _get_conversation_db().delete(conversation_id, principal.username, principal.account_incarnation):
         raise HTTPException(status_code=404, detail="대화를 찾을 수 없습니다")
     running = _running_turns.pop(conversation_id, None)
