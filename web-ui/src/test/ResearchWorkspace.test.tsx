@@ -178,6 +178,17 @@ describe('research workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '옮기기' }));
     expect(await main.findByText("자료 1건을 '비전'(으)로 옮겼습니다.")).toBeInTheDocument();
     await waitFor(() => expect(main.queryByRole('link', { name: /TWO/ })).toBeNull());
+
+    vi.mocked(getBookmarks).mockResolvedValue({ bookmarks: [] });
+    vi.mocked(bulkDeleteBookmarks).mockRejectedValueOnce({ response: { status: 404 } });
+    fireEvent.click(main.getByRole('button', { name: '선택' }));
+    fireEvent.click(main.getByRole('checkbox', { name: '선택 · ONE' }));
+    fireEvent.click(main.getByRole('button', { name: '주제 이동·삭제' }));
+    fireEvent.click(screen.getByRole('button', { name: '자료 삭제' }));
+    fireEvent.click(screen.getByRole('button', { name: '영구 삭제' }));
+    expect(await main.findByText(/이미 삭제된 자료입니다/)).toBeInTheDocument();
+    await waitFor(() => expect(main.queryByRole('link', { name: /ONE/ })).toBeNull());
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('changes tabs without clearing the search and only updates manual links after a successful save', async () => {

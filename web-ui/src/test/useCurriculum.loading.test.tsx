@@ -48,7 +48,7 @@ describe('useCurriculum loading', () => {
     }) as never);
     let arrive!: (value: { read_papers: string[] }) => void;
     vi.mocked(fetchCurriculumProgress).mockResolvedValueOnce({ read_papers: ['a1'] } as never)
-      .mockReturnValueOnce(new Promise(done => { arrive = done; }) as never);
+      .mockReturnValue(new Promise(done => { arrive = done; }) as never);
     const { result, rerender } = renderHook(({ module }) => useCurriculum(module), { wrapper, initialProps: { module: 'm2' } });
     await act(async () => { await result.current.handleSelectCourse('a'); });
     expect(result.current.selectedModuleId).toBe('m2');
@@ -57,6 +57,10 @@ describe('useCurriculum loading', () => {
     expect([...result.current.readPapers]).toEqual(['a1']);
     await act(async () => { void result.current.handleSelectCourse('b'); });
     expect(result.current.courseDetail?.id).toBe('a'); // b appears only together with its own marks
+    await act(async () => { void result.current.handleSelectCourse('a'); }); // back before b arrived
+    expect(fetchCurriculumDetail).toHaveBeenCalledTimes(2);
+    expect(result.current.loadingCourse).toBe(false);
+    await act(async () => { void result.current.handleSelectCourse('b'); });
     await act(async () => arrive({ read_papers: ['b1'] }));
     expect(result.current.courseDetail?.id).toBe('b');
     expect([...result.current.readPapers]).toEqual(['b1']);

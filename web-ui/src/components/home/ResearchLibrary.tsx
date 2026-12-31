@@ -329,17 +329,28 @@ export default function ResearchLibrary() {
     );
   }
 
+  // 404: every chosen item was already deleted somewhere else. Trying again cannot help; show what is left.
+  function alreadyGone(cause: unknown) {
+    if ((cause as { response?: { status?: number } }).response?.status !== 404) throw cause;
+    saved.reload();
+    setNotice('이미 삭제된 자료입니다. 목록을 새로 불러왔습니다.');
+    return null;
+  }
+
   async function moveSaved(ids: string[], topic: string) {
-    const { updated_count: count } = await bulkMoveBookmarks(ids, topic);
+    const result = await bulkMoveBookmarks(ids, topic).catch(alreadyGone);
+    if (!result) return;
+    const count: number = result.updated_count;
     saved.setData(list => list?.map(item => ids.includes(item.id) ? { ...item, topic } : item));
     setNotice(`자료 ${count}건을 '${topic}'(으)로 옮겼습니다.`);
     if (count < ids.length) saved.reload(); // the rest were deleted somewhere else
   }
 
   async function deleteSaved(ids: string[]) {
-    const { deleted_count: count } = await bulkDeleteBookmarks(ids);
+    const result = await bulkDeleteBookmarks(ids).catch(alreadyGone);
+    if (!result) return;
     saved.setData(list => list?.filter(item => !ids.includes(item.id)));
-    setNotice(`자료 ${count}건을 삭제했습니다.`);
+    setNotice(`자료 ${result.deleted_count}건을 삭제했습니다.`);
   }
 
   function record(key: Category, item: Entry, primary = false, selection?: { checked: boolean; toggle: () => void }) {

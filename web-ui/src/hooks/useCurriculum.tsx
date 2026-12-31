@@ -71,6 +71,7 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
   // The ref owns the current course ID used by async callbacks. Update it in
   // the same action as state so a request can safely inspect it immediately.
   const selectedCourseIdRef = useRef(selectedCourseId);
+  const loadedCourseIdRef = useRef<string | null>(null);
   const generateAbortRef = useRef<AbortController | null>(null);
 
   const selectCourseId = useCallback((courseId: string | null) => {
@@ -107,15 +108,22 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
   const handleSelectCourse = useCallback(async (courseId: string) => {
     selectCourseId(courseId);
     setCourseError(false);
+    // Back before the next course arrived: this one is still here, with the latest read marks.
+    if (loadedCourseIdRef.current === courseId) {
+      setLoadingCourse(false);
+      return;
+    }
     setLoadingCourse(true);
     try {
       const [detail, read] = await Promise.all([fetchCurriculumDetail(courseId), loadReadPapers(courseId)]);
       if (courseId !== selectedCourseIdRef.current) return;
+      loadedCourseIdRef.current = courseId;
       setCourseDetail(detail);
       setReadPapers(read);
     } catch (err) {
       if (courseId !== selectedCourseIdRef.current) return;
       console.error('Failed to load course:', err);
+      loadedCourseIdRef.current = null;
       setCourseDetail(null);
       setCourseError(true);
     } finally {
@@ -126,6 +134,7 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
   /** Back to the course list. A review that is running keeps running. */
   const handleCloseCourse = useCallback(() => {
     selectCourseId(null);
+    loadedCourseIdRef.current = null;
     setCourseDetail(null);
     setCourseError(false);
     setLoadingCourse(false);

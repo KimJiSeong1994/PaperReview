@@ -24,7 +24,8 @@ export const fetchCurriculumDetail = async (id: string): Promise<import('../comp
 };
 
 export const fetchCurriculumProgress = async (id: string): Promise<CurriculumProgressResponse> => {
-  const response = await api.get<CurriculumProgressResponse>(`/api/curricula/${id}/progress`);
+  // The course waits for its read marks, so a stuck request must give up soon.
+  const response = await api.get<CurriculumProgressResponse>(`/api/curricula/${id}/progress`, { timeout: 5000 });
   return response.data;
 };
 
