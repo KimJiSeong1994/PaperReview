@@ -80,7 +80,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
   const navigate = useNavigate();
   const location = useLocation();
   const { isAuthenticated, userRole, showLoginModal, setShowLoginModal, login, logout } = useAuth();
-  const isLibrary = location.pathname === '/mypage' && new URLSearchParams(location.search).has('library');
+  const isLibrary = location.pathname.replace(/\/$/, '') === '/mypage' && new URLSearchParams(location.search).has('library');
   const isKoreanIntroduce = location.pathname === '/ko/introduce' || location.pathname === '/ko/introduce/';
   const isIntroduceRoute = isKoreanIntroduce || location.pathname === '/introduce' || location.pathname === '/introduce/';
   // The site is Korean-first everywhere except the separately-indexed English

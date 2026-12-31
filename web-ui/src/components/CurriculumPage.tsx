@@ -4,11 +4,11 @@ import { useCurriculum } from '../hooks/useCurriculum';
 import CourseCatalogue, { CourseActions } from './curriculum/CourseCatalogue';
 import CourseOutline from './curriculum/CourseOutline';
 import CurriculumDetailPanel from './curriculum/CurriculumDetailPanel';
-import GenerateDialog from './curriculum/GenerateDialog';
+import GenerateDialog, { type GenerateOptions } from './curriculum/GenerateDialog';
 import ModuleView from './curriculum/ModuleView';
 import HomeSidebar from './home/HomeSidebar';
 import { openPaperViewer, viewerHrefForPaper } from '../utils/blogPaperReference';
-import { paramsWithSelection } from './curriculum/params';
+import { PAPER_PANEL_ID, paperCardId, paramsWithSelection } from './curriculum/params';
 import './CurriculumPage.css';
 
 type Selection = Parameters<typeof paramsWithSelection>[1];
@@ -18,63 +18,57 @@ export default function CurriculumPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [creating, setCreating] = useState(false);
   const closeCreating = useCallback(() => setCreating(false), []);
-  const cur = useCurriculum();
-  const {
-    courseDetail, selectedCourseId, selectedModuleId, selectedPaperId,
-    handleSelectCourse, handleCloseCourse, setSelectedModuleId, setSelectedPaperId,
-  } = cur;
+  // The address alone says which course, module and paper are open: a sidebar link,
+  // a catalogue card, the back button and a selection here all just change it.
+  const wantedCourse = searchParams.get('course');
+  const selectedPaperId = searchParams.get('paper');
+  const cur = useCurriculum(searchParams.get('module'), selectedPaperId);
+  const { courseDetail, selectedModuleId, handleSelectCourse, handleCloseCourse } = cur;
 
   const writeSelection = useCallback((selection: Selection) => {
     setSearchParams((prev) => paramsWithSelection(prev, selection), { replace: true });
   }, [setSearchParams]);
 
-  // The address names the course: a sidebar link, a catalogue card and the back
-  // button all just change it. `applied` is the address already acted on, so the
-  // other direction, a copied or generated course opened by the hook, is told apart.
-  const wantedCourse = searchParams.get('course');
-  const applied = useRef<string | null>(null);
   useEffect(() => {
-    if (applied.current !== wantedCourse) {
-      applied.current = wantedCourse;
-      if (wantedCourse) void handleSelectCourse(wantedCourse);
-      else handleCloseCourse();
-    } else if (selectedCourseId && selectedCourseId !== wantedCourse) {
-      applied.current = selectedCourseId;
-      setSearchParams((prev) => paramsWithSelection(prev, { course: selectedCourseId, module: null, paper: null }));
-    }
-  }, [wantedCourse, selectedCourseId, handleSelectCourse, handleCloseCourse, setSearchParams]);
+    if (wantedCourse) void handleSelectCourse(wantedCourse);
+    else handleCloseCourse();
+  }, [wantedCourse, handleSelectCourse, handleCloseCourse]);
 
-  // Module and paper can only be applied once the course detail is here — and
-  // handleSelectCourse auto-selects the first module when it lands, so the URL's
-  // choice has to be applied after that, once.
-  const seededDetail = useRef<string | null>(null);
+  // What is on screen now, for actions that end later; undefined once this page is left.
+  const shown = useRef<string | null | undefined>(undefined);
   useEffect(() => {
-    if (!courseDetail) { seededDetail.current = null; return; }
-    if (seededDetail.current === courseDetail.id) return;
-    seededDetail.current = courseDetail.id;
-    if (courseDetail.id !== searchParams.get('course')) return;
-    const module = searchParams.get('module');
-    const paper = searchParams.get('paper');
-    if (module) setSelectedModuleId(module);
-    if (paper) setSelectedPaperId(paper);
-  }, [courseDetail, searchParams, setSelectedModuleId, setSelectedPaperId]);
+    shown.current = wantedCourse;
+    return () => { shown.current = undefined; };
+  }, [wantedCourse]);
+  const openFrom = (from: string | null, courseId: string | null) => {
+    if (courseId && shown.current === from) navigate(`/curriculum?course=${encodeURIComponent(courseId)}`);
+  };
+
+  // Opening a paper can cover its card, and closing it removes the button that was
+  // pressed: the keyboard goes to the panel and back to the card.
+  const focusNext = useRef<string | null>(null);
+  useEffect(() => {
+    if (focusNext.current) document.getElementById(focusNext.current)?.focus();
+    focusNext.current = null;
+  }, [selectedPaperId]);
 
   const onSelectModule = (moduleId: string) => {
-    setSelectedModuleId(moduleId);
-    // The hook keeps the paper across a module change; a paper from another
-    // module has no business staying open under this one.
-    setSelectedPaperId(null);
-    writeSelection({ course: selectedCourseId, module: moduleId, paper: null });
+    // A paper from another module has no business staying open under this one.
+    writeSelection({ course: wantedCourse, module: moduleId, paper: null });
   };
   const onSelectPaper = (paperId: string | null) => {
-    setSelectedPaperId(paperId);
-    writeSelection({ course: selectedCourseId, module: selectedModuleId, paper: paperId });
+    if (paperId === selectedPaperId) return;
+    focusNext.current = paperId ? PAPER_PANEL_ID : paperCardId(selectedPaperId!);
+    writeSelection({ course: wantedCourse, module: selectedModuleId, paper: paperId });
   };
+  const onFork = async (courseId: string) => openFrom(wantedCourse, await cur.handleFork(courseId));
+  const onGenerate = (topic: string, difficulty: string, modules: number, options: GenerateOptions) =>
+    cur.handleGenerate(topic, difficulty, modules, options, courseId => openFrom(wantedCourse, courseId));
   const onDelete = async (courseId: string) => {
-    if (await cur.handleDelete(courseId) && courseId === wantedCourse) navigate('/curriculum', { replace: true });
+    if (await cur.handleDelete(courseId) && shown.current === courseId) navigate('/curriculum', { replace: true });
   };
   const actions = {
-    forking: cur.forking, onFork: cur.handleFork, onShare: cur.handleShare,
+    forking: cur.forking, onFork, onShare: cur.handleShare,
     onRevokeShare: cur.handleRevokeShare, onDelete,
   };
   const course = courseDetail && courseDetail.id === wantedCourse ? courseDetail : null;
@@ -158,7 +152,7 @@ export default function CurriculumPage() {
           </div>
         )}
         {creating && <GenerateDialog generating={cur.generating} progress={cur.generateProgress}
-          onGenerate={cur.handleGenerate} onClose={closeCreating} />}
+          onGenerate={onGenerate} onClose={closeCreating} />}
       </main>
     </div>
   );

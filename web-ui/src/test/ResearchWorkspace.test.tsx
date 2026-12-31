@@ -139,7 +139,7 @@ describe('research workspace', () => {
     expect(main.getByText('2건 선택')).toBeInTheDocument();
     fireEvent.click(main.getByRole('checkbox', { name: '선택 · TWO' }));
 
-    vi.mocked(bulkMoveBookmarks).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({});
+    vi.mocked(bulkMoveBookmarks).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ updated_count: 1 });
     fireEvent.click(main.getByRole('button', { name: '주제 이동·삭제' }));
     fireEvent.click(screen.getByRole('button', { name: '비전' }));
     fireEvent.click(screen.getByRole('button', { name: '옮기기' }));
@@ -148,8 +148,9 @@ describe('research workspace', () => {
     await waitFor(() => expect(main.queryByRole('link', { name: /ONE/ })).toBeNull());
     expect(bulkMoveBookmarks).toHaveBeenLastCalledWith(['one'], '비전');
     expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(main.getByRole('button', { name: '선택' })).toHaveFocus());
 
-    vi.mocked(bulkDeleteBookmarks).mockResolvedValueOnce({});
+    vi.mocked(bulkDeleteBookmarks).mockResolvedValueOnce({ deleted_count: 1 });
     fireEvent.click(main.getByRole('button', { name: '선택' }));
     fireEvent.click(main.getByRole('checkbox', { name: '선택 · TWO' }));
     fireEvent.click(main.getByRole('button', { name: '주제 이동·삭제' }));
@@ -158,6 +159,25 @@ describe('research workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '영구 삭제' }));
     await waitFor(() => expect(bulkDeleteBookmarks).toHaveBeenCalledWith(['two']));
     expect(await main.findByText('자료 1건을 삭제했습니다.')).toBeInTheDocument();
+  });
+
+  it('counts what the server moved, reloads when some were gone, and searches by a tag', async () => {
+    const item = (id: string) => ({ id, title: id.toUpperCase(), num_papers: 1, session_id: '', created_at: '', topic: 'RAG', tags: [id + '태그'] });
+    vi.mocked(getBookmarks).mockResolvedValueOnce({ bookmarks: [item('one'), item('two')] }).mockResolvedValue({ bookmarks: [item('one')] });
+    vi.mocked(bulkMoveBookmarks).mockResolvedValueOnce({ updated_count: 1 });
+    render(<MemoryRouter initialEntries={['/mypage?library=saved']}><ResearchLibrary /></MemoryRouter>);
+    const main = within(screen.getByRole('main'));
+    fireEvent.click(await main.findByRole('button', { name: '#one태그 태그로 찾기' }));
+    expect(main.getByRole('searchbox')).toHaveValue('#one태그');
+    expect(main.queryByRole('link', { name: /TWO/ })).toBeNull();
+    fireEvent.change(main.getByRole('searchbox'), { target: { value: '' } });
+    fireEvent.click(main.getByRole('button', { name: '선택' }));
+    fireEvent.click(main.getByRole('button', { name: '모두 선택' }));
+    fireEvent.click(main.getByRole('button', { name: '주제 이동·삭제' }));
+    fireEvent.change(screen.getByLabelText('옮길 주제'), { target: { value: '비전' } });
+    fireEvent.click(screen.getByRole('button', { name: '옮기기' }));
+    expect(await main.findByText("자료 1건을 '비전'(으)로 옮겼습니다.")).toBeInTheDocument();
+    await waitFor(() => expect(main.queryByRole('link', { name: /TWO/ })).toBeNull());
   });
 
   it('changes tabs without clearing the search and only updates manual links after a successful save', async () => {

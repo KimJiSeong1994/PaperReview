@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Link } from 'react-router-dom';
 import { getBookmarkDetail } from '../../api/bookmarks';
 import { authorList, paperYear } from '../conversation/conversationBlocks';
@@ -50,7 +50,13 @@ export function SavedPapers({ items, options, onChange, reviewed, reviewStatus, 
     if (!next.delete(id)) next.add(id);
     return next;
   });
-  const finish = () => { setManaging(false); setPicked(null); };
+  const manage = useRef<HTMLButtonElement>(null);
+  const finish = () => {
+    setManaging(false);
+    setPicked(null);
+    // The button that opened the dialog goes away with the selection bar; the list may be empty now too.
+    requestAnimationFrame(() => (manage.current ?? document.getElementById('main'))?.focus());
+  };
 
   return (
     <section className="saved-papers" aria-label="저장 자료 목록">
@@ -76,7 +82,7 @@ export function SavedPapers({ items, options, onChange, reviewed, reviewStatus, 
             <option value="oldest">오래된 순</option>
             <option value="title">제목순</option>
           </select>
-          <button type="button" className="saved-manage" aria-pressed={picked !== null}
+          <button type="button" ref={manage} className="saved-manage" aria-pressed={picked !== null}
             onClick={() => setPicked(picked ? null : new Set())}>{picked ? '선택 취소' : '선택'}</button>
         </div>
       </div>
@@ -102,7 +108,7 @@ export function SavedPapers({ items, options, onChange, reviewed, reviewStatus, 
         </div>
       )}
       {managing && selected.length > 0 && (
-        <BulkSavedDialog count={selected.length} topics={topics.filter(name => name !== '미분류')} onClose={() => setManaging(false)}
+        <BulkSavedDialog count={selected.length} topics={topics} onClose={() => setManaging(false)}
           onMove={async name => { await onMove(selected, name); finish(); }}
           onDelete={async () => { await onDelete(selected); finish(); }} />
       )}
@@ -169,9 +175,10 @@ interface SavedRowProps {
   returnLink?: Ref<HTMLAnchorElement>;
   actions: ReactNode;
   selection?: Selection;
+  onTag: (tag: string) => void;
 }
 
-export function SavedRow({ bookmark, title, origin, match, state, selected, actions, returnLink, selection }: SavedRowProps) {
+export function SavedRow({ bookmark, title, origin, match, state, selected, actions, returnLink, selection, onTag }: SavedRowProps) {
   const [expanded, setExpanded] = useState(false);
   const regionId = useId();
   const paper = bookmark.paper_summary;
@@ -221,7 +228,9 @@ export function SavedRow({ bookmark, title, origin, match, state, selected, acti
         </Link>
         {bookmark.has_citation_tree && <span>인용망 있음</span>}
         {bookmark.has_share && <span>공유 중</span>}
-        {tags.slice(0, 3).map((tag, index) => <span key={index}>#{tag}</span>)}
+        {tags.slice(0, 3).map((tag, index) => (
+          <button type="button" key={index} className="saved-tag" aria-label={`#${tag} 태그로 찾기`} onClick={() => onTag(tag)}>#{tag}</button>
+        ))}
       </div>
       <div className="library-actions">
         {collection && (

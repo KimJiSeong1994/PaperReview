@@ -248,6 +248,7 @@
   word-break: keep-all;
   overflow-wrap: break-word;
 }
+.prose-base img { max-width: 100%; height: auto; }
 
 .prose-base ul,
 .prose-base ol {
@@ -1345,7 +1346,7 @@
     padding-block: 12px 10px;
   }
 
-  .mypage-toc-link { min-height: 44px; }
+  .mypage-toc .mypage-toc-link { min-height: 44px; }
   .mypage-report-heading { flex: auto; max-height: 6.2rem; }
 
   .mypage-report-title,

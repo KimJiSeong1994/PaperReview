@@ -85,6 +85,8 @@
   text-decoration-color: var(--ws-line);
   text-underline-offset: 4px;
 }
+.ws-library .saved-tag { min-height: 44px; padding: 0; color: var(--ws-muted); font-size: 13px; font-weight: 400; }
+.ws-library .saved-tag:hover { color: var(--ws-accent); text-decoration: underline; text-underline-offset: 4px; }
 .saved-record .library-actions { column-gap: 18px; margin-top: 0; }
 .saved-read { gap: 5px; flex: none; min-height: 44px; font-size: 14px; font-weight: 650; }
 .saved-signals .saved-notes:hover, .saved-record .library-actions a:hover, .saved-read:hover { text-decoration: underline; text-underline-offset: 4px; }

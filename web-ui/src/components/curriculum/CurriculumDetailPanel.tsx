@@ -1,5 +1,6 @@
 import type { CurriculumPaper } from './types';
 import { CATEGORY_LABEL } from './labels';
+import { PAPER_PANEL_ID } from './params';
 
 interface CurriculumDetailPanelProps {
   paper: CurriculumPaper;
@@ -73,7 +74,7 @@ export default function CurriculumDetailPanel({
   const isAnyReviewing = reviewStatus === 'processing';
 
   return (
-    <aside className="curriculum-detail" aria-label="논문 정보">
+    <aside className="curriculum-detail" id={PAPER_PANEL_ID} tabIndex={-1} aria-label="논문 정보">
       <button type="button" className="curriculum-detail-close" onClick={onClose}>
         <span className="is-narrow"><span aria-hidden="true">←</span> 논문 목록으로</span>
         <span className="is-wide">닫기 <span aria-hidden="true">×</span></span>

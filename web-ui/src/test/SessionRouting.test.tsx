@@ -11,6 +11,7 @@ vi.mock('../api/client', async () => ({
   verifyToken: vi.fn(),
 }));
 vi.mock('../components/CurriculumPage', () => ({ default: () => <h1>커리큘럼 본문</h1> }));
+vi.mock('../components/home/ResearchLibrary', () => ({ default: () => <h1>내 연구 본문</h1> }));
 vi.mock('../components/SearchPage', () => ({ default: () => <h1>홈 화면</h1> }));
 
 const rejection = (status?: number) => new AxiosError('x', undefined, undefined, undefined,
@@ -70,6 +71,12 @@ describe('session and routing', () => {
     fireEvent.click(screen.getByText('probe logout'));
     expect(await screen.findByText('홈 화면')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('opens the library at the address with a trailing slash too', async () => {
+    localStorage.setItem('access_token', 't');
+    open('/mypage/?library=history');
+    expect(await screen.findByText('내 연구 본문')).toBeInTheDocument();
   });
 
   it('says an unknown address does not exist and titles each page', async () => {

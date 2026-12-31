@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Link, MemoryRouter, useLocation } from 'react-router-dom';
 import CurriculumPage from '../components/CurriculumPage';
 import { paramsWithSelection } from '../components/curriculum/params';
@@ -9,28 +9,29 @@ import { paramsWithSelection } from '../components/curriculum/params';
 const cur = {
   presetCourses: [] as unknown[], myCourses: [] as unknown[], loadingCourses: false, coursesError: false, courseError: false, loadingCourse: false,
   courseDetail: null as null | { id: string },
-  selectedCourseId: null as string | null, selectedModuleId: null as string | null, selectedPaperId: null as string | null,
+  selectedCourseId: null as string | null, selectedModuleId: null as string | null,
   selectedModule: null, selectedPaper: null as unknown, readPapers: new Set<string>(), progressStats: { read: 0, total: 0, percent: 0 },
   generating: false, forking: false, generateProgress: null, reviewStatus: 'idle', reviewProgress: null,
   reviewingPaperIds: new Set<string>(), reviewingModuleId: null, notice: '',
-  handleSelectCourse: vi.fn(), handleCloseCourse: vi.fn(), loadCourses: vi.fn(), setSelectedModuleId: vi.fn(), setSelectedPaperId: vi.fn(),
+  handleSelectCourse: vi.fn(), handleCloseCourse: vi.fn(), loadCourses: vi.fn(),
   handleToggleRead: vi.fn(), handleSearchPaper: vi.fn(), handleGenerate: vi.fn(), handleFork: vi.fn(),
   handleDelete: vi.fn(), handleShare: vi.fn(), handleRevokeShare: vi.fn(),
   handleDeepReviewPaper: vi.fn(), handleDeepReviewModule: vi.fn(), getModuleProgress: () => ({ read: 0, total: 0 }),
 };
-vi.mock('../hooks/useCurriculum', () => ({ useCurriculum: () => cur }));
+const useCurriculum = vi.hoisted(() => vi.fn());
+vi.mock('../hooks/useCurriculum', () => ({ useCurriculum }));
 vi.mock('../components/home/HomeSidebar', () => ({ default: () => null }));
 vi.mock('../components/curriculum/ModuleView', () => ({
   default: ({ onSelectPaper }: { onSelectPaper: (id: string) => void }) => (
-    <button type="button" onClick={() => onSelectPaper('p7')}>pick paper</button>
+    <button type="button" id="curriculum-paper-p7" onClick={() => onSelectPaper('p7')}>pick paper</button>
   ),
 }));
 vi.mock('../components/curriculum/CurriculumDetailPanel', () => ({
   default: ({ onViewPaper, onClose }: { onViewPaper: (paper: { title: string; authors: string[] }) => void; onClose: () => void }) => (
-    <>
+    <div id="curriculum-paper-panel" tabIndex={-1}>
       <button type="button" onClick={() => onViewPaper({ title: 'Attention Is All You Need', authors: ['Vaswani'] })}>View Paper</button>
       <button type="button" onClick={onClose}>close paper</button>
-    </>
+    </div>
   ),
 }));
 
@@ -45,6 +46,7 @@ function Probe() {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  useCurriculum.mockImplementation(() => cur);
   Object.assign(cur, {
     courseDetail: null, selectedCourseId: null, selectedModuleId: null, selectedPaper: null,
     presetCourses: [], myCourses: [], coursesError: false, courseError: false,
@@ -67,22 +69,10 @@ describe('CurriculumPage', () => {
     <MemoryRouter initialEntries={[entry]}><CurriculumPage /><Link to="/curriculum?course=c2">sidebar c2</Link><Probe /></MemoryRouter>
   );
 
-  it("opens the course the address names, and its module and paper after the hook's own auto-select", async () => {
-    // The real hook loads the detail and then selects the first module; the
-    // URL's module must land after that, or it would be overwritten.
-    cur.handleSelectCourse.mockImplementationOnce((id: string) => {
-      cur.courseDetail = course(id, ['m1', 'm2']);
-      cur.selectedCourseId = id;
-      cur.setSelectedModuleId('m1');
-    });
-    const entry = '/curriculum?course=c1&module=m2&paper=p3';
-    const { rerender } = render(tree(entry));
-    expect(cur.handleSelectCourse).toHaveBeenCalledWith('c1');
-    rerender(tree(entry));
-    await waitFor(() => expect(cur.setSelectedModuleId).toHaveBeenLastCalledWith('m2'));
-    expect(cur.setSelectedModuleId.mock.calls.map((call) => call[0])).toEqual(['m1', 'm2']);
-    expect(cur.setSelectedPaperId).toHaveBeenCalledWith('p3');
-    expect(cur.handleSelectCourse).toHaveBeenCalledTimes(1);
+  it('opens the course, module and paper the address names', () => {
+    render(tree('/curriculum?course=c1&module=m2&paper=p3'));
+    expect(cur.handleSelectCourse).toHaveBeenCalledExactlyOnceWith('c1');
+    expect(useCurriculum).toHaveBeenLastCalledWith('m2', 'p3');
   });
 
   it('writes module and paper to the URL so a reload lands on the same paper', () => {
@@ -90,16 +80,25 @@ describe('CurriculumPage', () => {
     const { rerender } = render(tree('/curriculum?course=c2'));
     fireEvent.click(screen.getByRole('button', { name: /2주차 m9/ }));
     expect(screen.getByTestId('probe')).toHaveTextContent('/curriculum?course=c2&module=m9');
-    expect(cur.setSelectedPaperId).toHaveBeenLastCalledWith(null);
     cur.selectedModuleId = 'm9';
     rerender(tree('/curriculum?course=c2'));
     fireEvent.click(screen.getByRole('button', { name: 'pick paper' }));
     expect(screen.getByTestId('probe')).toHaveTextContent('/curriculum?course=c2&module=m9&paper=p7');
+    expect(useCurriculum).toHaveBeenLastCalledWith('m9', 'p7');
     cur.selectedPaper = { id: 'p7' };
     rerender(tree('/curriculum?course=c2'));
     fireEvent.click(screen.getByRole('button', { name: 'close paper' }));
     expect(screen.getByTestId('probe').textContent).toBe('/curriculum?course=c2&module=m9');
     expect(cur.handleSelectCourse).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves the keyboard to an opened paper and back to its card', () => {
+    Object.assign(cur, { selectedCourseId: 'c1', courseDetail: course('c1', ['m1']), selectedModuleId: 'm1', selectedPaper: { id: 'p7' } });
+    render(tree('/curriculum?course=c1'));
+    fireEvent.click(screen.getByRole('button', { name: 'pick paper' }));
+    expect(document.activeElement?.id).toBe('curriculum-paper-panel');
+    fireEvent.click(screen.getByRole('button', { name: 'close paper' }));
+    expect(document.activeElement?.id).toBe('curriculum-paper-p7');
   });
 
   it('follows a course link while another course is open, and closes the course at the bare address', () => {
@@ -116,12 +115,27 @@ describe('CurriculumPage', () => {
     expect(screen.getByRole('link', { name: /c1/ })).toHaveAttribute('href', '/curriculum?course=c1');
   });
 
-  it('puts a course the hook opened by itself, a copy or a new one, in the address', () => {
-    const { rerender } = render(tree('/curriculum'));
-    cur.selectedCourseId = 'copy1';
-    rerender(tree('/curriculum'));
-    expect(screen.getByTestId('probe')).toHaveTextContent('/curriculum?course=copy1');
-    expect(cur.handleSelectCourse).not.toHaveBeenCalled();
+  it.each([
+    ['copy', '내 커리큘럼으로 복사 · c1', cur.handleFork, 'copy1', '/curriculum?course=copy1'],
+    ['delete', '커리큘럼 삭제 · c1', cur.handleDelete, true, '/curriculum'],
+  ])('after a slow %s goes on only if the reader is still there', async (kind, label, action, result, target) => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const list = [summary('c1', { is_preset: kind === 'copy' })];
+    Object.assign(cur, kind === 'copy' ? { presetCourses: list } : { myCourses: list });
+    let finish!: (value: unknown) => void;
+    action.mockImplementation(() => new Promise(done => { finish = done; }));
+
+    const { unmount } = render(tree('/curriculum?course=c1'));
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    await act(async () => finish(result));
+    expect(screen.getByTestId('probe').textContent).toBe(target);
+    unmount();
+
+    render(tree('/curriculum?course=c1'));
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    fireEvent.click(screen.getByRole('link', { name: 'sidebar c2' }));
+    await act(async () => finish(result));
+    expect(screen.getByTestId('probe').textContent).toBe('/curriculum?course=c2');
   });
 
   it('offers copy on presets and share and delete on own courses, and leaves a deleted course', async () => {

@@ -1,5 +1,6 @@
 import type { CurriculumModule, CurriculumPaper } from './types';
 import { CATEGORY_LABEL } from './labels';
+import { paperCardId } from './params';
 
 interface ModuleViewProps {
   module: CurriculumModule | null;
@@ -55,6 +56,7 @@ function PaperCard({
       </button>
       <div
         className="curriculum-paper-info"
+        id={paperCardId(paper.id)}
         role="button"
         tabIndex={0}
         aria-label={`${paper.title} 열기`}

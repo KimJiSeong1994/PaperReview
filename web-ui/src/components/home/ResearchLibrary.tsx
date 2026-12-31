@@ -330,15 +330,16 @@ export default function ResearchLibrary() {
   }
 
   async function moveSaved(ids: string[], topic: string) {
-    await bulkMoveBookmarks(ids, topic);
+    const { updated_count: count } = await bulkMoveBookmarks(ids, topic);
     saved.setData(list => list?.map(item => ids.includes(item.id) ? { ...item, topic } : item));
-    setNotice(`자료 ${ids.length}건을 '${topic}'(으)로 옮겼습니다.`);
+    setNotice(`자료 ${count}건을 '${topic}'(으)로 옮겼습니다.`);
+    if (count < ids.length) saved.reload(); // the rest were deleted somewhere else
   }
 
   async function deleteSaved(ids: string[]) {
-    await bulkDeleteBookmarks(ids);
+    const { deleted_count: count } = await bulkDeleteBookmarks(ids);
     saved.setData(list => list?.filter(item => !ids.includes(item.id)));
-    setNotice(`자료 ${ids.length}건을 삭제했습니다.`);
+    setNotice(`자료 ${count}건을 삭제했습니다.`);
   }
 
   function record(key: Category, item: Entry, primary = false, selection?: { checked: boolean; toggle: () => void }) {
@@ -354,7 +355,7 @@ export default function ResearchLibrary() {
         ? item.keywords?.find(value => normalize(value).includes(term)) : undefined;
       return (
         <SavedRow key={item.id} bookmark={bookmark} title={item.title} origin={source}
-          match={match} state={fromLibrary(key, item.id)} selected={Boolean(selected)} selection={selection}
+          match={match} state={fromLibrary(key, item.id)} selected={Boolean(selected)} selection={selection} onTag={tag => setQuery('#' + tag)}
           returnLink={context?.savedReturnId === item.id ? returnLink : undefined}
           actions={renderActions(key, item, false)} />
       );

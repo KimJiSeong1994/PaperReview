@@ -78,7 +78,7 @@ function HomeSidebar({
 }: HomeSidebarProps) {
   const { isAuthenticated, userRole, setShowLoginModal, logout } = useAuth();
   const { pathname, search } = useLocation();
-  const library = pathname === '/mypage' ? new URLSearchParams(search).get('library') : null;
+  const library = pathname.replace(/\/$/, '') === '/mypage' ? new URLSearchParams(search).get('library') : null;
   const username = readUsername();
   const [fetchedThreads, setConversations] = useState<ConversationSummary[]>([]);
   const conversations = conversationList ?? fetchedThreads;

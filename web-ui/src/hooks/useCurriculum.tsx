@@ -24,7 +24,21 @@ import { paperQuestion } from '../utils/blogPaperReference';
 
 const LS_PREFIX = 'curriculum_progress_';
 
-export function useCurriculum() {
+async function loadReadPapers(courseId: string): Promise<Set<string>> {
+  if (localStorage.getItem('access_token')) {
+    try {
+      return new Set((await fetchCurriculumProgress(courseId)).read_papers || []);
+    } catch { /* fall back to what this browser remembers */ }
+  }
+  try {
+    return new Set(JSON.parse(localStorage.getItem(LS_PREFIX + courseId) || '[]'));
+  } catch {
+    return new Set();
+  }
+}
+
+/** `moduleId` and `paperId` come from the address, which alone decides what is open. */
+export function useCurriculum(moduleId: string | null = null, paperId: string | null = null) {
   const navigate = useNavigate();
 
   // Course list
@@ -45,10 +59,6 @@ export function useCurriculum() {
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
   const [courseDetail, setCourseDetail] = useState<CurriculumCourse | null>(null);
   const [loadingCourse, setLoadingCourse] = useState(false);
-
-  // Navigation within course
-  const [selectedModuleId, setSelectedModuleId] = useState<string | null>(null);
-  const [selectedPaperId, setSelectedPaperId] = useState<string | null>(null);
 
   // Progress
   const [readPapers, setReadPapers] = useState<Set<string>>(new Set());
@@ -93,62 +103,16 @@ export function useCurriculum() {
     };
   }, []);
 
-  // Load course detail when selected
+  // Load a course together with its read marks, so one course's marks never show on another.
   const handleSelectCourse = useCallback(async (courseId: string) => {
-    if (courseId === selectedCourseIdRef.current && courseDetail) return;
-
     selectCourseId(courseId);
-    setSelectedPaperId(null);
     setCourseError(false);
     setLoadingCourse(true);
-
     try {
-      const detail = await fetchCurriculumDetail(courseId);
-
-      // Guard against stale response
+      const [detail, read] = await Promise.all([fetchCurriculumDetail(courseId), loadReadPapers(courseId)]);
       if (courseId !== selectedCourseIdRef.current) return;
-
       setCourseDetail(detail);
-
-      // Auto-select first module
-      if (detail.modules?.length > 0) {
-        setSelectedModuleId(detail.modules[0].id);
-      }
-
-      // Load progress
-      const authenticated = !!localStorage.getItem('access_token');
-      if (authenticated) {
-        try {
-          const prog = await fetchCurriculumProgress(courseId);
-          if (courseId === selectedCourseIdRef.current) {
-            setReadPapers(new Set(prog.read_papers || []));
-          }
-        } catch {
-          // Fall back to localStorage
-          const stored = localStorage.getItem(LS_PREFIX + courseId);
-          if (stored && courseId === selectedCourseIdRef.current) {
-            try {
-              setReadPapers(new Set(JSON.parse(stored)));
-            } catch {
-              setReadPapers(new Set());
-            }
-          } else {
-            setReadPapers(new Set());
-          }
-        }
-      } else {
-        // Not authenticated — use localStorage
-        const stored = localStorage.getItem(LS_PREFIX + courseId);
-        if (stored) {
-          try {
-            setReadPapers(new Set(JSON.parse(stored)));
-          } catch {
-            setReadPapers(new Set());
-          }
-        } else {
-          setReadPapers(new Set());
-        }
-      }
+      setReadPapers(read);
     } catch (err) {
       if (courseId !== selectedCourseIdRef.current) return;
       console.error('Failed to load course:', err);
@@ -157,7 +121,7 @@ export function useCurriculum() {
     } finally {
       if (courseId === selectedCourseIdRef.current) setLoadingCourse(false);
     }
-  }, [courseDetail, selectCourseId]);
+  }, [selectCourseId]);
 
   /** Back to the course list. A review that is running keeps running. */
   const handleCloseCourse = useCallback(() => {
@@ -165,8 +129,6 @@ export function useCurriculum() {
     setCourseDetail(null);
     setCourseError(false);
     setLoadingCourse(false);
-    setSelectedModuleId(null);
-    setSelectedPaperId(null);
   }, [selectCourseId]);
 
   // Toggle paper read (optimistic update)
@@ -213,24 +175,25 @@ export function useCurriculum() {
     navigate('/', { state: { researchDraft: paperQuestion(paper) } });
   }, [navigate]);
 
-  // Selected module data
+  // Selected module data. No module in the address, or one this course does not have: the first.
   const selectedModule = useMemo(() => {
-    if (!courseDetail || !selectedModuleId) return null;
-    return courseDetail.modules.find((m) => m.id === selectedModuleId) || null;
-  }, [courseDetail, selectedModuleId]);
+    const modules = courseDetail?.modules ?? [];
+    return modules.find((m) => m.id === moduleId) ?? modules[0] ?? null;
+  }, [courseDetail, moduleId]);
+  const selectedModuleId = selectedModule?.id ?? null;
 
   // Selected paper data
   const selectedPaper = useMemo((): CurriculumPaper | null => {
-    if (!courseDetail || !selectedPaperId) return null;
+    if (!courseDetail || !paperId) return null;
     for (const mod of courseDetail.modules) {
       for (const topic of mod.topics) {
         for (const paper of topic.papers) {
-          if (paper.id === selectedPaperId) return paper;
+          if (paper.id === paperId) return paper;
         }
       }
     }
     return null;
-  }, [courseDetail, selectedPaperId]);
+  }, [courseDetail, paperId]);
 
   // Pre-build a Set of all paper IDs in the course for O(1) lookups
   const coursePaperIds = useMemo(() => {
@@ -283,36 +246,28 @@ export function useCurriculum() {
   const presetCourses = useMemo(() => courses.filter((c) => c.is_preset), [courses]);
   const myCourses = useMemo(() => courses.filter((c) => !c.is_preset), [courses]);
 
-  // Fork a preset curriculum
-  const handleFork = useCallback(async (courseId: string) => {
+  // Fork a preset curriculum. Returns the copy's id; opening it is the page's decision.
+  const handleFork = useCallback(async (courseId: string): Promise<string | null> => {
     setForking(true);
     try {
-      const result = await forkCurriculum(courseId);
-      // Refresh course list
-      const data = await fetchCurricula();
-      setCourses(data.curricula || []);
-      // Auto-select the forked course
-      if (result.course_id) {
-        await handleSelectCourse(result.course_id);
-      }
+      const { course_id } = await forkCurriculum(courseId);
       setNotice('내 커리큘럼에 복사했습니다.');
+      void loadCourses(); // reports its own failure: the copy exists either way
+      return course_id || null;
     } catch (err) {
       console.error('Failed to fork curriculum:', err);
       setNotice('커리큘럼을 복사하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+      return null;
     } finally {
       setForking(false);
     }
-  }, [handleSelectCourse]);
+  }, [loadCourses]);
 
   // Delete a user's own curriculum
   const handleDelete = useCallback(async (courseId: string) => {
     try {
       await deleteCurriculum(courseId);
-      // Refresh course list
-      const data = await fetchCurricula();
-      setCourses(data.curricula || []);
-      // Clear selection if deleted course was selected
-      if (selectedCourseIdRef.current === courseId) handleCloseCourse();
+      setCourses((prev) => prev.filter((c) => c.id !== courseId));
       setNotice('커리큘럼을 삭제했습니다.');
       return true;
     } catch (err) {
@@ -320,12 +275,13 @@ export function useCurriculum() {
       setNotice('커리큘럼을 삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.');
       return false;
     }
-  }, [handleCloseCourse]);
+  }, []);
 
   // Generate custom curriculum (3-step pipeline with SSE streaming)
   const handleGenerate = useCallback(async (
     topic: string, difficulty: string, numModules: number,
     options?: { learning_goals?: string; paper_preference?: string },
+    onReady?: (courseId: string) => void,
   ) => {
     // Abort any previous generation
     generateAbortRef.current?.abort();
@@ -340,19 +296,13 @@ export function useCurriculum() {
         (progress) => {
           if (!abortController.signal.aborted) setGenerateProgress(progress);
         },
-        async (result) => {
+        (result) => {
           if (abortController.signal.aborted) return;
-          try {
-            setGenerateProgress({ step: 5, step_name: 'done', progress: 100, message: '커리큘럼을 만들었습니다.' });
-            const data = await fetchCurricula();
-            setCourses(data.curricula || []);
-            if (result.course_id) {
-              await handleSelectCourse(result.course_id);
-            }
-          } finally {
-            setGenerateProgress(null);
-            setGenerating(false);
-          }
+          setGenerateProgress(null);
+          setGenerating(false);
+          setNotice('커리큘럼을 만들었습니다.');
+          void loadCourses();
+          if (result.course_id) onReady?.(result.course_id);
         },
         (error) => {
           if (abortController.signal.aborted) return;
@@ -371,7 +321,7 @@ export function useCurriculum() {
       setGenerateProgress({ step: -1, step_name: 'error', progress: 0, message: errMsg });
       setGenerating(false);
     }
-  }, [handleSelectCourse]);
+  }, [loadCourses]);
 
   // ── Deep Review & Bookmark integration ──
   const [reviewingPaperIds, setReviewingPaperIds] = useState<Set<string>>(new Set());
@@ -513,7 +463,6 @@ export function useCurriculum() {
     loadingCourse,
     selectedCourseId,
     selectedModuleId,
-    selectedPaperId,
     selectedModule,
     selectedPaper,
     readPapers,
@@ -529,8 +478,6 @@ export function useCurriculum() {
     reviewingPaperIds,
     reviewingModuleId,
     handleSelectCourse,
-    setSelectedModuleId,
-    setSelectedPaperId,
     handleToggleRead,
     handleSearchPaper,
     handleGenerate,
