@@ -1156,7 +1156,7 @@ def _fetch_full_text(paper: Dict[str, Any]) -> str:
     from app.assistant.tools import _download_pdf, has_word_spaces, pdf_bytes_to_text
 
     try:
-        text = pdf_bytes_to_text(_download_pdf(url))
+        text = pdf_bytes_to_text(_download_pdf(url), include_tables=True)
     except Exception as exc:
         logger.warning("[Deep Review] Full text unavailable for verification: %s", type(exc).__name__)
         return ""

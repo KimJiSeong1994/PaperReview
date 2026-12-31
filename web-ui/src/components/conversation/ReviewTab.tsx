@@ -12,6 +12,7 @@ import {
   type ClassifiedPosterResponse,
   type ReviewReportResponse,
   type VerificationDetailResponse,
+  type VerificationClaim,
 } from '../../api/review';
 import ReportTabs, { type ReportTab } from '../mypage/ReportTabs';
 import { usePosterPreview } from './usePosterPreview';
@@ -42,9 +43,27 @@ const saveBlob = (blob: Blob, filename: string) => {
 };
 
 const verificationMethodLabel = (method?: string) => ({
-  model: '모델 판정', exact_match: '원문 정확 일치', similarity_exact: '고유사도 일치',
+  model: '모델 판정', verbatim: '원문 문장 일치', table_cell: '표의 행·열 대조',
+  exact_match: '이전 수치 매칭', similarity_exact: '고유사도 일치',
   similarity_fallback: '유사도 기반 보조 판정', legacy_unknown: '이전 형식 판정',
 }[method ?? ''] ?? '판정 방식 미상');
+
+const conditionLabels = {
+  dataset: '데이터셋', split: '분할', model: '모델', budget: '예산', protocol: '평가 절차',
+};
+
+function claimStatus(claim: VerificationClaim) {
+  const stored = claim.verification_status ?? claim.evidences?.[0]?.verification_status;
+  if (stored !== 'verified') return stored;
+  const src = claim.evidence_source;
+  if (!src?.paper_id || src.paper_id !== claim.source_paper_id || src.scope !== 'full_text' || !claim.evidence) return 'unverified';
+  if (claim.verification_method === 'model') return 'partially_verified';
+  if (claim.verification_method === 'table_cell' && src.table && src.row && src.column && src.value
+    && [src.row, src.column, src.value].join(' | ') === claim.evidence) return 'verified';
+  const normalize = (s: string) => s.trim().replace(/\s+/g, ' ').replace(/\.$/, '');
+  if (claim.verification_method === 'verbatim' && normalize(claim.text) === normalize(claim.evidence)) return 'verified';
+  return 'unverified';
+}
 
 const normalizePaperIdentity = (value: unknown): string => {
   const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
@@ -253,6 +272,8 @@ function ReviewTab({ sessionId, title, section, standalone, savedReport, posterP
   const claims = verification?.claims ?? [];
   const view = standalone ? activeTab : section;
   const readerTitle = report.papers?.[0]?.title || report.report_markdown.match(/^#\s+(.+)$/m)?.[1] || title;
+  const hasLegacy = claims.some(c =>
+    (c.verification_status ?? c.evidences?.[0]?.verification_status) === 'verified' && claimStatus(c) !== 'verified');
 
   return (
     <>
@@ -274,7 +295,8 @@ function ReviewTab({ sessionId, title, section, standalone, savedReport, posterP
       {!view && <div className="conv-report-actions">
         <button type="button" className="conv-btn" onClick={exportMarkdown}>.md 내보내기</button>
       </div>}
-      {view !== 'poster' && stats && stats.total_claims > 0 && (
+      {view !== 'poster' && hasLegacy && <p>이전 판정 중 원문과 직접 대조할 수 없는 항목은 다시 확인해 주세요.</p>}
+      {view !== 'poster' && verification && !hasLegacy && claims.length > 0 && stats && stats.total_claims > 0 && (
         <div className="conv-report-stats">
           <strong>완전 확인 {Math.round((stats.verified_rate ?? (stats.verifiable_claims ? stats.verified / stats.verifiable_claims : 0)) * 100)}%</strong>
           <span>검증 가능 주장 {stats.verifiable_claims}개 중 확인 {stats.verified} · 부분 확인 {stats.partially_verified} · 미확인 {stats.unverified}{stats.contradicted > 0 && ` · 원문 불일치 ${stats.contradicted}`}</span>
@@ -311,7 +333,14 @@ function ReviewTab({ sessionId, title, section, standalone, savedReport, posterP
             </thead>
             <tbody>
               {claims.map(claim => {
-                const status = verificationStatusLabel(claim.verification_status ?? claim.evidences?.[0]?.verification_status);
+                const effective = claimStatus(claim);
+                const src = claim.evidence_source;
+                const conditions = (Object.keys(conditionLabels) as Array<keyof typeof conditionLabels>)
+                  .filter(key => src?.conditions?.[key])
+                  .map(key => conditionLabels[key] + ' ' + src?.conditions?.[key]).join(' · ');
+                const status = effective === 'verified' && conditions ? '조건부 확인' : verificationStatusLabel(effective);
+                const location = [src?.scope === 'abstract' && '초록', src?.page && src.page + '쪽',
+                  src?.table ?? src?.section, src?.row, src?.column].filter(Boolean).join(' · ');
                 const paperId = claim.evidence_source?.paper_id;
                 const normalizedPaperId = normalizePaperIdentity(paperId);
                 const paper = report.papers?.find(item => normalizedPaperId && paperIdentity(item).includes(normalizedPaperId));
@@ -319,14 +348,15 @@ function ReviewTab({ sessionId, title, section, standalone, savedReport, posterP
                   <tr key={claim.id}>
                     <td>{claim.text}</td>
                     <td>
-                      {status ? <span className={`conv-claim-status is-${claim.verification_status ?? claim.evidences?.[0]?.verification_status}`}>{status}</span> : '—'}
+                      {status ? <span className={`conv-claim-status is-${effective}`}>{status}</span> : '—'}
                       {status && <small className="conv-claim-method">{verificationMethodLabel(claim.verification_method)}</small>}
                     </td>
                     <td>
                       <p>{claimEvidence(claim) ?? '—'}</p>
                       {paperId && (
                         <div className="conv-claim-source">
-                          <span>{paper?.title || paperId}{claim.evidence_source?.section && ` · ${claim.evidence_source.section}`}</span>
+                          <span>{paper?.title || paperId}{location && ` · ${location}`}</span>
+                          {conditions && <small>{conditions}</small>}
                           {paper && <a href={viewerHrefForPaper(paper, 'bookmark')} target="_blank" rel="noopener noreferrer">원문 열기 ↗</a>}
                         </div>
                       )}

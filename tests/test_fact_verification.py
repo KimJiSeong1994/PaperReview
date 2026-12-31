@@ -534,7 +534,7 @@ class TestEvidenceLinkerExactMatch:
         self.linker = _make_linker()
         self.chunks = self.linker._chunk_paper_text(SAMPLE_PAPER)
 
-    def test_exact_match_number(self):
+    def test_nonliteral_number_is_not_a_quote(self):
         claim = _make_claim(
             text="achieves a BLEU score of 28.4",
             claim_type=ClaimType.STATISTICAL,
@@ -542,10 +542,7 @@ class TestEvidenceLinkerExactMatch:
         )
         evidences = self.linker._exact_match(claim, self.chunks, SAMPLE_PAPER)
 
-        assert len(evidences) >= 1
-        assert evidences[0].verification_status == VerificationStatus.VERIFIED
-        assert evidences[0].match_type == MatchType.DIRECT_QUOTE
-        assert evidences[0].similarity_score == 1.0
+        assert evidences == []
 
     def test_exact_match_multiple_numbers(self):
         claim = _make_claim(
@@ -554,7 +551,7 @@ class TestEvidenceLinkerExactMatch:
             paper_id="1706.03762",
         )
         evidences = self.linker._exact_match(claim, self.chunks, SAMPLE_PAPER)
-        assert len(evidences) >= 1
+        assert evidences == []
 
     def test_exact_match_no_numbers(self):
         claim = _make_claim(
@@ -606,11 +603,11 @@ class TestEvidenceLinkerPaperIdMatching:
     def test_exact_match(self):
         assert EvidenceLinker._paper_id_matches("paper_a", "paper_a") is True
 
-    def test_substring_match(self):
-        assert EvidenceLinker._paper_id_matches("attention", "attention_is_all_you_need") is True
+    def test_substring_rejected(self):
+        assert EvidenceLinker._paper_id_matches("attention", "attention_is_all_you_need") is False
 
-    def test_reverse_substring(self):
-        assert EvidenceLinker._paper_id_matches("attention_is_all_you_need", "attention") is True
+    def test_reverse_substring_rejected(self):
+        assert EvidenceLinker._paper_id_matches("attention_is_all_you_need", "attention") is False
 
     def test_no_match(self):
         assert EvidenceLinker._paper_id_matches("paper_a", "paper_b") is False
@@ -627,8 +624,8 @@ class TestEvidenceLinkerPaperIdMatching:
         assert EvidenceLinker._paper_id_matches("ab", "xyzab") is False
         assert EvidenceLinker._paper_id_matches("abc", "xyzabc") is False
 
-    def test_four_char_substring_accepted(self):
-        assert EvidenceLinker._paper_id_matches("bert", "bert_large_model") is True
+    def test_four_char_substring_rejected(self):
+        assert EvidenceLinker._paper_id_matches("bert", "bert_large_model") is False
 
 
 class TestEvidenceLinkerHeuristicVerify:
@@ -644,11 +641,11 @@ class TestEvidenceLinkerHeuristicVerify:
             similarity_score=score,
         )
 
-    def test_high_score_verified(self):
+    def test_high_score_is_not_proof(self):
         claim = _make_claim()
         ev = self.linker._heuristic_verify(claim, self._make_ev(0.9))
-        assert ev.verification_status == VerificationStatus.VERIFIED
-        assert ev.match_type == MatchType.DIRECT_QUOTE
+        assert ev.verification_status == VerificationStatus.PARTIALLY_VERIFIED
+        assert ev.match_type == MatchType.PARAPHRASE
 
     def test_medium_score_partially(self):
         claim = _make_claim()
