@@ -4,10 +4,15 @@ import pytest
 
 from app.assistant import turn_runner
 from routers import reviews
-from tests.test_conversations_api import _bookmark, _events, env as env
+from tests.test_conversations_api import PAPERS, _bookmark, _events, _search_response, env as env
 
 
 def _searched(env):
+    # A numeric content citation requires more than a title and year.
+    env.calls["search_response"] = _search_response({
+        provider: [dict(paper, abstract="근거 " + paper["title"]) for paper in papers]
+        for provider, papers in PAPERS.items()
+    })
     env.bookmarks[:] = [_bookmark("saved", "저장한 연구", "q", [], report="고정 자료 원문")]
     cid = env.client.post("/api/conversations", json={"message": "그래프 검색"}).json()["id"]
     _events(env.client, cid)

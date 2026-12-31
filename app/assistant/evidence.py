@@ -11,9 +11,13 @@ _TOKEN = re.compile(r"`+|(?<![!\\])\[(?:([BRP]?\d{1,3})|(P\d{1,3}(?:\s*[,~–-]\
 
 
 class CitationStream:
-    def __init__(self, emit: Callable, allowed: Iterable[str], required: Iterable[int | str] = ()):
+    def __init__(
+        self, emit: Callable, allowed: Iterable[str], required: Iterable[int | str] = (),
+        *, metadata_only: Iterable[int] = (),
+    ):
         self.emit = emit
-        self.allowed = set(allowed)
+        self.metadata_only = {str(n) for n in metadata_only}
+        self.allowed = set(allowed) - self.metadata_only
         self.missing = {str(n) for n in required}
         self.pending = ""
         self.code = ""
@@ -36,6 +40,11 @@ class CitationStream:
             elif self.code == match[0]:
                 self.code = ""
         elif not self.code:
+            # The existing link lookahead buffers a trailing [n] until its suffix
+            # arrives. A known title-only rank in [n]번 is a plain list identifier.
+            # Never let it become a citation or satisfy a required reference.
+            if marker in self.metadata_only and match.string.startswith("번", match.end()):
+                return marker
             if marker not in self.allowed:
                 return "(출처 확인 필요)"
             self.missing.discard(marker)

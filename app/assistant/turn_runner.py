@@ -22,6 +22,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from app.assistant.dialogue import Discussion, constraint_turns, user_excerpts
 from app.assistant.documents import PRIVATE_ANSWER, PRIVATE_QUESTION
 from app.assistant.evidence import CitationStream
+from app.assistant.excerpts import excerpt
 from routers.deps.openai_client import get_openai_client
 from src.utils.llm_usage import record_llm_usage
 from src.storage.soul_db import normalize_memory, render_markdown, top_interests
@@ -141,12 +142,23 @@ _EXPLAIN_STYLE = (
 )
 _NO_ABSTRACT_RULE = (
     "- 초록·본문이 없는 논문(\"(초록 없음)\")은 제목에서 내용을 추측하지 말고 근거가 없다고 말하세요. "
-    "이런 논문은 제목·주제로만 인용하고, 방법이나 결과의 근거로 인용하지 마세요.\n"
+    "서지로만 제공된 논문은 ‘N번’처럼 대괄호 없이 가리키고, 방법이나 결과의 근거로 인용하지 마세요.\n"
+)
+_NUMBER_RULES = (
+    "- 수치는 측정 대상·분모·단위를 함께 확인하고 비율과 퍼센트포인트, 배수를 구분하세요. "
+    "‘ … ’는 일부가 생략된 표시입니다. 빠진 사실은 제공된 발췌에서 확인할 수 없다고 범위를 한정하세요.\n"
+)
+_COMPARISON_RULES = (
+    "- 비교 항목마다 각 자료에 명시된 사실을 출처별로 먼저 확인하세요. 두 자료 모두에 근거가 있을 때만 "
+    "공통점이나 차이로 단정하세요. 한쪽에만 나온 절차나 수치는 다른 쪽을 ‘미확인’으로 구분하세요. "
+    "미보고는 미실시나 차이의 증거가 아닙니다. 근거가 없는 자료 번호를 한 문장에 묶어 인용하지 마세요.\n"
 )
 _GROUNDING_RULES = (
     "- 논문 제목은 원문 그대로 쓰고 따옴표로 감싸지 마세요. 근거 논문은 [n] 으로 인용하세요.\n"
     "- 초록·본문에 없는 수치나 사실은 절대 지어내지 마세요.\n"
+    + _NUMBER_RULES
     + _NO_ABSTRACT_RULE
+    + _COMPARISON_RULES
     + _OFFER_RULE
     + _PROFILE_LINK_RULE
     + _LANGUAGE_RULE
@@ -207,7 +219,7 @@ _EXPLAIN_PROMPT = (
     "③ 한계·의의. 문단마다 2–4문장, [n] 인용은 문단마다 한 번만.\n"
     "- 마지막 줄은 다음 단계 한 문장.\n"
     "- 글자 수 예산: 논문 제목을 뺀 본문 700자 이내. 굵게나 소제목은 쓰지 마세요.\n"
-    "- <paper_text> 는 본문의 일부 구간만 담고 있습니다. 거기에도 초록에도 없는 수치·표·실험은 없다고 말하세요.\n"
+    "- <paper_text> 는 본문의 일부 구간만 담고 있습니다. 수치·표·실험을 찾지 못하면 제공된 자료에서 확인할 수 없다고 말하세요.\n"
     "- 직전 답변과 같은 문장을 반복하지 마세요.\n"
     + _EXPLAIN_STYLE
     + _GROUNDING_RULES
@@ -242,7 +254,9 @@ _ANSWER_PROMPT = (
     "3. 빈 줄 후 다음 단계 한 문장(후속 질문 또는 \"…로 더 찾아볼까요?\").\n"
     "- 글자 수 예산: 논문 제목을 뺀 본문 전체 200자 이내.\n"
     "- 일반 배경지식은 \"일반적으로 알려진 바로는\"으로 시작하는 항목에만 쓰고, 절대 [n] 을 붙이지 마세요.\n"
+    + _NUMBER_RULES
     + _NO_ABSTRACT_RULE
+    + _COMPARISON_RULES
     + _OFFER_RULE
     + _LANGUAGE_RULE
     + "- 직전 어시스턴트 답변과 같은 요지·문장을 반복하지 마세요. 새로 말할 정보가 없으면 한 문장으로 그렇게 말하고 "
@@ -268,13 +282,14 @@ def _latest_search_block(turns: List[Dict[str, Any]]) -> Optional[Dict[str, Any]
 
 
 def _paper_list(
-    papers: List[Dict[str, Any]], limit: int, abstract_chars: int, indices: Optional[List[int]] = None
+    papers: List[Dict[str, Any]], limit: int, abstract_chars: int, indices: Optional[List[int]] = None,
+    *, question: str = "",
 ) -> str:
     """Render ``[n] title (year, venue)\\nabstract`` entries; *indices* (1-based) picks specific papers."""
     picked = [(i, papers[i - 1]) for i in indices] if indices else list(enumerate(papers[:limit], start=1))
     lines = []
     for i, p in picked:
-        abstract = excerpt(p.get("abstract") or p.get("summary") or "", abstract_chars) or "(초록 없음)"
+        abstract = excerpt(p.get("abstract") or p.get("summary") or "", abstract_chars, question=question) or "(초록 없음)"
         meta = ", ".join(str(x) for x in (p.get("year") or "연도 미상", p.get("venue")) if x)
         lines.append(f"[{i}] {one_line_title(p)} ({meta})\n{as_data(abstract)}")
     return "\n\n".join(lines)
@@ -296,16 +311,17 @@ def one_line_title(paper: Dict[str, Any]) -> str:
     return as_data(_one_paragraph(paper.get("title")))[:200]
 
 
-def excerpt(text: str, cap: int) -> str:
-    """Whole *text* up to *cap* chars; longer text keeps its head and tail, where results usually sit."""
-    text = str(text or "").strip()
-    if len(text) <= cap:
-        return text
-    half = cap // 2
-    return f"{text[:half].rstrip()} … {text[-half:].lstrip()}"
-
-
 _ORDINALS = {"첫": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9, "열": 10}
+# Strip metric cutoffs and measured quantities only from the rank parser.
+# Otherwise Korean particles turn "Hit@5와" into paper 5, and "3번에서
+# 20%" into a range. A following explicit paper reference stays visible.
+_MEASUREMENT = re.compile(
+    r"(?:[@＠]|(?<![a-z0-9])(?:top\s*[-–]?|f-?|k\s*=))\s*\d+"
+    # Keep the entire suffix in "Recall@5, 1, 2, 3번". Never eat just part of that list.
+    r"(?:(?:\s*[,，/~–-]\s*\d+)++(?!\s*(?:번|부터)))?"
+    r"|(?<![\d.])\d+(?:\.\d+)?(?:\s*[-~–]\s*\d+(?:\.\d+)?)?\s*(?:[%％]|퍼센트|문항|점|배|건|쪽|회)",
+    re.I,
+)
 _RANGE = re.compile(r"(?<![\d.])(\d{1,2})\s*번?\s*(?:부터|~|-|–|에서)\s*(\d{1,2})(?![\d.])\s*번?(?:\s*까지)?")
 _LISTED = re.compile(r"(?<![\d.])(\d{1,3})(?=\s*(?:번(?!호)|[,，](?=\s*\d{1,2}(?!\d))|와|과|랑|이랑|하고|및))")
 _ENGLISH_REF = re.compile(r"\bpaper\s*#?\s*(\d{1,3})\b|#(\d{1,3})\b", re.I)
@@ -314,6 +330,7 @@ _ORDINAL_REF = re.compile(r"(첫|두|세|네|다섯|여섯|일곱|여덟|아홉|
 
 def paper_numbers(message: str) -> List[int]:
     """Every result number the message names: "N번", ranges, lists, ordinals, "paper N" — in order, deduped."""
+    message = _MEASUREMENT.sub("_", message)
     found: List[int] = []
     for a, b in _RANGE.findall(message):
         lo, hi = sorted((int(a), int(b)))
@@ -583,7 +600,7 @@ async def check_fit(message: str, constraints: str, query: str, papers: List[Dic
     try:
         listing = "\n\n".join(
             f"[{i}] {one_line_title(p)} ({p.get('year') or '연도 미상'})\n"
-            f"{as_data(excerpt(p.get('abstract') or p.get('summary') or '', FIT_ABSTRACT_CHARS)) or '(초록 없음)'}"
+            f"{as_data(excerpt(p.get('abstract') or p.get('summary') or '', FIT_ABSTRACT_CHARS, question=message)) or '(초록 없음)'}"
             for i, p in enumerate(top, start=1)
         )
         request = f"메시지: {as_data(message)}\n"
@@ -1233,6 +1250,7 @@ async def stream_llm(messages: List[Dict[str, str]], emit: Emit) -> str:
 async def _speak(
     messages: List[Dict[str, str]], fallback: str, emit: Emit, *,
     allowed: Optional[Sequence[str]] = None, required: Sequence[int | str] = (),
+    metadata_only: Sequence[int] = (),
 ) -> tuple:
     """Stream checked text. A partial reply must remain retryable, never a completed fallback."""
     parts = []
@@ -1241,7 +1259,7 @@ async def _speak(
         parts.append(text)
         emit({"delta": text})
 
-    guard = CitationStream(publish, allowed, required) if allowed is not None else None
+    guard = CitationStream(publish, allowed, required, metadata_only=metadata_only) if allowed is not None else None
 
     def receive(event: dict) -> None:
         if guard is None:

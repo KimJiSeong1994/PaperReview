@@ -1149,7 +1149,7 @@ def test_bookmark_context_blocks():
         {"text": "핵심", "category": "finding", "significance": 5}, {"text": "사소", "category": "x", "significance": 2}])
     context = tools.bookmark_context([mark])
     assert context.startswith("[B1] 북마크: HiGMem 리뷰\n검색어: agent memory\n논문: HiGMem: Hierarchical")
-    assert "R" * 4000 in context and "R" * 4001 not in context
+    assert context.split("리포트:\n")[1].split("\n---")[0] == "R" * 2000 + " … " + "R" * 2000
     assert "- [finding] 핵심" in context and "사소" not in context
 
 
@@ -1420,7 +1420,7 @@ def test_explain_one_paper_attaches_pdf_text_or_falls_back(env):
     assert "짧은 문단 2–3개로 쓰세요(글머리표 금지): ① 문제·접근 ② 핵심 결과" in system
     assert "③ 한계·의의. 문단마다 2–4문장, [n] 인용은 문단마다 한 번만" in system and "700자 이내" in system
     assert data.startswith("설명할 논문:\n<papers>\n[2] Paper 2: about memory (2024, ACL)\n")
-    assert len(data.split("\n", 3)[3].split("\n</papers>")[0]) == 1500 + len(" … ")  # head + tail of a long abstract
+    assert data.split("\n", 3)[3].split("\n</papers>")[0] == "ABS2 " + "x" * 2000  # fully retained
     assert "<paper_text>\nINTRO AND METHOD TEXT\n</paper_text>" in data and env.calls["paper_text_for"] == ["k2"]
 
     env.calls["paper_text"] = ""  # PDF fetch failed → abstract only, silently
