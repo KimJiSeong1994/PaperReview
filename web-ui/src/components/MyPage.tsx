@@ -144,6 +144,7 @@ function MyPage({ onBack }: MyPageProps) {
       ));
     } catch (error) {
       console.error('Failed to create share link:', error);
+      bm.setActionError('공유 링크를 만들지 못했습니다. 잠시 후 다시 시도해 주세요.');
     } finally {
       setShareLoading(false);
     }
@@ -184,6 +185,7 @@ function MyPage({ onBack }: MyPageProps) {
       ));
     } catch (error) {
       console.error('Failed to revoke share link:', error);
+      bm.setActionError('공유를 해제하지 못했습니다. 링크가 아직 열려 있습니다. 잠시 후 다시 시도해 주세요.');
     } finally {
       setShareLoading(false);
     }
@@ -268,6 +270,13 @@ function MyPage({ onBack }: MyPageProps) {
           </div>
         </div>
       </div>
+
+      {bm.actionError && (
+        <div className="mypage-action-error" role="alert">
+          {bm.actionError}
+          <button type="button" onClick={() => bm.setActionError('')}>닫기</button>
+        </div>
+      )}
 
       {/* Bookmarks: the sidebar and the selected bookmark's report. */}
         {unbookmarkedReview ? (

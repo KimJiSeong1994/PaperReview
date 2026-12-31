@@ -22,6 +22,8 @@ export function useBookmarks() {
   const [bookmarkDetail, setBookmarkDetail] = useState<any>(null);
   const [loadingBookmarks, setLoadingBookmarks] = useState(true);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  // A failed change used to reach only the console: the list just did not move.
+  const [actionError, setActionError] = useState('');
 
   // Bulk selection
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -163,6 +165,7 @@ export function useBookmarks() {
     const bm = bookmarks.find(b => b.id === bookmarkId);
     if (!confirm(`"${bm?.title || 'this bookmark'}" 을(를) 삭제하시겠습니까?`)) return;
     try {
+      setActionError('');
       await deleteBookmark(bookmarkId);
       setBookmarks(prev => prev.filter(b => b.id !== bookmarkId));
       if (selectedBookmark?.id === bookmarkId) {
@@ -172,11 +175,13 @@ export function useBookmarks() {
       setSelectedIds(prev => { const next = new Set(prev); next.delete(bookmarkId); return next; });
     } catch (error: any) {
       console.error('Failed to delete bookmark:', error);
+      setActionError('삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.');
     }
   }, [bookmarks, selectedBookmark]);
 
   const handleMoveBookmark = useCallback(async (bookmarkId: string, newTopic: string) => {
     try {
+      setActionError('');
       await updateBookmarkTopic(bookmarkId, newTopic);
       setBookmarks(prev => prev.map(bm =>
         bm.id === bookmarkId ? { ...bm, topic: newTopic } : bm
@@ -188,6 +193,7 @@ export function useBookmarks() {
       });
     } catch (error: any) {
       console.error('Failed to move bookmark:', error);
+      setActionError('주제를 옮기지 못했습니다. 잠시 후 다시 시도해 주세요.');
     }
   }, []);
 
@@ -202,9 +208,11 @@ export function useBookmarks() {
     setSelectedBookmark(prev => prev?.id === bookmarkId ? { ...prev, title: trimmed } : prev);
     setBookmarkDetail((prev: any) => prev?.id === bookmarkId ? { ...prev, title: trimmed } : prev);
     try {
+      setActionError('');
       await updateBookmarkTitle(bookmarkId, trimmed);
     } catch (error: any) {
       console.error('Failed to rename bookmark:', error);
+      setActionError('이름을 바꾸지 못했습니다. 잠시 후 다시 시도해 주세요.');
       // Rollback on failure
       setBookmarks(rollback.bookmarks);
       setSelectedBookmark(prev => {
@@ -254,6 +262,7 @@ export function useBookmarks() {
     const count = selectedIds.size;
     if (!confirm(`선택한 ${count}개의 북마크를 삭제하시겠습니까?`)) return;
     try {
+      setActionError('');
       await bulkDeleteBookmarks(Array.from(selectedIds));
       setBookmarks(prev => prev.filter(bm => !selectedIds.has(bm.id)));
       if (selectedBookmark && selectedIds.has(selectedBookmark.id)) {
@@ -263,11 +272,13 @@ export function useBookmarks() {
       setSelectedIds(new Set());
     } catch (error: any) {
       console.error('Failed to bulk delete:', error);
+      setActionError('선택한 자료를 삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.');
     }
   }, [selectedIds, selectedBookmark]);
 
   const handleBulkMove = useCallback(async (topic: string) => {
     try {
+      setActionError('');
       await bulkMoveBookmarks(Array.from(selectedIds), topic);
       setBookmarks(prev => prev.map(bm =>
         selectedIds.has(bm.id) ? { ...bm, topic } : bm
@@ -275,6 +286,7 @@ export function useBookmarks() {
       setSelectedIds(new Set());
     } catch (error: any) {
       console.error('Failed to bulk move:', error);
+      setActionError('선택한 자료를 옮기지 못했습니다. 잠시 후 다시 시도해 주세요.');
     }
   }, [selectedIds]);
 
@@ -368,6 +380,7 @@ export function useBookmarks() {
     bookmarks, setBookmarks,
     selectedBookmark, bookmarkDetail, setBookmarkDetail,
     loadingBookmarks, loadingDetail,
+    actionError, setActionError,
     selectedIds,
     searchQuery, setSearchQuery,
     allNotesMode, setAllNotesMode,

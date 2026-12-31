@@ -256,7 +256,7 @@ function HomeSidebar({
                     lead={<Icon name="course" />}
                     label={course.name}
                     meta={`커리큘럼 · ${course.total_papers}편`}
-                    to="/curriculum"
+                    to={`/curriculum?course=${encodeURIComponent(course.id)}`}
                     onClick={() => setDrawerOpen(false)}
                     arrow={false}
                   />

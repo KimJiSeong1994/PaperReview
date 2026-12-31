@@ -257,6 +257,19 @@ document = document.replace(
   + `    <link rel="alternate" hreflang="x-default" href="${canonical}" />\n  </head>`,
 );
 
+// nginx serves the SPA shell only for the client routes its config lists, and /curriculum is
+// not one of them: a reload or a shared link there was a 404. A prerendered entry needs no
+// server change. It holds the plain shell, kept out of the index.
+const shell = await readFile(sourcePath, 'utf8');
+const shellRobots = /(<meta\s+name="robots"\s+content=")[^"]*("\s*\/?>)/;
+const shellCanonical = /\s*<link\s+rel="canonical"[^>]*>/;
+if (!shellRobots.test(shell) || !shellCanonical.test(shell)) {
+  throw new Error('Curriculum static route generation failed: robots or canonical markup was not found');
+}
+const curriculumPath = resolve(webUiDirectory, 'dist/curriculum/index.html');
+await mkdir(dirname(curriculumPath), { recursive: true });
+await writeFile(curriculumPath, shell.replace(shellRobots, '$1noindex, follow$2').replace(shellCanonical, ''), 'utf8');
+
 await mkdir(dirname(destinationPath), { recursive: true });
 await writeFile(destinationPath, document, 'utf8');
 
