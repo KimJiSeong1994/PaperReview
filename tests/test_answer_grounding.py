@@ -117,3 +117,18 @@ def test_saved_report_keeps_requested_result_after_long_introduction():
     item = _bookmark("doc", "실험", "", [], report=report)
     context = tools.bookmark_context([item], question="latency 측정 결과는?")
     assert "latency was 98 ms" in context and " … " in context
+
+@pytest.mark.parametrize("question", [
+    "1번과 2번의 결과 비교해 줘",
+    "이번 검색 결과 전체에서 비교 대상을 설명해 줘",
+])
+def test_preserve_comparator_qualifiers_in_multi_source_prompts(env, question):
+    papers = _papers(2)
+    papers["openalex"][0]["abstract"] = "A sparse lexical retriever used fixed-length chunks."
+    papers["openalex"][1]["abstract"] = "We tested a learned embedding retriever with dynamic chunks."
+    cid = _start(env, papers)
+    _events(env.client, cid, question)
+    system, sources = env.calls["llm"][-1][:2]
+    assert "비교군" in system["content"] and "한정어" in system["content"]
+    assert "sparse lexical retriever" in sources["content"]
+    assert "learned embedding retriever" in sources["content"]
