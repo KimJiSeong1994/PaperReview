@@ -11,7 +11,7 @@
 PaperReview 의 `content-sync` 워크플로도 서버에 SSH 로 들어가 같은 스크립트를 실행하고, 끝에 `/api/blog/posts` 를 확인한다. 이 워크플로는 세 가지로 시작된다.
 
 - 수동: `gh workflow run content-sync.yml --repo KimJiSeong1994/PaperReview`. 10분을 기다리지 않고 반영하거나 반영을 확인할 때 쓴다.
-- dispatch: 콘텐츠 저장소의 `notify-app` 워크플로가 푸시마다 `repository_dispatch`(`content-updated`)를 보낸다. `CONTENT_DISPATCH_TOKEN` 이 유효해야 한다(아래 GitHub 설정).
+- dispatch: 콘텐츠 저장소에 유효한 전용 토큰을 설치하고 `CONTENT_DISPATCH_ENABLED=true`로 설정하면 `notify-app`이 `repository_dispatch`(`content-updated`)를 보낸다. 기본은 서버의 10분 주기 동기화다. 알림의 성공 여부와 별개로 원고 저장소가 공개 API에서 변경된 본문과 그림을 대조한다.
 - 주기 실행(매시 7분·37분, UTC 기준 cron): 서버 cron 이 멈췄을 때의 안전망이고, 서버에서 동기화 스크립트가 실패하면 Actions 에 실패로 드러나게 하는 바깥 점검이다. 언제 도는지는 GitHub 가 정한다(아래 참고).
 
 어느 경로든 인덱스는 옆에 만든 뒤 검증하고 바꿔 넣으므로 읽는 쪽이 반쯤 쓰인 파일을 보거나 검증에 실패한 인덱스가 서빙되는 일은 없다. 새 커밋이 없는 실행은 변화 없는 pull 과 인덱스 재생성으로 끝난다. 서버 cron 과 워크플로는 콘텐츠 체크아웃 디렉터리에 `flock` 을 걸어 겹치지 않는다: cron 은 잠겨 있으면 그 회차를 건너뛰고, 워크플로는 2분 반까지 기다린다. 어느 쪽이든 실행이 2분을 넘기면 `timeout` 이 끝내므로(예: 네트워크가 멈춘 `git pull`) 잠금이 계속 잡혀 있지 않는다.
@@ -58,7 +58,7 @@ crontab -l | grep -qF sync_blog_content.py || ( crontab -l; echo '*/10 * * * * f
 
 ## GitHub 설정
 
-- 콘텐츠 저장소 secret `CONTENT_DISPATCH_TOKEN`: PaperReview 에 "Contents: read & write" 권한이 있는 fine-grained PAT (repository_dispatch 에 필요). 없거나 틀려도 서버 cron 이 보통 10분 안에 반영하므로 필수는 아니고, 있으면 병합 직후에 반영된다. 값이 틀리면 `notify-app` 실행이 실패하는데, 발행 반영에는 영향이 없다.
+- 콘텐츠 저장소 secret `CONTENT_DISPATCH_TOKEN`: PaperReview 에 "Contents: read & write" 권한이 있는 fine-grained PAT (repository_dispatch 에 필요). 없거나 틀려도 서버 cron 이 보통 10분 안에 반영하므로 필수는 아니고, 있으면 병합 직후에 반영된다. 즉시 알림에 실패하면 경고를 남기고 주기 동기화를 기다린다. 14분 안에 공개 결과가 일치하지 않으면 확인 작업이 실패한다.
 - PaperReview 의 `content-sync` 워크플로는 기존 배포 secret(`EC2_SSH_KEY`, `EC2_HOST`, `EC2_USER`)과 `production` environment 를 그대로 쓴다. 다만 배포 기록은 남기지 않는다.
 
 ## 발행 방법 (콘텐츠 저장소에서만)
