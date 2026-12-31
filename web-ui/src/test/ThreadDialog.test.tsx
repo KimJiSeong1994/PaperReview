@@ -29,3 +29,11 @@ it('deletes only on the second press and reports a failure', async () => {
   fireEvent.click(screen.getByRole('button', { name: '영구 삭제' }));
   await waitFor(() => expect(props.onDeleted).toHaveBeenCalledOnce());
 });
+
+it('ignores the second click of a double-click on delete', async () => {
+  render(<ThreadDialog {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: '대화 삭제' }), { detail: 1 });
+  expect(screen.getByRole('button', { name: '취소' })).toHaveFocus();
+  fireEvent.click(screen.getByRole('button', { name: '영구 삭제' }), { detail: 2 });
+  expect(deleteConversation).not.toHaveBeenCalled();
+});

@@ -199,6 +199,25 @@ def test_rename_and_delete_are_owner_scoped_and_permanent(env):
         assert conn.execute("SELECT COUNT(*) FROM turns").fetchone()[0] == 0
 
 
+def test_a_name_the_user_chose_survives_the_routers_title(env):
+    conv_id = env.client.post("/api/conversations", json={"message": "안녕하세요"}).json()["id"]
+    assert env.db.set_title(conv_id, "라우터 제목")
+    env.client.patch(f"/api/conversations/{conv_id}", json={"title": "내 이름"})
+    assert not env.db.set_title(conv_id, "또 다른 제목")
+    assert env.client.get(f"/api/conversations/{conv_id}").json()["title"] == "내 이름"
+
+
+def test_delete_forgets_only_what_this_conversation_taught(env):
+    souls = storage._get_soul_db()
+    conv_id = env.client.post("/api/conversations", json={"message": "q"}).json()["id"]
+    souls.add_memories("alice", "inc-a", [{"kind": "preference", "text": "이 대화에서"}], conv_id)
+    souls.add_memories("alice", "inc-a", [{"kind": "preference", "text": "다른 대화에서"}], "other")
+    assert env.other.delete(f"/api/conversations/{conv_id}").status_code == 404
+    assert len(souls.get_soul("alice", "inc-a")["memories"]) == 2
+    assert env.client.delete(f"/api/conversations/{conv_id}").status_code == 200
+    assert [m["text"] for m in souls.get_soul("alice", "inc-a")["memories"]] == ["다른 대화에서"]
+
+
 def test_delete_cancels_the_running_answer(env):
     class Running:
         cancelled = False

@@ -442,6 +442,8 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
             </>
           }
         />
+        {/* nginx serves this file name too, and it used to show the home. */}
+        <Route path="/index.html" element={<Navigate to="/" replace />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
       {/* The home/search workspace and conversations are app surfaces; the site footer lives on the introduce, blog and other reading pages. */}

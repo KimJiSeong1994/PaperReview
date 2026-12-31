@@ -58,6 +58,8 @@ export function useConversation(id: string, runOnLoad: boolean): ConversationSta
   const [streaming, setStreaming] = useState(false);
   const [liveStatus, setLiveStatus] = useState<string | null>(null);
   const [loadKey, setLoadKey] = useState(0);
+  // A name the user chose during an answer outranks the one that answer suggests.
+  const renamed = useRef(false);
   const streamRef = useRef<AbortController | null>(null);
   // One-shot: consumed by the first load that lands. A later re-run of the load
   // effect (fast refresh, reload) must never post a second bare run.
@@ -99,7 +101,7 @@ export function useConversation(id: string, runOnLoad: boolean): ConversationSta
       })),
       onDelta: text => patchLive(turn => ({ ...turn, content: turn.content + text })),
       onDone: done => {
-        if (done.title) setConversation(current => (current ? { ...current, title: done.title! } : current));
+        if (done.title && !renamed.current) setConversation(current => (current ? { ...current, title: done.title! } : current));
         patchLive(turn => ({ ...turn, id: done.turn_id || `done-${turn.seq}`, intent: done.intent, status: 'done' }));
         settle();
       },
@@ -167,7 +169,10 @@ export function useConversation(id: string, runOnLoad: boolean): ConversationSta
 
   const reload = useCallback(() => setLoadKey(key => key + 1), []);
 
-  const rename = useCallback((title: string) => setConversation(current => (current ? { ...current, title } : current)), []);
+  const rename = useCallback((title: string) => {
+    renamed.current = true;
+    setConversation(current => (current ? { ...current, title } : current));
+  }, []);
 
   return { conversation, turns, loadError, streaming, liveStatus, send, stop, retry, reload, rename };
 }

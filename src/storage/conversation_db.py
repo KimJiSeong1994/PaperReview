@@ -59,6 +59,11 @@ CREATE TABLE IF NOT EXISTS documents (
     created_at          TEXT NOT NULL,
     last_used_at        TEXT NOT NULL
 );
+-- Conversations the user named. A table of its own: a new column on conversations
+-- would break the positional INSERT of an older release after a rollback.
+CREATE TABLE IF NOT EXISTS named_conversations (
+    conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE
+);
 CREATE INDEX IF NOT EXISTS idx_documents_owner
     ON documents (username, account_incarnation, last_used_at DESC);
 CREATE INDEX IF NOT EXISTS idx_conversations_owner
@@ -428,39 +433,50 @@ class ConversationDB:
             finally:
                 conn.close()
 
-    def set_title(self, conversation_id: str, title: str) -> None:
-        """Replace the conversation title (the router's natural first-turn title)."""
+    def set_title(self, conversation_id: str, title: str) -> bool:
+        """Apply the router's title; False when the user has already named the conversation."""
         with self._lock:
             conn = self._connect()
             try:
-                conn.execute("UPDATE conversations SET title = ? WHERE id = ?", (title, conversation_id))
-                conn.commit()
-            finally:
-                conn.close()
-
-    def _change_owned(self, sql: str, params: Tuple[Any, ...]) -> bool:
-        with self._lock:
-            conn = self._connect()
-            try:
-                cur = conn.execute(sql, params)
+                cur = conn.execute(
+                    "UPDATE conversations SET title = ? WHERE id = ?"
+                    " AND id NOT IN (SELECT conversation_id FROM named_conversations)",
+                    (title, conversation_id),
+                )
                 conn.commit()
             finally:
                 conn.close()
         return cur.rowcount > 0
 
     def rename(self, conversation_id: str, title: str, username: str, incarnation: str) -> bool:
-        """Set the caller's own title; False when not theirs. Leaves ``updated_at`` (the list order) alone."""
-        return self._change_owned(
-            "UPDATE conversations SET title = ? WHERE id = ? AND username = ? AND account_incarnation = ?",
-            (title, conversation_id, username, incarnation),
-        )
+        """Set the caller's own title for good; False when not theirs. Leaves ``updated_at`` (the list order) alone."""
+        with self._lock:
+            conn = self._connect()
+            try:
+                cur = conn.execute(
+                    "UPDATE conversations SET title = ? WHERE id = ? AND username = ? AND account_incarnation = ?",
+                    (title, conversation_id, username, incarnation),
+                )
+                if cur.rowcount:
+                    conn.execute("INSERT OR IGNORE INTO named_conversations VALUES (?)", (conversation_id,))
+                conn.commit()
+            finally:
+                conn.close()
+        return cur.rowcount > 0
 
     def delete(self, conversation_id: str, username: str, incarnation: str) -> bool:
         """Permanently delete the caller's conversation and, by cascade, its turns."""
-        return self._change_owned(
-            "DELETE FROM conversations WHERE id = ? AND username = ? AND account_incarnation = ?",
-            (conversation_id, username, incarnation),
-        )
+        with self._lock:
+            conn = self._connect()
+            try:
+                cur = conn.execute(
+                    "DELETE FROM conversations WHERE id = ? AND username = ? AND account_incarnation = ?",
+                    (conversation_id, username, incarnation),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+        return cur.rowcount > 0
 
     def archive(self, conversation_id: str, username: str, incarnation: str) -> bool:
         """Hide a conversation from listings; False when not the caller's."""

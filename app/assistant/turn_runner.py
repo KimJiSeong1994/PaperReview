@@ -1586,7 +1586,8 @@ async def run_turn(
                 title = route["query"][:MAX_TITLE_CHARS].strip() or None
         if title:
             try:
-                db.set_title(conversation_id, title)
+                if not db.set_title(conversation_id, title):
+                    title = None  # the user's own name stays
             except Exception:
                 logger.exception("failed to set conversation title")
                 title = None

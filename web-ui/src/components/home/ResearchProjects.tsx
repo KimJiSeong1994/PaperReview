@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { deleteProject, saveProject, type Project, type ProjectBody, type ProjectLink } from '../../api/researchProjects';
 import { Link } from 'react-router-dom';
 import { Icon } from './HomeRow';
 import { categories, type Category } from './libraryConnections';
 import type { useProjects } from './useProjects';
 import './ResearchProjects.css';
+import { useModalDialog } from './useModalDialog';
 
 export type ProjectItems = Record<Category, { id: string; title: string }[]>;
 const titles = { history: '대화', saved: '저장 자료', reviews: '딥리뷰' };
@@ -24,7 +25,7 @@ interface Props {
 }
 
 export function ProjectDialog({ state, items, onSelect, loading, incomplete }: Props) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useModalDialog();
   const { projects, setProjects, setPicker } = state;
   const [editing, setEditing] = useState<Project>();
   const [form, setForm] = useState<ProjectBody | null>(null);
@@ -34,12 +35,10 @@ export function ProjectDialog({ state, items, onSelect, loading, incomplete }: P
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  useEffect(() => {
-    const dialog = ref.current!;
-    if (dialog.showModal) dialog.showModal();
-    else dialog.setAttribute('open', '');
-    return () => dialog.close?.();
-  }, []);
+
+  // Deleted conversations and papers stay listed in the project; do not count them once the lists are known.
+  const countOf = ({ entries }: Project) => loading || incomplete ? entries.length
+    : entries.filter(entry => items[entry.kind].some(item => item.id === entry.id)).length;
 
   function edit(project?: Project) {
     setEditing(project);
@@ -94,7 +93,7 @@ export function ProjectDialog({ state, items, onSelect, loading, incomplete }: P
           {projects.map(project => (
             <div className="project-option" key={project.id}>
               <button type="button" onClick={() => onSelect(project.id)}>
-                <strong>{project.name}</strong><small>{project.entries.length}건 · {project.goal || '목표 미작성'}</small>
+                <strong>{project.name}</strong><small>{countOf(project)}건 · {project.goal || '목표 미작성'}</small>
               </button>
               <button type="button" onClick={() => edit(project)} aria-label={project.name + ' 편집'}>편집</button>
             </div>

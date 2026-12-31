@@ -136,6 +136,7 @@ function MyPage({ onBack }: MyPageProps) {
   const handleCreateShare = useCallback(async () => {
     if (!bm.selectedBookmark || shareLoading) return;
     setShareLoading(true);
+    bm.setActionError('');
     try {
       const info = await createShareLink(bm.selectedBookmark.id);
       bm.setBookmarkDetail((prev: any) => prev?.id === bm.selectedBookmark?.id ? { ...prev, share: info } : prev);
@@ -172,6 +173,7 @@ function MyPage({ onBack }: MyPageProps) {
   const handleRevokeShare = useCallback(async () => {
     if (!bm.selectedBookmark || shareLoading) return;
     setShareLoading(true);
+    bm.setActionError('');
     try {
       await revokeShareLink(bm.selectedBookmark.id);
       bm.setBookmarkDetail((prev: any) => {

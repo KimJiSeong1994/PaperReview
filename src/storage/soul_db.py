@@ -245,6 +245,20 @@ class SoulDB:
                 conn.close()
         return added
 
+    def forget_conversation(self, username: str, incarnation: str, conversation_id: str) -> int:
+        """Delete what the assistant learned from one of the caller's conversations."""
+        with self._lock:
+            conn = self._connect()
+            try:
+                cur = conn.execute(
+                    "DELETE FROM memories WHERE source_conversation_id = ? AND username = ? AND account_incarnation = ?",
+                    (conversation_id, username, incarnation),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+        return cur.rowcount
+
     def touch_memories(self, username: str, incarnation: str, ids: List[str]) -> None:
         """Mark the caller's memories as just used (they were put into a prompt)."""
         if not ids:

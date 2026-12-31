@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from app.assistant import turn_runner
 from .deps.auth import AuthenticatedPrincipal, get_authenticated_principal
 from .deps.middleware import limiter
+from .deps import storage
 from .deps.storage import _get_conversation_db
 from src.storage.conversation_db import CANCELLED_TEXT
 
@@ -267,7 +268,9 @@ async def delete_conversation(
     conversation_id: str,
     principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
 ):
-    """Delete the caller's conversation with its turns. Saved papers and reviews stay."""
+    """Delete the caller's conversation, its turns and what was remembered from it. Saved papers and reviews stay."""
+    # First, so a failure here leaves the conversation in place to try again.
+    storage._get_soul_db().forget_conversation(principal.username, principal.account_incarnation, conversation_id)
     if not _get_conversation_db().delete(conversation_id, principal.username, principal.account_incarnation):
         raise HTTPException(status_code=404, detail="대화를 찾을 수 없습니다")
     running = _running_turns.pop(conversation_id, None)
