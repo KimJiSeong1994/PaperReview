@@ -78,9 +78,9 @@ function ConversationProbe() {
   return <p>{`conversation ${id} run=${String((location.state as { run?: boolean } | null)?.run)}`}</p>;
 }
 
-function routes() {
+function routes(state: unknown = null) {
   return (
-    <MemoryRouter initialEntries={['/']}>
+    <MemoryRouter initialEntries={[{ pathname: '/', state }]}>
       <Routes>
         <Route path="/" element={<SearchPage />} />
         <Route path="/c/:id" element={<ConversationProbe />} />
@@ -97,6 +97,7 @@ describe('homepage landing content', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     authState.isAuthenticated = false;
+    sessionStorage.clear();
     window.scrollTo = vi.fn();
     vi.mocked(searchPapers).mockResolvedValue({ results: {}, total: 0 } as never);
     vi.mocked(createConversation).mockResolvedValue({ id: 'conv-1', title: 't', turn_id: 'turn-1' });
@@ -138,6 +139,66 @@ describe('homepage landing content', () => {
     expect(screen.getByText('conversation conv-1 run=true')).toBeTruthy();
   });
 
+  it('recovers the signed-in home draft and source on 401 without starting a direct search', async () => {
+    vi.stubGlobal('localStorage', window.sessionStorage);
+    authState.isAuthenticated = true;
+    const key = 'jh.composerDraft:home:member:alice';
+    const reference = { kind: 'review', id: 'r4', title: '비교할 리뷰' };
+    try {
+      localStorage.setItem('username', 'alice');
+      sessionStorage.setItem(key, '복구할 질문');
+      sessionStorage.setItem(key + ':source', JSON.stringify(reference));
+      vi.mocked(createConversation).mockImplementationOnce(async () => {
+        localStorage.removeItem('username');
+        throw { response: { status: 401 } };
+      });
+      renderHome();
+      await act(async () => {
+        fireEvent.keyDown(screen.getByRole('textbox', { name: '논문 검색' }), { key: 'Enter' });
+      });
+      expect(createConversation).toHaveBeenCalledWith('복구할 질문', reference);
+      expect(sessionStorage.getItem(key)).toBe('복구할 질문');
+      expect(JSON.parse(sessionStorage.getItem(key + ':source')!)).toEqual(reference);
+      expect(searchPapers).not.toHaveBeenCalled();
+    } finally {
+      sessionStorage.clear();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('creates only one conversation during a pending double submit', async () => {
+    authState.isAuthenticated = true;
+    let finish!: (v: Awaited<ReturnType<typeof createConversation>>) => void;
+    vi.mocked(createConversation).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    renderHome();
+    const box = screen.getByRole('textbox', { name: '논문 검색' });
+    fireEvent.change(box, { target: { value: '같은 질문' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(createConversation).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: '대화 여는 중' })).toBeDisabled();
+    await act(async () => finish({ id: 'only', title: '대화', turn_id: 'first' }));
+    expect(screen.getByText('conversation only run=true')).toBeTruthy();
+  });
+
+  it('ignores a delayed create after leaving the home screen', async () => {
+    authState.isAuthenticated = true;
+    let finish!: (v: Awaited<ReturnType<typeof createConversation>>) => void;
+    vi.mocked(createConversation).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    render(<MemoryRouter initialEntries={['/']}><Routes>
+      <Route path="/" element={<SearchPage />} />
+      <Route path="/blog" element={<p>글 목록</p>} />
+      <Route path="/c/:id" element={<ConversationProbe />} />
+    </Routes></MemoryRouter>);
+    const box = screen.getByRole('textbox', { name: '논문 검색' });
+    fireEvent.change(box, { target: { value: '느린 응답' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    fireEvent.click(screen.getAllByRole('link', { name: '블로그' })[0]);
+    expect(await screen.findByText('글 목록')).toBeVisible();
+    await act(async () => finish({ id: 'late', title: '대화', turn_id: 'first' }));
+    expect(screen.getByText('글 목록')).toBeVisible();
+  });
+
   it('falls back to the direct results search when the conversation cannot be created', async () => {
     authState.isAuthenticated = true;
     vi.mocked(createConversation).mockRejectedValueOnce(new Error('503'));
@@ -148,6 +209,21 @@ describe('homepage landing content', () => {
       fireEvent.keyDown(box, { key: 'Enter' });
     });
     expect(vi.mocked(searchPapers).mock.calls[0][0]).toMatchObject({ query: '그래프 신경망' });
+  });
+
+  it.each([
+    ['document', '보관 기간(30일)이 지났어요.', '보관 기간(30일)이 지났어요.'],
+    ['bookmark', 'Bookmark not found', '선택한 자료로 대화를 시작하지 못했어요. 자료를 다시 확인해 주세요.'],
+  ])('explains a lost %s and never searches for its question instead', async (kind, detail, message) => {
+    authState.isAuthenticated = true;
+    vi.mocked(createConversation).mockRejectedValueOnce({ response: { status: 404, data: { detail } } });
+    render(routes({ researchDraft: '핵심은?', researchRef: { kind, id: 'x', title: '자료' } }));
+    await act(async () => {
+      fireEvent.keyDown(screen.getByRole('textbox', { name: '논문 검색' }), { key: 'Enter' });
+    });
+    expect(createConversation).toHaveBeenCalledWith('핵심은?', { kind, id: 'x', title: '자료' });
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(searchPapers).not.toHaveBeenCalled();
   });
 
   it('submits the composer with Enter and keeps Shift+Enter for a new line', async () => {

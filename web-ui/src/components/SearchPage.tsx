@@ -24,6 +24,7 @@ import HomeWorkspace from './home/HomeWorkspace';
 import { rememberRecentSearch } from './home/recentSearches';
 import { useDeepReview } from '../hooks/useDeepReview';
 import { useAuth } from '../contexts/AuthContext';
+import { draftRecovery } from '../utils/restoreComposerDraft';
 import { generateApaCitation } from '../utils/citation';
 import { copyToClipboard } from '../utils/clipboard';
 import { openPaperViewer, viewerHrefForPaper } from '../utils/blogPaperReference';
@@ -132,7 +133,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
   const [selectedPapersForReview, setSelectedPapersForReview] = useState<Set<string>>(new Set());
   const {
     reviewSessionId, reviewStatus, reviewProgress, reviewReport,
-    verificationStats, startReview: startReviewHook, resetReview,
+    verificationStats, startReview: startReviewHook, resetReview, retryReport,
   } = useDeepReview();
   const [showReport, setShowReport] = useState(false);
   const [showToolsMenu, setShowToolsMenu] = useState(false);
@@ -165,6 +166,8 @@ function SearchPage({ header }: { header?: ReactNode }) {
   // Query guidance (non-academic query feedback)
   const [guidanceMessage, setGuidanceMessage] = useState<string | null>(null);
   const [guidanceSticky, setGuidanceSticky] = useState(false);
+  const openingRef = useRef<symbol | null>(null);
+  const [openingConversation, setOpeningConversation] = useState(false);
   const cleanupSearchTiming = useCallback((requestId: number) => {
     const timing = searchTimingsRef.current.get(requestId);
     if (!timing) return;
@@ -204,6 +207,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
   const [prevAuthenticated, setPrevAuthenticated] = useState(isAuthenticated);
   if (prevAuthenticated !== isAuthenticated) {
     setPrevAuthenticated(isAuthenticated);
+    setOpeningConversation(false);
     setPapers([]);
     setSelectedPaper(null);
     setGraphData(null);
@@ -279,6 +283,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
   // Keep render pure. Cancel work for the outgoing session at commit,
   // before a new user's UI can paint or a pending download can complete.
   useLayoutEffect(() => () => {
+    openingRef.current = null;
     invalidateSearchLifetime();
     posterPdfAbortRef.current?.abort();
   }, [invalidateSearchLifetime, isAuthenticated]);
@@ -730,19 +735,37 @@ function SearchPage({ header }: { header?: ReactNode }) {
       handleSearch(searchQuery, 'home');
       return;
     }
+    if (openingRef.current) return;
+    const attempt = Symbol('conversation');
+    openingRef.current = attempt;
+    setOpeningConversation(true);
+    const restoreDraft = draftRecovery(trimmed, reference);
     if (!reference) rememberRecentSearch(trimmed);
     try {
       const created = reference ? await createConversation(trimmed, reference) : await createConversation(trimmed);
+      if (openingRef.current !== attempt) return;
       trackConversationStart('home');
       navigate(`/c/${created.id}`, { state: { run: true } });
-    } catch {
+    } catch (error) {
+      if ((error as { response?: { status: number } }).response?.status === 401) {
+        restoreDraft();
+        return;
+      }
+      if (openingRef.current !== attempt) return;
       if (reference) {
+        restoreDraft();
+        const detail = reference.kind === 'document' && (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
         setGuidanceSticky(true);
-        setGuidanceMessage('선택한 자료로 대화를 시작하지 못했어요. 자료를 다시 확인해 주세요.');
+        setGuidanceMessage(typeof detail === 'string' ? detail : '선택한 자료로 대화를 시작하지 못했어요. 자료를 다시 확인해 주세요.');
         return;
       }
       // ponytail: any create failure falls back to the classic results page, so the home never dead-ends.
       handleSearch(trimmed, 'home');
+    } finally {
+      if (openingRef.current === attempt) {
+        openingRef.current = null;
+        setOpeningConversation(false);
+      }
     }
   };
 
@@ -957,6 +980,10 @@ function SearchPage({ header }: { header?: ReactNode }) {
       return;
     }
 
+    if (reviewStatus === 'reportError' || reviewStatus === 'reading') {
+      setShowReport(true);
+      return;
+    }
     if (reviewStatus === 'processing') {
       setGuidanceMessage('Deep Research가 진행 중입니다. 완료 후 다시 시도해주세요.');
       return;
@@ -1093,6 +1120,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
       <HomeWorkspace
         attemptedQuery={attemptedQuery}
         onSearch={startConversation}
+        busy={openingConversation}
         guidanceMessage={guidanceMessage}
         guidanceSticky={guidanceSticky}
         onQueryChange={() => setGuidanceMessage(null)}
@@ -1199,7 +1227,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
                         setShowToolsMenu(false);
                         handleStartDeepReview();
                       }}
-                      disabled={selectedPapersForReview.size === 0 || reviewStatus === 'processing'}
+                      disabled={selectedPapersForReview.size === 0 || ['processing', 'reading', 'reportError'].includes(reviewStatus)}
                     >
                       <svg
                         className="menu-item-icon"
@@ -1561,6 +1589,13 @@ function SearchPage({ header }: { header?: ReactNode }) {
                           {posterLoading ? 'Generating...' : posterHtml ? 'View Poster' : 'Generate Poster'}
                         </button>
                       </div>
+                    </div>
+                  )}
+                  {reviewStatus === 'reading' && <p role="status">{reviewProgress}</p>}
+                  {reviewStatus === 'reportError' && (
+                    <div className="review-error" role="alert">
+                      <p>{reviewProgress}</p>
+                      <button type="button" className="mypage-nav-btn" onClick={retryReport}>리포트 다시 불러오기</button>
                     </div>
                   )}
                   {reviewStatus === 'failed' && (

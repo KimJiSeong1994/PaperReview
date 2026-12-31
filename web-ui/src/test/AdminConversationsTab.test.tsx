@@ -157,7 +157,27 @@ describe('AdminConversationsTab — operational summary', () => {
     expect(fit).toHaveTextContent('62.5%');
     expect(fit).toHaveTextContent('확인 필요 포함87.5%');
     expect(fit).toHaveTextContent('충족 5 · 확인 필요 2 · 부적합 1');
-    expect(screen.getByText(/답변의 의미 정확도와 후속 인용 범위는 별도 평가가 필요합니다/)).toBeInTheDocument();
+    expect(screen.getByText(/답변의 의미 정확도/)).toBeInTheDocument();
+    const whole = screen.getByRole('region', { name: '전체 요청의 근거 범위' });
+    expect(whole).toHaveTextContent('80.0%');
+    expect(whole).toHaveTextContent('초록·본문 있음16 / 20편');
+    expect(whole).toHaveTextContent('답변 작성에 전달18 / 20편');
+    const mixed = screen.getByRole('region', { name: '혼합 비교 인용 충족률' });
+    expect(mixed).toHaveTextContent('60.0%');
+    expect(mixed).toHaveTextContent('기준 자료 인용 누락1건');
+    expect(mixed).toHaveTextContent('검색 논문 인용 누락2건');
+  });
+
+  it('does not display unrecorded comparison evidence as zero percent', async () => {
+    vi.mocked(fetchAdminConversationStats).mockResolvedValue(response({
+      ...CONVERSATIONS, comparison_evidence: undefined,
+    }));
+    renderTab();
+    await screen.findByRole('group', { name: '대화 운영 요약' });
+    fireEvent.click(disclosure('근거·조건 연속성'));
+    const whole = await screen.findByRole('region', { name: '전체 요청의 근거 범위' });
+    expect(whole).toHaveTextContent('기록 없음');
+    expect(whole).not.toHaveTextContent('0.0%');
   });
 
   it('uses the verifiable-claim denominator and exposes durable review outcomes', async () => {

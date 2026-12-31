@@ -19,9 +19,10 @@ import time
 from collections import deque
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from app.assistant.dialogue import Discussion, constraint_turns, user_excerpts
+from app.assistant.dialogue import Discussion, constraint_turns, user_excerpts, withdraws_all_conditions
 from app.assistant.documents import PRIVATE_ANSWER, PRIVATE_QUESTION
 from app.assistant.evidence import CitationStream
+from app.assistant.excerpts import comparison_conditions, excerpt
 from routers.deps.openai_client import get_openai_client
 from src.utils.llm_usage import record_llm_usage
 from src.storage.soul_db import normalize_memory, render_markdown, top_interests
@@ -141,12 +142,28 @@ _EXPLAIN_STYLE = (
 )
 _NO_ABSTRACT_RULE = (
     "- 초록·본문이 없는 논문(\"(초록 없음)\")은 제목에서 내용을 추측하지 말고 근거가 없다고 말하세요. "
-    "이런 논문은 제목·주제로만 인용하고, 방법이나 결과의 근거로 인용하지 마세요.\n"
+    "서지로만 제공된 논문은 ‘N번’처럼 대괄호 없이 가리키고, 방법이나 결과의 근거로 인용하지 마세요.\n"
+)
+_NUMBER_RULES = (
+    "- 수치는 측정 대상·분모·단위를 함께 확인하고 비율과 퍼센트포인트, 배수를 구분하세요. "
+    "‘ … ’는 일부가 생략된 표시입니다. 빠진 사실은 제공된 발췌에서 확인할 수 없다고 범위를 한정하세요.\n"
+)
+_COMPARISON_RULES = (
+    "- 성능 차이나 우열을 말할 때 각 비교군의 구체적인 방법명을 처음 한 번은 원문과 함께 쓰세요. "
+    "검색 방식, 모델 버전, 평가 집단처럼 결론의 범위를 정하는 한정어를 생략하거나 더 넓은 명칭으로 바꾸지 마세요.\n"
+    "- ‘비교 조건 원문’은 앞선 초록의 일부로 독립 근거가 아닙니다. 답하기 전에 각 논문의 방법명, "
+    "처리·저장한 정보의 종류, 실제 평가한 표본과 대조군을 원문과 맞추세요. "
+    "무엇을 대상으로 했는지 빠지면 결론이 달라지는 수식어는 한국어로 옮길 때도 보존하세요.\n"
+    "- 비교 항목마다 각 자료에 명시된 사실을 출처별로 먼저 확인하세요. 두 자료 모두에 근거가 있을 때만 "
+    "공통점이나 차이로 단정하세요. 한쪽에만 나온 절차나 수치는 다른 쪽을 ‘미확인’으로 구분하세요. "
+    "미보고는 미실시나 차이의 증거가 아닙니다. 근거가 없는 자료 번호를 한 문장에 묶어 인용하지 마세요.\n"
 )
 _GROUNDING_RULES = (
     "- 논문 제목은 원문 그대로 쓰고 따옴표로 감싸지 마세요. 근거 논문은 [n] 으로 인용하세요.\n"
     "- 초록·본문에 없는 수치나 사실은 절대 지어내지 마세요.\n"
+    + _NUMBER_RULES
     + _NO_ABSTRACT_RULE
+    + _COMPARISON_RULES
     + _OFFER_RULE
     + _PROFILE_LINK_RULE
     + _LANGUAGE_RULE
@@ -207,7 +224,7 @@ _EXPLAIN_PROMPT = (
     "③ 한계·의의. 문단마다 2–4문장, [n] 인용은 문단마다 한 번만.\n"
     "- 마지막 줄은 다음 단계 한 문장.\n"
     "- 글자 수 예산: 논문 제목을 뺀 본문 700자 이내. 굵게나 소제목은 쓰지 마세요.\n"
-    "- <paper_text> 는 본문의 일부 구간만 담고 있습니다. 거기에도 초록에도 없는 수치·표·실험은 없다고 말하세요.\n"
+    "- <paper_text> 는 본문의 일부 구간만 담고 있습니다. 수치·표·실험을 찾지 못하면 제공된 자료에서 확인할 수 없다고 말하세요.\n"
     "- 직전 답변과 같은 문장을 반복하지 마세요.\n"
     + _EXPLAIN_STYLE
     + _GROUNDING_RULES
@@ -242,7 +259,9 @@ _ANSWER_PROMPT = (
     "3. 빈 줄 후 다음 단계 한 문장(후속 질문 또는 \"…로 더 찾아볼까요?\").\n"
     "- 글자 수 예산: 논문 제목을 뺀 본문 전체 200자 이내.\n"
     "- 일반 배경지식은 \"일반적으로 알려진 바로는\"으로 시작하는 항목에만 쓰고, 절대 [n] 을 붙이지 마세요.\n"
+    + _NUMBER_RULES
     + _NO_ABSTRACT_RULE
+    + _COMPARISON_RULES
     + _OFFER_RULE
     + _LANGUAGE_RULE
     + "- 직전 어시스턴트 답변과 같은 요지·문장을 반복하지 마세요. 새로 말할 정보가 없으면 한 문장으로 그렇게 말하고 "
@@ -268,15 +287,27 @@ def _latest_search_block(turns: List[Dict[str, Any]]) -> Optional[Dict[str, Any]
 
 
 def _paper_list(
-    papers: List[Dict[str, Any]], limit: int, abstract_chars: int, indices: Optional[List[int]] = None
+    papers: List[Dict[str, Any]], limit: int, abstract_chars: int, indices: Optional[List[int]] = None,
+    *, question: str = "", conditions: Optional[list[dict]] = None,
 ) -> str:
     """Render ``[n] title (year, venue)\\nabstract`` entries; *indices* (1-based) picks specific papers."""
     picked = [(i, papers[i - 1]) for i in indices] if indices else list(enumerate(papers[:limit], start=1))
     lines = []
+    material = []
     for i, p in picked:
-        abstract = excerpt(p.get("abstract") or p.get("summary") or "", abstract_chars) or "(초록 없음)"
+        abstract = excerpt(p.get("abstract") or p.get("summary") or "", abstract_chars, question=question) or "(초록 없음)"
         meta = ", ".join(str(x) for x in (p.get("year") or "연도 미상", p.get("venue")) if x)
-        lines.append(f"[{i}] {one_line_title(p)} ({meta})\n{as_data(abstract)}")
+        title = one_line_title(p)
+        lines.append(f"[{i}] {title} ({meta})\n{as_data(abstract)}")
+        if conditions is not None and p.get("abstract"):
+            material.append((i, title, abstract))
+    if conditions is not None and material:
+        selected = comparison_conditions(material, question)
+        conditions.extend(selected)
+        if selected:
+            lines.append("비교 조건 원문 (위 초록의 발췌)\n" + "\n".join(
+                f"{row['rank']}번 · {row['text']}" for row in selected
+            ))
     return "\n\n".join(lines)
 
 
@@ -296,16 +327,17 @@ def one_line_title(paper: Dict[str, Any]) -> str:
     return as_data(_one_paragraph(paper.get("title")))[:200]
 
 
-def excerpt(text: str, cap: int) -> str:
-    """Whole *text* up to *cap* chars; longer text keeps its head and tail, where results usually sit."""
-    text = str(text or "").strip()
-    if len(text) <= cap:
-        return text
-    half = cap // 2
-    return f"{text[:half].rstrip()} … {text[-half:].lstrip()}"
-
-
 _ORDINALS = {"첫": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9, "열": 10}
+# Strip metric cutoffs and measured quantities only from the rank parser.
+# Otherwise Korean particles turn "Hit@5와" into paper 5, and "3번에서
+# 20%" into a range. A following explicit paper reference stays visible.
+_MEASUREMENT = re.compile(
+    r"(?:[@＠]|(?<![a-z0-9])(?:top\s*[-–]?|f-?|k\s*=))\s*\d+"
+    # Keep the entire suffix in "Recall@5, 1, 2, 3번". Never eat just part of that list.
+    r"(?:(?:\s*[,，/~–-]\s*\d+)++(?!\s*(?:번|부터)))?"
+    r"|(?<![\d.])\d+(?:\.\d+)?(?:\s*[-~–]\s*\d+(?:\.\d+)?)?\s*(?:[%％]|퍼센트|문항|점|배|건|쪽|회)",
+    re.I,
+)
 _RANGE = re.compile(r"(?<![\d.])(\d{1,2})\s*번?\s*(?:부터|~|-|–|에서)\s*(\d{1,2})(?![\d.])\s*번?(?:\s*까지)?")
 _LISTED = re.compile(r"(?<![\d.])(\d{1,3})(?=\s*(?:번(?!호)|[,，](?=\s*\d{1,2}(?!\d))|와|과|랑|이랑|하고|및))")
 _ENGLISH_REF = re.compile(r"\bpaper\s*#?\s*(\d{1,3})\b|#(\d{1,3})\b", re.I)
@@ -314,6 +346,7 @@ _ORDINAL_REF = re.compile(r"(첫|두|세|네|다섯|여섯|일곱|여덟|아홉|
 
 def paper_numbers(message: str) -> List[int]:
     """Every result number the message names: "N번", ranges, lists, ordinals, "paper N" — in order, deduped."""
+    message = _MEASUREMENT.sub("_", message)
     found: List[int] = []
     for a, b in _RANGE.findall(message):
         lo, hi = sorted((int(a), int(b)))
@@ -352,6 +385,17 @@ _CITED = re.compile(r"(?<![!\\])\[(\d{1,3})\](?!\()")
 _SYNTHESIS_ASK = re.compile(r"논문들|결과들|전체|종합|요지|정리")
 
 
+_ALL_RESULTS = re.compile(
+    r"(?:결과들?|논문들?|목록|\d{1,2}\s*편)(?:을|를)?\s*(?:전체|전부|모두)|(?:전체|모든)\s*(?:검색\s*)?(?:논문|결과|목록)"
+    r"|^(?:전체|전부)(?:를)?\s*(?:비교|분석|요약|정리|종합)"
+    r"|\b(?:all|every|entire)\s+(?:the\s+)?(?:search\s+)?(?:results?|papers?|list)\b", re.I
+)
+_MIXED_PAIR = re.compile(
+    r"(?<![가-힣])(?:(?:그|이)\s*둘|둘\s*중|(?:그|이|앞의|위의|앞서 본|방금 비교한)\s*두\s*(?:후보|자료|논문|방법|연구|접근법))"
+    r"|\b(?:the two|both of them|those two)\b", re.I
+)
+
+
 def answer_refs(message: str, history: List[Dict[str, Any]], papers: List[Dict[str, Any]]) -> List[int]:
     """Resolve explicit ranks before title heads, and only then anaphora."""
     numbers = paper_numbers(message)
@@ -376,7 +420,7 @@ def answer_refs(message: str, history: List[Dict[str, Any]], papers: List[Dict[s
 
 def _discussion_papers(history: List[Dict[str, Any]]) -> List[int]:
     """Last discussed set, including any requested papers the comparison omitted."""
-    if {"bookmark_refs", "document_ref"} & _previous_blocks(history).keys():
+    if {"bookmark_refs", "review_ref", "document_ref"} & _previous_blocks(history).keys():
         return []
     content = re.sub(r"```.*?```|`[^`\n]*`", "", _last_assistant(history), flags=re.S)
     cited = list(dict.fromkeys(int(n) for n in _CITED.findall(content)))
@@ -572,7 +616,7 @@ async def check_fit(message: str, constraints: str, query: str, papers: List[Dic
     try:
         listing = "\n\n".join(
             f"[{i}] {one_line_title(p)} ({p.get('year') or '연도 미상'})\n"
-            f"{as_data(excerpt(p.get('abstract') or p.get('summary') or '', FIT_ABSTRACT_CHARS)) or '(초록 없음)'}"
+            f"{as_data(excerpt(p.get('abstract') or p.get('summary') or '', FIT_ABSTRACT_CHARS, question=message)) or '(초록 없음)'}"
             for i, p in enumerate(top, start=1)
         )
         request = f"메시지: {as_data(message)}\n"
@@ -886,6 +930,11 @@ def precheck_route(
         return finalize_route(
             {"action": "search", "query": query, "lead": "관련 논문을 찾아 근거와 함께 답해 볼게요."}, message, papers, bookmarks
         )
+    if (papers and _ALL_RESULTS.search(message) and not paper_numbers(message)
+            and not _NEW_LOOKUP.search(message) and not _FOLLOWUP_FILTER.search(message)):
+        route = finalize_route({"action": "answer"}, message, papers)
+        route.update(scope="results", answer_refs=[], explicit_all=True)
+        return route
     if resume := _resume_answer(message, Discussion.restore(history, paper_numbers), papers):
         return resume
     refs = answer_refs(message, history, papers) if papers else []
@@ -995,6 +1044,8 @@ async def route_turn(
         if any(not 1 <= i <= len(papers) for i in explicit):
             return _clarify_results(f"결과는 {len(papers)}편이에요. 1–{len(papers)}번 중에서 골라 주세요.", message, papers)
         route["answer_refs"] = explicit
+    elif scope == "comparison" and state.mixed:
+        route["resume_mixed"] = True
     elif scope:
         refs = state.resolve(scope, data.get("paper_indices"), len(papers))
         if refs is None:
@@ -1214,7 +1265,8 @@ async def stream_llm(messages: List[Dict[str, str]], emit: Emit) -> str:
 
 async def _speak(
     messages: List[Dict[str, str]], fallback: str, emit: Emit, *,
-    allowed: Optional[Sequence[str]] = None, required: Sequence[int] = (),
+    allowed: Optional[Sequence[str]] = None, required: Sequence[int | str] = (),
+    metadata_only: Sequence[int] = (),
 ) -> tuple:
     """Stream checked text. A partial reply must remain retryable, never a completed fallback."""
     parts = []
@@ -1223,7 +1275,7 @@ async def _speak(
         parts.append(text)
         emit({"delta": text})
 
-    guard = CitationStream(publish, allowed, required) if allowed is not None else None
+    guard = CitationStream(publish, allowed, required, metadata_only=metadata_only) if allowed is not None else None
 
     def receive(event: dict) -> None:
         if guard is None:
@@ -1488,6 +1540,38 @@ def _without_document_exchanges(history: List[Dict[str, Any]]) -> List[Dict[str,
     return masked
 
 
+def _document_history(history: list[dict], document_id: str) -> list[dict]:
+    """Restrict the document writer to the consecutive exchanges for this same PDF."""
+    start = len(history)
+    while start >= 2:
+        question, answer = history[start - 2:start]
+        if (question["role"] != "user" or answer["role"] != "assistant"
+                or not any(b.get("type") == "document_ref" and b.get("id") == document_id
+                           for b in answer.get("blocks") or [])):
+            break
+        start -= 2
+    return history[start:]
+
+
+def _reopen_comparison(state: Discussion, history: list[dict], principal: Any) -> dict:
+    """Re-resolve the pinned ID and the latest search anchor on every follow-up."""
+    from fastapi import HTTPException
+    from routers.conversations import _resolve_research_ref, _stored_research_ref
+
+    mixed = state.mixed
+    if not mixed:
+        raise _TurnError("이전에 비교한 자료와 논문을 다시 선택해 주세요.")
+    request = next((turn for turn in history if turn.get("seq") == mixed.request_seq), None)
+    try:
+        ref = _stored_research_ref(request) if request else None
+        if (ref and ref.search_seq == state.search_seq and ref.id == mixed.source_id
+                and ref.kind == mixed.kind and tuple(ref.paper_indices or ()) == mixed.ranks):
+            return _resolve_research_ref(ref, principal, history)
+    except HTTPException as exc:
+        raise _TurnError("이전에 비교한 자료를 열 수 없습니다. 자료와 논문을 다시 선택해 주세요.") from exc
+    raise _TurnError("이전에 비교한 자료와 논문을 다시 선택해 주세요.")
+
+
 async def run_turn(
     db: Any, conversation_id: str, turn_id: str, principal: Any, turns: List[Dict[str, Any]], emit: Emit,
     *, research_ref: Optional[Dict[str, Any]] = None, private: bool = False,
@@ -1526,6 +1610,46 @@ async def run_turn(
         bookmarks = [] if research_ref else load_owned_bookmarks(principal)
         state = Discussion.restore(history, paper_numbers)
         user_seq = turns[-1].get("seq", len(turns))
+        inherited = False
+        mixed_constraints = state.constraints
+        # A PDF stays pinned between turns. A direct reference to the same pair
+        # may carry over ranks, never an explicit new rank, a new document or a search.
+        pair = (state.mixed and _MIXED_PAIR.search(message) and not paper_numbers(message)
+                and not _NEW_LOOKUP.search(message) and not _FOLLOWUP_FILTER.search(message)
+                and not _ALL_RESULTS.search(message))
+        if (pair and research_ref and research_ref["kind"] == state.mixed.kind == "document"
+                and research_ref["id"] == state.mixed.source_id and len(state.mixed.ranks) == 1
+                and not research_ref.get("search") and not research_ref.get("paper_indices")
+                and not re.search(r"(?:PDF|원고|문서|본문)(?:에서)?만|그\s*둘\s*(?:대신|말고)", message, re.I)):
+            # The just-resolved PDF already passed the server's ownership and expiry checks.
+            research_ref = {**research_ref, "paper_indices": list(state.mixed.ranks)}
+            inherited = True
+        if not research_ref:
+            route = precheck_route(message, history, latest_papers, bookmarks)
+            if pair and (not route or route["action"] == "answer"):
+                if len(state.mixed.ranks) != 1:
+                    route = _clarify_results("앞서 세 개 이상의 자료를 비교했어요. 어떤 두 자료를 볼까요?", message, latest_papers)
+                else:
+                    route = {"resume_mixed": True}
+            elif route is None or (route["action"] == "answer" and not (
+                route.get("resuming") or route.get("explicit_all") or paper_numbers(message)
+            )):
+                route = await route_turn(
+                    history, message, latest_papers, memory, bookmarks,
+                    state=state, user_seq=user_seq, fallback=route,
+                )
+            if route.get("resume_mixed"):
+                # A missing document pin is a deliberate detach. Never resend
+                # private page text merely because a pronoun matched the last pair.
+                if state.mixed and state.mixed.kind == "document":
+                    route = _clarify_results(
+                        "이전 비교에 사용한 PDF가 지금은 선택되지 않았어요. 내 자료에서 PDF를 다시 선택하고 "
+                        "함께 비교할 논문 번호를 넣어 주세요.", message, latest_papers,
+                    )
+                else:
+                    research_ref = _reopen_comparison(state, history, principal)
+                    mixed_constraints = route.get("constraint_turns", state.constraints)
+                    inherited = True
         if research_ref and research_ref["kind"] == "bookmark":
             exact = research_ref["bookmark"]
             bookmarks = [exact]
@@ -1543,25 +1667,27 @@ async def run_turn(
         elif research_ref and research_ref["kind"] == "document" and not research_ref["search"]:
             route = {
                 "action": "answer_from_document", "tool": "answer_from_document",
-                "document": research_ref["document"], "document_history": turns[:-1], "lead": "", "title": None,
+                "document": research_ref["document"], "lead": "", "title": None,
+                "document_history": _document_history(turns[:-1], research_ref["id"]),
             }
         elif research_ref and research_ref["kind"] == "document":
             # "관련 논문 찾기": words in the paper's title must not pick another tool.
             route = await route_turn([], message, [], memory, state=Discussion(), user_seq=user_seq)
             if route["action"] != "search":
                 route = finalize_route({"action": "search"}, message, [])
-        else:
-            route = precheck_route(message, history, latest_papers, bookmarks)
-        # Explicit ranks and tool commands are cheap and unambiguous. Resolve
-        # implicit content questions semantically, retaining the local fallback.
-        implicit = route and route["action"] == "answer" and not (
-            route.get("resuming") or paper_numbers(message)
-        )
-        if route is None or implicit:
-            route = await route_turn(
-                history, message, latest_papers, memory, bookmarks,
-                state=state, user_seq=user_seq, fallback=route,
-            )
+        if research_ref and research_ref.get("paper_indices"):
+            route["paper_indices"] = research_ref["paper_indices"]
+            route["inherited"] = inherited
+            route["mixed_request_seq"] = state.mixed.request_seq if inherited else user_seq
+            if mixed_constraints == state.constraints and withdraws_all_conditions(message):
+                mixed_constraints = ()
+            route["constraint_turns"] = mixed_constraints
+            # Only the explicitly selected PDF may recover its private questions.
+            visible = history
+            same_pdf = route.get("document_history")
+            if same_pdf:
+                visible = [*history[:-len(same_pdf)], *same_pdf]
+            route["mixed_context"] = state.mixed_context(visible, route["mixed_request_seq"], mixed_constraints)
         if route["action"] == "answer":
             route.setdefault("constraint_turns", state.constraints)
             retired = tuple(set(state.constraints) - set(route["constraint_turns"]))
@@ -1637,7 +1763,10 @@ async def run_turn(
     try:
         answer_context = None
         if status == "done":
-            if latest and (intent == "answer" or (intent == "clarify" and route.get("pending"))):
+            if route.get("mixed_request_seq"):
+                answer_context = {"mixed_request_seq": route["mixed_request_seq"],
+                                  "constraints": route["constraint_turns"]}
+            elif latest and (intent == "answer" or (intent == "clarify" and route.get("pending"))):
                 answer_context = state.advance(route, user_seq)
             elif intent in ("search", "chat") and "constraint_turns" in route:
                 # A new result set cannot inherit an old paper selection.

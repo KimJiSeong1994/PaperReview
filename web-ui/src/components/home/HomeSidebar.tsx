@@ -25,6 +25,7 @@ interface HomeSidebarProps {
   /** The home already fetches these; given here, the sidebar skips its own request. */
   reviewSessions?: ReviewSessionSummary[];
   conversationList?: ConversationSummary[];
+  homeHistory?: 'loading' | 'error' | 'ready';
   sampleLinks?: ReactNode;
 }
 
@@ -69,6 +70,7 @@ function HomeSidebar({
   activeConversationTitle,
   reviewSessions: givenSessions,
   conversationList,
+  homeHistory,
   sampleLinks,
 }: HomeSidebarProps) {
   const { isAuthenticated, userRole, setShowLoginModal, logout } = useAuth();
@@ -87,10 +89,11 @@ function HomeSidebar({
   const newButtonRef = useRef<HTMLButtonElement | null>(null);
   const now = useMemo(() => new Date(), []);
 
+  const fetchThreads = conversationList === undefined;
   useEffect(() => {
     if (!isAuthenticated) return undefined;
     const controller = new AbortController();
-    if (!conversationList) fetchMyConversations(20, controller.signal)
+    if (fetchThreads) fetchMyConversations(20, controller.signal)
       .then(list => { if (!controller.signal.aborted) setConversations(list); })
       .catch(() => { /* recent searches stand in */ });
     if (fetchSessions) {
@@ -103,7 +106,7 @@ function HomeSidebar({
       .then(response => { if (!controller.signal.aborted) setCurricula((response.curricula ?? []).filter(course => !course.is_preset)); })
       .catch(() => { /* empty state */ });
     return () => controller.abort();
-  }, [isAuthenticated, fetchSessions, conversationList]);
+  }, [isAuthenticated, fetchSessions, fetchThreads]);
 
   const closeDrawer = () => {
     setDrawerOpen(false);
@@ -219,12 +222,14 @@ function HomeSidebar({
               <Link to="/mypage?library=saved" onClick={() => setDrawerOpen(false)}><Icon name="bookmark" />저장한 논문</Link>
             </>}
             <Link to="/blog"><Icon name="book" />블로그</Link>
-            {(activeConversationId || conversationList) && <Link to="/ko/introduce/"><Icon name="info" />서비스 소개</Link>}
+            {(activeConversationId || (conversationList && !homeHistory)) && <Link to="/ko/introduce/"><Icon name="info" />서비스 소개</Link>}
             {userRole === 'admin' && isAuthenticated && <Link to="/admin"><Icon name="user" />관리자</Link>}
           </div>
           {sampleLinks}
           {isAuthenticated && grouped.length === 0 && (
-            <p className="home-empty">아직 기록이 없어요. 첫 질문이 여기에 쌓입니다. <kbd>/</kbd> 키로 입력창에 바로 갈 수 있어요.</p>
+            <p className="home-empty">{homeHistory === 'loading' ? '기록을 불러오는 중…'
+              : homeHistory === 'error' ? '일부 기록을 불러오지 못했어요.'
+              : <>아직 기록이 없어요. 첫 질문이 여기에 쌓입니다. <kbd>/</kbd> 키로 입력창에 바로 갈 수 있어요.</>}</p>
           )}
           {isAuthenticated && grouped.map(([group, items]) => (
             <section key={group}>
@@ -256,7 +261,7 @@ function HomeSidebar({
                     lead={<Icon name="course" />}
                     label={course.name}
                     meta={`커리큘럼 · ${course.total_papers}편`}
-                    to="/curriculum"
+                    to={`/curriculum?course=${encodeURIComponent(course.id)}`}
                     onClick={() => setDrawerOpen(false)}
                     arrow={false}
                   />

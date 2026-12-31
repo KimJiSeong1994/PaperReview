@@ -410,8 +410,8 @@
   grid-template-areas:
     "head ."
     "ask aside"
-    "rows aside"
     "continue aside"
+    "rows aside"
     "disclaimer aside";
   grid-template-rows: auto auto auto auto 1fr;
   justify-content: center;
@@ -665,7 +665,7 @@
 @media (max-width: 1100px) {
   .home-main-inner {
     grid-template-columns: minmax(0, 720px);
-    grid-template-areas: "head" "ask" "rows" "continue" "aside" "disclaimer";
+    grid-template-areas: "head" "ask" "continue" "rows" "aside" "disclaimer";
     grid-template-rows: none;
   }
 

@@ -55,6 +55,14 @@ def test_audit_counts_only_explicit_evidence_relationships() -> None:
         "numeric_citation_identifier_in_range_count": 2,
         "bookmark_citation_identifier_count": 2,
         "bookmark_citation_identifier_valid_count": 1,
+        "review_citation_identifier_count": 0,
+        "review_citation_identifier_valid_count": 0,
+        "page_citation_identifier_count": 0,
+        "page_citation_identifier_in_range_count": 0,
+        "mixed_comparison_count": 0,
+        "mixed_comparison_with_all_sources_cited_count": 0,
+        "whole_result_answer_count": 0,
+        "whole_result_answer_with_all_ranks_supplied_count": 0,
         "answers_with_source_evidence_count": 2,
         "answers_with_any_valid_citation_count": 2,
         "valid_numeric_citation_identifier_count": 2,
@@ -65,6 +73,10 @@ def test_audit_counts_only_explicit_evidence_relationships() -> None:
     assert result["rates"] == {
         "numeric_citation_identifiers_in_range": {"count": 2, "denominator": 3, "ratio": 0.666667},
         "bookmark_citation_identifiers_valid": {"count": 1, "denominator": 2, "ratio": 0.5},
+        "review_citation_identifiers_valid": {"count": 0, "denominator": 0, "ratio": None},
+        "page_citation_identifiers_in_range": {"count": 0, "denominator": 0, "ratio": None},
+        "mixed_comparisons_with_all_sources_cited": {"count": 0, "denominator": 0, "ratio": None},
+        "whole_result_answers_with_all_ranks_supplied": {"count": 0, "denominator": 0, "ratio": None},
         "evidence_answers_with_valid_citations": {"count": 2, "denominator": 2, "ratio": 1.0},
         "valid_numeric_citations_with_abstract_or_summary": {"count": 2, "denominator": 2, "ratio": 1.0},
         "explicit_numbered_question_identifiers_cited": {"count": 1, "denominator": 2, "ratio": 0.5},
@@ -81,6 +93,32 @@ def test_bookmark_citations_are_valid_only_against_the_same_turn() -> None:
     metrics = audit_conversations([conversation])["metrics"]
     assert metrics["bookmark_citation_identifier_count"] == 2
     assert metrics["bookmark_citation_identifier_valid_count"] == 1
+
+
+def test_mixed_and_whole_scope_metrics_grade_answer_inputs_and_citations_without_content():
+    scope = {"type": "evidence_scope", "scope": "selection", "paper_indices": [2]}
+    review = {"type": "review_ref", "session_id": "secret"}
+    document = {"type": "document_ref", "id": "secret", "read_pages": 2, "partial_page": 3}
+    turns = [
+        {"role": "assistant", "intent": "search", "content": "검색", "blocks": [
+            {"type": "search_results", "papers": [paper("A", "초록"), paper("B", "초록")]},
+        ]},
+        {"role": "assistant", "intent": "answer_from_review", "content": "근거 [R1] [2]", "blocks": [review, scope]},
+        {"role": "assistant", "intent": "answer_from_review", "content": "틀림 [R2] [2]", "blocks": [review, scope]},
+        {"role": "assistant", "intent": "answer_from_document", "content": "본문 [P3] [2]", "blocks": [document, scope]},
+        {"role": "assistant", "intent": "answer_from_document", "content": "범위 밖 [P4] [2]", "blocks": [document, scope]},
+        {"role": "assistant", "intent": "answer", "content": "일부", "blocks": [{**scope, "scope": "all"}]},
+        {"role": "assistant", "intent": "answer", "content": "전체", "blocks": [
+            {**scope, "scope": "all", "paper_indices": [1, 2]},
+        ]},
+    ]
+    result = audit_conversations([{"turns": turns}])
+    rates = result["rates"]
+    assert rates["review_citation_identifiers_valid"]["ratio"] == .5
+    assert rates["page_citation_identifiers_in_range"]["ratio"] == .5
+    assert rates["mixed_comparisons_with_all_sources_cited"] == {"count": 2, "denominator": 4, "ratio": .5}
+    assert rates["whole_result_answers_with_all_ranks_supplied"]["ratio"] == .5
+    assert "secret" not in json.dumps(result)
 
 
 def test_loads_a_single_object_or_list_and_rejects_raw_turn_lists(tmp_path: Path) -> None:

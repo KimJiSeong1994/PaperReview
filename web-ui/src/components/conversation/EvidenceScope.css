@@ -1,0 +1,47 @@
+.answer-scope .scope-condition-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 5px;
+  color: var(--ws-jade);
+}
+.scope-condition-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.scope-conditions { flex: 1 1 100%; min-width: 0; padding: 4px 0 12px; }
+.scope-conditions > p { margin: 0 0 8px; word-break: keep-all; }
+.scope-conditions ol {
+  max-height: min(46dvh, 420px);
+  overflow-y: auto;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  scrollbar-width: thin;
+}
+.scope-conditions li { padding-bottom: 12px; border-top: var(--home-line); }
+.scope-conditions li:last-child { padding-bottom: 2px; }
+.scope-conditions button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 9px;
+  align-items: center;
+  width: 100%;
+  padding-block: 8px;
+  text-align: left;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.scope-conditions button b { color: var(--ws-jade); }
+.scope-conditions button span:first-of-type { color: var(--ws-ink); font-size: 14px; }
+.scope-conditions button:hover span:first-of-type { text-decoration: underline; }
+.scope-conditions button:focus-visible { outline-offset: -2px; }
+.scope-conditions blockquote { margin: 0; padding-left: 12px; border-left: 2px solid var(--ws-line); }
+.scope-conditions blockquote p {
+  color: var(--ws-body);
+  font-size: 14px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.scope-conditions blockquote p + p { margin-top: 8px; }
+@media (max-width: 760px) {
+  .answer-scope .scope-condition-toggle, .scope-conditions button { min-height: 44px; }
+}

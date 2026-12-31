@@ -2,13 +2,15 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { getReviewStatus, getReviewReport } from '../api/client';
 import type { VerificationStats } from '../api/client';
 
-type DeepReviewStatus = 'idle' | 'processing' | 'completed' | 'failed';
+type DeepReviewStatus = 'idle' | 'processing' | 'completed' | 'failed' | 'reading' | 'reportError';
 
 interface UseDeepReviewOptions {
   /** Called when the review completes. Receives session ID, report markdown, and verification stats. */
   onCompleted?: (sessionId: string, reportMarkdown: string, verificationStats?: VerificationStats) => void;
   /** Called when the review fails. */
   onFailed?: (error: string) => void;
+  /** The job completed. Only fetching the finished result has failed. */
+  onReportError?: () => void;
   /** Auto-reset delay in ms after completed/failed. 0 = no auto-reset. */
   autoResetDelay?: number;
   /**
@@ -19,10 +21,11 @@ interface UseDeepReviewOptions {
 }
 
 export function useDeepReview(options: UseDeepReviewOptions = {}) {
-  const { onCompleted, onFailed, onStatusError, autoResetDelay = 0 } = options;
+  const { onCompleted, onFailed, onReportError, onStatusError, autoResetDelay = 0 } = options;
 
   const [reviewSessionId, setReviewSessionId] = useState<string | null>(null);
   const [reviewStatus, setReviewStatus] = useState<DeepReviewStatus>('idle');
+  const completedStats = useRef<VerificationStats | undefined>(undefined);
   const [reviewProgress, setReviewProgress] = useState('');
   const [reviewReport, setReviewReport] = useState<string | null>(null);
   const [verificationStats, setVerificationStats] = useState<VerificationStats | null>(null);
@@ -30,14 +33,17 @@ export function useDeepReview(options: UseDeepReviewOptions = {}) {
   // Stable refs for callbacks to avoid re-creating the effect
   const onCompletedRef = useRef(onCompleted);
   const onFailedRef = useRef(onFailed);
+  const onReportErrorRef = useRef(onReportError);
   const onStatusErrorRef = useRef(onStatusError);
   useEffect(() => {
     onCompletedRef.current = onCompleted;
     onFailedRef.current = onFailed;
+    onReportErrorRef.current = onReportError;
     onStatusErrorRef.current = onStatusError;
-  }, [onCompleted, onFailed, onStatusError]);
+  }, [onCompleted, onFailed, onReportError, onStatusError]);
 
   const startReview = useCallback((sessionId: string) => {
+    completedStats.current = undefined;
     setReviewSessionId(sessionId);
     setReviewStatus('processing');
     setReviewProgress('Starting deep research...');
@@ -45,7 +51,15 @@ export function useDeepReview(options: UseDeepReviewOptions = {}) {
     setVerificationStats(null);
   }, []);
 
+  const retryReport = useCallback(() => {
+    if (reviewSessionId && reviewStatus === 'reportError') {
+      setReviewStatus('reading');
+      setReviewProgress('완료된 리포트를 불러오고 있습니다.');
+    }
+  }, [reviewSessionId, reviewStatus]);
+
   const resetReview = useCallback(() => {
+    completedStats.current = undefined;
     setReviewSessionId(null);
     setReviewStatus('idle');
     setReviewProgress('');
@@ -61,11 +75,28 @@ export function useDeepReview(options: UseDeepReviewOptions = {}) {
 
   // Poll review status
   useEffect(() => {
-    if (!reviewSessionId || reviewStatus !== 'processing') return;
+    if (!reviewSessionId || (reviewStatus !== 'processing' && reviewStatus !== 'reading')) return;
 
     let disposed = false;
     const startTime = Date.now();
     let timerRef: ReturnType<typeof setTimeout>;
+
+    const readReport = async () => {
+      try {
+        const report = await getReviewReport(reviewSessionId);
+        if (disposed) return;
+        const stats = report.verification_stats || completedStats.current || null;
+        setReviewReport(report.report_markdown);
+        setVerificationStats(stats);
+        setReviewStatus('completed');
+        onCompletedRef.current?.(reviewSessionId, report.report_markdown, stats ?? undefined);
+      } catch {
+        if (disposed) return;
+        setReviewStatus('reportError');
+        setReviewProgress('분석은 완료했지만 리포트를 불러오지 못했습니다.');
+        onReportErrorRef.current?.();
+      }
+    };
 
     const poll = async () => {
       try {
@@ -74,21 +105,8 @@ export function useDeepReview(options: UseDeepReviewOptions = {}) {
         setReviewProgress(status.progress || 'Analyzing papers...');
 
         if (status.status === 'completed') {
-          try {
-            const report = await getReviewReport(reviewSessionId);
-            if (disposed) return;
-            const stats = report.verification_stats || status.verification_stats || null;
-            setReviewReport(report.report_markdown);
-            setVerificationStats(stats);
-            setReviewStatus('completed');
-            onCompletedRef.current?.(reviewSessionId, report.report_markdown, stats ?? undefined);
-          } catch (err) {
-            if (disposed) return;
-            console.error('Failed to fetch review report:', err);
-            setReviewStatus('failed');
-            setReviewProgress('Analysis done but failed to fetch report');
-            onFailedRef.current?.('Failed to fetch report');
-          }
+          completedStats.current = status.verification_stats ?? undefined;
+          await readReport();
           return; // stop polling
         } else if (['failed', 'error', 'interrupted', 'cancelled'].includes(status.status)) {
           const errorMsg = status.error || 'Analysis failed';
@@ -118,7 +136,8 @@ export function useDeepReview(options: UseDeepReviewOptions = {}) {
       timerRef = setTimeout(poll, nextInterval);
     };
 
-    timerRef = setTimeout(poll, 2000);
+    if (reviewStatus === 'reading') void readReport();
+    else timerRef = setTimeout(poll, 2000);
 
     return () => { disposed = true; clearTimeout(timerRef); };
   }, [reviewSessionId, reviewStatus]);
@@ -130,6 +149,7 @@ export function useDeepReview(options: UseDeepReviewOptions = {}) {
     reviewReport,
     verificationStats,
     startReview,
+    retryReport,
     resetReview,
   };
 }

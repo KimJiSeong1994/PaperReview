@@ -1,7 +1,7 @@
 # Design
 
 ## Source of truth
-Active, refreshed 2026-12-29. [Product design](docs/DESIGN.md) governs the whole site. This companion covers the research conversation in `web-ui/src/components/conversation/`, its reply composer and the shared paper list. Evidence comes from `data/samples/conversations/`, `app/assistant/turn_runner.py` (latest search and numbered references), `app/assistant/tools.py` (search blocks), and the rendered React views. The examples illustrate workflows, not usage frequencies.
+Active, refreshed 2026-12-31. [Product design](docs/DESIGN.md) governs the whole site. This companion covers the research conversation in `web-ui/src/components/conversation/`, its reply composer and the shared paper list. Evidence comes from `data/samples/conversations/`, `app/assistant/turn_runner.py` (latest search and numbered references), `app/assistant/tools.py` (search blocks), and the rendered React views. The examples illustrate workflows, not usage frequencies.
 
 ## Brand
 Use the site's calm, Korean-first academic voice. Retain the mascot, dark and light palettes, and verifiable links to papers. Avoid implying that viewing a paper changes the assistant's memory.
@@ -14,7 +14,7 @@ A researcher returning to a saved comparison wants to recover the question, insp
 
 ## Information architecture
 - `/c/:id` opens at the latest exchange. `/samples/:slug` starts at the first question, with no writable composer.
-- Thread order follows the conversation. Keep the search scope and any incomplete coverage visible, with larger previews and references expandable. Research materials offer a graph, list, review and PDF where available.
+- Thread order follows the conversation. Keep the search scope and any incomplete coverage visible, with larger previews and references expandable. Research materials offer evidence, list, graph, comparison, review and PDF views where available.
 - The reply area points to the most recent search. Earlier citations retain their original results even for repeated queries. Use the turn sequence as identity.
 
 ## Design principles
@@ -27,7 +27,7 @@ Reuse the theme tokens in `web-ui/src/index.css`, indigo actions, Pretendard, 1.
 Reuse HomeComposer, HomeSidebar, PaperList and DetailPanel. ConversationPage owns the active search and reading position. ArtifactPanel owns materials navigation. Keep the shared shell in Workspace.css, and scope the thread, evidence panel and map to their own component stylesheets.
 
 ## Research workspace
-Use the full-height workspace for the home, conversations, public samples and the research library. The classic search route retains its existing navigation. Direct sample links open at the question. Preserve the written question across navigation and login cancellation. Local PDF previews do not upload a file. On small screens use a drawer, keep the sample sign-in action compact and reserve space for analytics consent.
+Use the full-height workspace for the home, conversations, public samples and the research library. The classic search route retains its existing navigation. Direct sample links open at the question. Preserve the written question across navigation and login cancellation. Local PDF previews stay on the device. Only a separate confirmation sends the approved title and extracted text for storage. On small screens use a drawer, keep the sample sign-in action compact and reserve space for analytics consent.
 
 The research library uses the existing /mypage route with library=history, saved or reviews. A saved conversation reopens by id. Starting a new search from previous text requires an explicit send. A review link carries its session id and opens the matching bookmark or review. Pins are local to the account on this device. Tab-scoped reading positions apply only when the last question still matches.
 
@@ -64,3 +64,24 @@ React, TypeScript and existing CSS only. Preserve SSE, citation numbering, bookm
 
 ## Open questions
 - Check whether researchers prefer the latest exchange or their last reading position when returning to an unchanged conversation.
+
+## Continuing a research task
+
+- Prefer the latest server conversation on the signed-in home. A past device query opens an editable draft. Treat unavailable history separately from an empty account.
+- A saved source is identified by its owned record ID. When readers explicitly add search papers, bind their ranks to the latest completed search turn. Keep quoted numbers inert until selected. Reject stale comparisons and let the reader edit the question. Preserve the distinction between a review reference, a bookmark reference and a numbered search result.
+- The graph keeps selected or cited papers with no visible link in a separate set of buttons. A missing edge makes no claim about the relevance of the paper.
+- Verify an interrupted reply with the server before resending it. A stopped reply retains its partial text and stays outside subsequent model context. A temporary verification failure leaves the current page available for recovery.
+- Preserve library search terms in a bounded, account-scoped in-memory history. Keep those terms out of links and router state. Session drafts for projects and highlight edits remain scoped to the owner and record. Retain the original project revision and offer a copy on conflict.
+- For a long PDF quotation, show the length and let the reader choose the excerpt before carrying it into a draft. Include the page reference where available.
+- Direct and saved reviews share report, evidence and poster navigation when supported. Distinguish a completed analysis from an unsaved result. Opening a saved result must never start another review.
+- Validate the return path with signed-in, expired and read-only examples at desktop and narrow mobile widths. Include browser back, keyboard dismissal, failed saves and distinct accounts in regression coverage.
+
+## Reviewing and sharing evidence
+
+- In a search answer, distinguish records supplied for drafting, abstracts or summaries available, full-text excerpts and papers actually cited. A request for all results uses the current result block, up to 50 papers. Long abstracts may be excerpted. Missing text must remain visible.
+- The comparison tab presents two columns. Readers may select two to four papers, keep the first as a reference and change the other column. Each passage is an extract from an abstract with a link back to its context. Missing matches require checking the original. Markdown, BibTeX and RIS exports cover every selected paper.
+- A follow-up can preserve a comparison between a saved source and a numbered result. A detached PDF must be selected again. Show the last partially read page explicitly and allow the owner to open that page of extracted text. Never imply the extracted text contains all figures or formulas.
+- Protect a draft from double submission and late navigation. Ask before replacing its source to compose a whole-result question. Project prompts allow editing and opt-in inclusion of notes within the 2,000-character limit. Project exports omit notes until explicitly enabled.
+- The share dialog defaults to a seven-day snapshot of the report and paper list. Personal notes, highlights and their memos each require an explicit choice. Preview the public projection and reject confirmation if the source changed. A live link must clearly announce that future changes will be visible. Revoking and replacing links invalidates the old snapshot.
+- A completed review and an unavailable report are separate states. Retry fetching the report without creating an analysis. Check saved lesson results before offering to run another analysis.
+- The admin view distinguishes supplied evidence and citation presence from factual correctness. Never report a routing score as final answer accuracy.

@@ -201,7 +201,8 @@ const replacements = [
   [/<title>[^<]*<\/title>/, `<title>${title}</title>`],
 ];
 
-let document = await readFile(sourcePath, 'utf8');
+const shell = await readFile(sourcePath, 'utf8');
+let document = shell;
 
 for (const [pattern, replacement] of replacements) {
   if (!pattern.test(document)) {
@@ -278,7 +279,7 @@ const koreanReplacements = [
   [/<title>[^<]*<\/title>/, `<title>${koreanTitle}</title>`],
 ];
 
-let koreanDocument = await readFile(sourcePath, 'utf8');
+let koreanDocument = shell;
 for (const [pattern, replacement] of koreanReplacements) {
   if (!pattern.test(koreanDocument)) {
     throw new Error(`Korean static route generation failed: expected markup was not found: ${pattern}`);
@@ -329,3 +330,18 @@ koreanDocument = koreanDocument.replace(
 await mkdir(dirname(koreanDestinationPath), { recursive: true });
 await writeFile(koreanDestinationPath, koreanDocument, 'utf8');
 console.log(`Created static SPA entry: ${koreanDestinationPath}`);
+
+// Existing nginx installations also serve directory indexes. Preserve course and
+// paper query parameters on a direct visit before any server config rollout.
+const curriculumPath = resolve(webUiDirectory, 'dist/curriculum/index.html');
+const curriculum = shell
+  .replace(/<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/, '<meta name="robots" content="noindex, follow" />')
+  .replace(/<link\s+rel="canonical"[^>]*>/, '')
+  .replace(/<title>[^<]*<\/title>/, '<title>학습 커리큘럼 | 집현전</title>')
+  .replace(homeGraphPattern, '')
+  .replace(rootPattern, '<div id="root"></div>');
+if (!curriculum.includes('content="noindex, follow"') || curriculum.includes('rel="canonical"')) {
+  throw new Error('Curriculum shell must be private and noncanonical');
+}
+await mkdir(dirname(curriculumPath), { recursive: true });
+await writeFile(curriculumPath, curriculum, 'utf8');

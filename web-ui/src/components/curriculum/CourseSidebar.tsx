@@ -24,11 +24,12 @@ interface CourseSidebarProps {
   generateProgress: CurriculumGenerateProgress | null;
   onSelectCourse: (id: string) => void;
   onSelectModule: (id: string) => void;
-  onGenerate: (topic: string, difficulty: string, numModules: number, options?: { learning_goals?: string; paper_preference?: string }) => Promise<any>;
-  onFork: (courseId: string) => Promise<any>;
-  onDelete: (courseId: string) => Promise<any>;
-  onShare?: (courseId: string) => Promise<any>;
-  onRevokeShare?: (courseId: string) => Promise<any>;
+  onGenerated?: () => void;
+  onGenerate: (topic: string, difficulty: string, numModules: number, options?: { learning_goals?: string; paper_preference?: string }) => Promise<unknown>;
+  onFork: (courseId: string) => Promise<unknown>;
+  onDelete: (courseId: string) => Promise<unknown>;
+  onShare?: (courseId: string) => Promise<unknown>;
+  onRevokeShare?: (courseId: string) => Promise<unknown>;
   shareMessage?: string | null;
   getModuleProgress: (moduleId: string) => { read: number; total: number };
 }
@@ -39,39 +40,6 @@ function ChevronIcon() {
   return (
     <svg className="cur-tree-chevron" viewBox="0 0 16 16" fill="currentColor" width="10" height="10">
       <path d="M6 4l4 4-4 4z" />
-    </svg>
-  );
-}
-
-function FolderIcon({ open }: { open: boolean }) {
-  return (
-    <svg className="cur-tree-folder-icon" viewBox="0 0 24 24" width="14" height="14">
-      {open ? (
-        <>
-          <path d="M5 19a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v1" fill="rgba(99,102,241,0.15)" stroke="#818cf8" strokeWidth="1.5" />
-          <path d="M5 19h14a2 2 0 0 0 2-2l-3-7H4l-1 7a2 2 0 0 0 2 2z" fill="rgba(99,102,241,0.25)" stroke="#818cf8" strokeWidth="1.5" />
-        </>
-      ) : (
-        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" fill="rgba(156,163,175,0.1)" stroke="#6b7280" strokeWidth="1.5" />
-      )}
-    </svg>
-  );
-}
-
-function CourseFileIcon() {
-  return (
-    <svg className="cur-tree-file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" width="13" height="13">
-      <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
-      <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
-    </svg>
-  );
-}
-
-function ModuleFileIcon() {
-  return (
-    <svg className="cur-tree-file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" width="13" height="13">
-      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-      <polyline points="14 2 14 8 20 8" />
     </svg>
   );
 }
@@ -137,6 +105,7 @@ export default function CourseSidebar({
   generateProgress,
   onSelectCourse,
   onSelectModule,
+  onGenerated,
   onGenerate,
   onFork,
   onDelete,
@@ -155,6 +124,21 @@ export default function CourseSidebar({
   const [genPaperPref, setGenPaperPref] = useState('balanced');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const wasGenerating = useRef(false);
+  const [actionError, setActionError] = useState('');
+  const [dismissedError, setDismissedError] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    if (!showGenerateModal || !dialog.current) return;
+    if (dialog.current.showModal) dialog.current.showModal();
+    else dialog.current.setAttribute('open', '');
+  }, [showGenerateModal]);
+
+  const closeForm = () => {
+    if (generating) return;
+    setShowGenerateModal(false);
+    setDismissedError(true);
+  };
 
   // Auto-close modal on successful generation completion
   useEffect(() => {
@@ -166,13 +150,15 @@ export default function CourseSidebar({
       setGenTopic('');
       setGenGoals('');
       setShowAdvanced(false);
+      onGenerated?.();
     } else if (wasGenerating.current && generateProgress?.step === -1) {
       wasGenerating.current = false;
     }
-  }, [generating, generateProgress]);
+  }, [generating, generateProgress, onGenerated]);
 
   const handleSubmitGenerate = () => {
-    if (!genTopic.trim()) return;
+    if (!genTopic.trim() || !Number.isInteger(genModules) || genModules < 2 || genModules > 10) return;
+    setDismissedError(false);
     const options: { learning_goals?: string; paper_preference?: string } = {};
     if (genGoals.trim()) options.learning_goals = genGoals.trim();
     if (genPaperPref !== 'balanced') options.paper_preference = genPaperPref;
@@ -188,8 +174,6 @@ export default function CourseSidebar({
           className={`cur-tree-file ${isSelected ? 'active' : ''}`}
           onClick={() => onSelectCourse(course.id)}
         >
-          <span className="cur-tree-guide-line" />
-          <CourseFileIcon />
           {/* The text block is the keyboard target; the action buttons beside it stay siblings. */}
           <div
             className="cur-tree-file-info"
@@ -212,8 +196,8 @@ export default function CourseSidebar({
             {showFork && (
               <button
                 className="cur-tree-action-btn cur-fork-btn"
-                title="내 커리큘럼으로 포크" aria-label="내 커리큘럼으로 포크"
-                onClick={(e) => { e.stopPropagation(); onFork(course.id); }}
+                title="내 커리큘럼으로 복사" aria-label={course.name + ' 내 커리큘럼으로 복사'}
+                onClick={(e) => { e.stopPropagation(); setActionError(''); void onFork(course.id).catch(() => setActionError('강의를 복사하지 못했습니다. 다시 시도해 주세요.')); }}
                 disabled={forking}
               >
                 <ForkIcon />
@@ -244,7 +228,10 @@ export default function CourseSidebar({
                 title="커리큘럼 삭제" aria-label="커리큘럼 삭제"
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (confirm('이 커리큘럼을 삭제할까요?')) onDelete(course.id);
+                  if (confirm(course.name + ' 커리큘럼을 삭제할까요?')) {
+                    setActionError('');
+                    void onDelete(course.id).catch(() => setActionError('강의를 삭제하지 못했습니다. 다시 시도해 주세요.'));
+                  }
                 }}
               >
                 <TrashIcon />
@@ -269,11 +256,9 @@ export default function CourseSidebar({
                   onClick={() => onSelectModule(mod.id)}
                   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectModule(mod.id); } }}
                 >
-                  <span className="cur-tree-guide-line" />
-                  <ModuleFileIcon />
                   <div className="cur-tree-file-info">
                     <div className="cur-tree-file-name">
-                      <span className="cur-module-week">W{mod.week}</span>
+                      <span className="cur-module-week">{mod.week}주차</span>
                       {mod.title}
                     </div>
                   </div>
@@ -305,19 +290,18 @@ export default function CourseSidebar({
 
   // Compute overall generate progress percent
   const overallPercent = generateProgress
-    ? Math.round(((generateProgress.step - 1) / 4) * 100 + (generateProgress.progress / 4))
+    ? Math.min(100, Math.max(0, Math.round(((generateProgress.step - 1) / 4) * 100 + (generateProgress.progress / 4))))
     : 0;
 
   return (
     <div className="curriculum-sidebar">
       {/* ── Featured Courses folder ── */}
       <div className={`cur-tree-folder ${featuredOpen ? 'open' : ''}`}>
-        <div className={`cur-tree-folder-row ${featuredOpen ? 'open' : ''}`} onClick={() => setFeaturedOpen(!featuredOpen)}>
+        <button type="button" aria-expanded={featuredOpen} className={`cur-tree-folder-row ${featuredOpen ? 'open' : ''}`} onClick={() => setFeaturedOpen(!featuredOpen)}>
           <ChevronIcon />
-          <FolderIcon open={featuredOpen} />
           <span className="cur-tree-folder-name">추천 코스</span>
           <span className="cur-tree-folder-badge">{presetCourses.length}</span>
-        </div>
+        </button>
         {featuredOpen && (
           <div className="cur-tree-children">
             {loadingCourses ? (
@@ -333,17 +317,16 @@ export default function CourseSidebar({
 
       {/* ── My Curricula folder ── */}
       <div className={`cur-tree-folder ${myOpen ? 'open' : ''}`}>
-        <div className={`cur-tree-folder-row ${myOpen ? 'open' : ''}`} onClick={() => setMyOpen(!myOpen)}>
+        <button type="button" aria-expanded={myOpen} className={`cur-tree-folder-row ${myOpen ? 'open' : ''}`} onClick={() => setMyOpen(!myOpen)}>
           <ChevronIcon />
-          <FolderIcon open={myOpen} />
           <span className="cur-tree-folder-name">내 커리큘럼</span>
           <span className="cur-tree-folder-badge">{myCourses.length}</span>
-        </div>
+        </button>
         {myOpen && (
           <div className="cur-tree-children">
             {loadingCourses ? null : myCourses.length === 0 ? (
               <div className="cur-tree-empty">
-                코스를 포크하거나 직접 만들어 보세요
+                추천 코스를 복사하거나 직접 만들어 보세요.
               </div>
             ) : (
               myCourses.map((course) => renderCourseItem(course, false))
@@ -365,16 +348,17 @@ export default function CourseSidebar({
 
       {/* ── Share message toast ── */}
       {shareMessage && (
-        <div className="cur-share-toast">{shareMessage}</div>
+        <div className="cur-share-toast" role="status">{shareMessage}</div>
       )}
 
+      {actionError && <p role="alert">{actionError}</p>}
       {/* ── Generate modal ── */}
       {showGenerateModal && (
-        <div className="curriculum-generate-modal-overlay" onClick={() => !generating && setShowGenerateModal(false)}>
-          <div className="curriculum-generate-modal" onClick={(e) => e.stopPropagation()}>
-            <h3>커리큘럼 만들기</h3>
+        <dialog ref={dialog} className="curriculum-generate-modal" aria-labelledby="curriculum-create-title"
+          onCancel={event => { event.preventDefault(); closeForm(); }}>
+            <h3 id="curriculum-create-title">커리큘럼 만들기</h3>
 
-            {(generating || (generateProgress && generateProgress.step === -1)) && generateProgress ? (
+            {(generating || (!dismissedError && generateProgress && generateProgress.step === -1)) && generateProgress ? (
               <div className="curriculum-generate-progress-section">
                 {generateProgress.step === -1 ? (
                   <>
@@ -382,7 +366,7 @@ export default function CourseSidebar({
                       {generateProgress.message}
                     </div>
                     <div className="curriculum-generate-modal-actions" style={{ marginTop: 12 }}>
-                      <button className="curriculum-generate-cancel-btn" onClick={() => setShowGenerateModal(false)}>
+                      <button className="curriculum-generate-cancel-btn" onClick={closeForm}>
                         닫기
                       </button>
                     </div>
@@ -417,7 +401,7 @@ export default function CourseSidebar({
                     {generateProgress.detail?.reference_courses && (
                       <div className="curriculum-generate-progress-refs">
                         <div className="curriculum-generate-progress-refs-label">참고한 강의:</div>
-                        {generateProgress.detail.reference_courses.map((c: any, i: number) => (
+                        {generateProgress.detail.reference_courses.map((c, i) => (
                           <div key={i} className="curriculum-generate-progress-ref">
                             {c.university} {c.course_code}: {c.course_name}
                           </div>
@@ -429,22 +413,22 @@ export default function CourseSidebar({
               </div>
             ) : (
               <>
-                <label>주제</label>
-                <input
+                <label htmlFor="create-topic">주제</label>
+                <input id="create-topic"
                   type="text"
                   placeholder="예: 강화학습, 그래프 신경망"
                   value={genTopic}
                   onChange={(e) => setGenTopic(e.target.value)}
                   autoFocus
                 />
-                <label>난이도</label>
-                <select value={genDifficulty} onChange={(e) => setGenDifficulty(e.target.value)}>
+                <label htmlFor="create-difficulty">난이도</label>
+                <select id="create-difficulty" value={genDifficulty} onChange={(e) => setGenDifficulty(e.target.value)}>
                   <option value="beginner">입문</option>
                   <option value="intermediate">중급</option>
                   <option value="advanced">고급</option>
                 </select>
-                <label>모듈 수</label>
-                <input
+                <label htmlFor="create-modules">모듈 수 (2~10개)</label>
+                <input id="create-modules"
                   type="number"
                   min={2}
                   max={10}
@@ -452,7 +436,7 @@ export default function CourseSidebar({
                   onChange={(e) => setGenModules(Number(e.target.value))}
                 />
 
-                <div
+                <button type="button" aria-expanded={showAdvanced}
                   className="curriculum-generate-advanced-toggle"
                   onClick={() => setShowAdvanced(!showAdvanced)}
                 >
@@ -461,18 +445,18 @@ export default function CourseSidebar({
                     <polyline points="9 18 15 12 9 6" />
                   </svg>
                   고급 옵션
-                </div>
+                </button>
                 {showAdvanced && (
                   <div className="curriculum-generate-advanced-body">
-                    <label>학습 목표 (선택)</label>
-                    <textarea
+                    <label htmlFor="create-goals">학습 목표 (선택)</label>
+                    <textarea id="create-goals"
                       placeholder="예: GNN 구조를 이해하고 PyTorch로 구현하기"
                       value={genGoals}
                       onChange={(e) => setGenGoals(e.target.value)}
                       rows={2}
                     />
-                    <label>논문 선호</label>
-                    <select value={genPaperPref} onChange={(e) => setGenPaperPref(e.target.value)}>
+                    <label htmlFor="create-preference">논문 선호</label>
+                    <select id="create-preference" value={genPaperPref} onChange={(e) => setGenPaperPref(e.target.value)}>
                       <option value="balanced">균형 (기본)</option>
                       <option value="survey_heavy">서베이·튜토리얼 위주</option>
                       <option value="cutting_edge">최신 연구 (2022년 이후)</option>
@@ -481,21 +465,20 @@ export default function CourseSidebar({
                 )}
 
                 <div className="curriculum-generate-modal-actions">
-                  <button className="curriculum-generate-cancel-btn" onClick={() => setShowGenerateModal(false)}>
+                  <button className="curriculum-generate-cancel-btn" onClick={closeForm}>
                     취소
                   </button>
                   <button
                     className="curriculum-generate-submit-btn"
                     onClick={handleSubmitGenerate}
-                    disabled={!genTopic.trim() || generating}
+                    disabled={!genTopic.trim() || generating || !Number.isInteger(genModules) || genModules < 2 || genModules > 10}
                   >
                     만들기
                   </button>
                 </div>
               </>
             )}
-          </div>
-        </div>
+        </dialog>
       )}
     </div>
   );

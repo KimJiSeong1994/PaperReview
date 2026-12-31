@@ -1791,3 +1791,51 @@ body {
 @media (max-height: 540px) {
   .app:has(.home-shell) > .analytics-choice { max-height: 30dvh; overflow-y: auto; }
 }
+
+/* A cancelled sign-in keeps the protected URL available to the reader. */
+.auth-required {
+  flex: 1;
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 32px 20px;
+  text-align: center;
+  word-break: keep-all;
+}
+.auth-required h1 { margin: 0; font-size: clamp(20px, 3vw, 25px); letter-spacing: -0.03em; }
+.auth-required p,
+.auth-required a { margin: 0; color: var(--text-muted); font-size: 14px; }
+.auth-required a { padding: 10px; text-underline-offset: 4px; }
+.auth-required .login-submit-btn { width: min(100%, 240px); }
+.auth-verification-notice {
+  position: fixed;
+  z-index: 200;
+  inset: 16px 12px auto;
+  margin-inline: auto;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border: 1px solid var(--indigo-bd-20);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 8%);
+  font-size: 14px;
+  word-break: keep-all;
+}
+.auth-verification-notice button {
+  flex: none;
+  color: var(--indigo);
+  background: transparent;
+  border: 0;
+  min-height: 36px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}

@@ -28,7 +28,67 @@
 }
 .ws-library .project-controls button { display: inline-flex; align-items: center; gap: 6px; }
 .ws-library .project-controls button:last-child { color: var(--ws-muted); }
-.project-overview button:last-child { margin-left: -6px; }
+.project-overview .project-goal, .project-next p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.project-totals, .project-overview-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+.project-totals { font-size: 13px; color: var(--ws-muted); margin: 12px 0; }
+.project-totals b { font-variant-numeric: tabular-nums; color: var(--ws-ink); }
+.project-notes { border-top: var(--home-line); }
+.project-notes summary { min-height: 44px; color: var(--ws-body); font-weight: 550; }
+.project-notes[open] { padding-bottom: 12px; }
+.project-notes h3 { margin-bottom: 2px; }
+.project-next { margin: 2px 0 12px; border-left: 3px solid var(--ws-jade); padding-left: 12px; }
+.project-next span { display: block; margin-bottom: 4px; font-size: 13px; color: var(--ws-jade); font-weight: 650; }
+.project-next p { color: var(--ws-ink); font-weight: 550; }
+.project-notes[open] + .project-next { display: none; }
+.project-overview-actions { gap: 2px 6px; }
+.ws-library .project-overview-actions .project-primary { background: var(--ws-brand); color: white; padding: 8px 16px; }
+.project-overview p.project-warning { color: var(--ws-amber); margin: 8px 0; font-size: 14px; }
+.ws-library .project-work { width: min(550px, calc(100% - 28px)); max-height: 90dvh; scroll-padding-block: 68px 92px; }
+.project-work legend { font-size: 14px; font-weight: 620; color: var(--ws-body); margin-bottom: 4px; }
+.project-work fieldset { margin-bottom: 14px; }
+.project-work .project-check { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; font-weight: 500; }
+.project-check small { margin-left: auto; color: var(--ws-muted); flex: none; }
+.ws-library .project-work select {
+  background: var(--ws-soft);
+  color: var(--ws-ink);
+  border: var(--home-line);
+  border-radius: 9px;
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px;
+  margin-top: 6px;
+  font: inherit;
+  font-weight: 450;
+  text-overflow: ellipsis;
+}
+.ws-library .project-work textarea { resize: vertical; font-size: 15px; min-height: 70px; }
+.ws-library .project-work textarea[readonly] { background: var(--ws-paper); }
+.ws-library .project-work :is(textarea,select,input):focus-visible { outline: 2px solid var(--ws-accent); outline-offset: 1px; }
+.project-work .project-source-note { color: var(--ws-muted); font-size: 13px; margin: 5px 0 12px; }
+.project-overview .project-work > p:first-of-type { margin: 6px 0 14px; }
+.project-work .project-form-buttons { gap: 4px 10px; border-top: var(--home-line); }
+.project-length { margin-right: auto; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ws-muted); }
+.project-length[data-over=true] { color: var(--ws-amber); font-weight: 620; }
+@media(max-width: 640px) {
+  .project-totals { gap: 4px 10px; }
+  .project-overview-actions { gap: 2px; }
+  .ws-library .project-overview-actions button, .ws-library .project-overview-actions .project-primary {
+    font-size: 13px;
+    padding-inline: 8px;
+  }
+  .ws-library .project-work :is(textarea,select) { font-size: 16px; }
+}
 .project-dialog fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .project-dialog label { display: block; color: var(--ws-body); font-weight: 620; font-size: 14px; }
 .ws-library .project-dialog :is(textarea, input[type=text]) {
@@ -111,3 +171,21 @@
   .project-branch { grid-template-columns: 1fr; gap: 0; }
   .project-branch div { margin-left: 16px; }
 }
+
+.project-dialog .project-leave {
+  position: sticky;
+  top: 36px;
+  z-index: 2;
+  padding: 14px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: var(--ws-paper);
+  border: 1px solid var(--ws-accent);
+  box-shadow: 0 6px 20px #15234e14;
+}
+.project-leave strong { display: block; margin-bottom: 6px; font-size: 15px; }
+.project-leave button { min-height: 42px; }
+.project-dialog fieldset:disabled { opacity: .65; }
+
+.ws-library .project-leave button:first-of-type { background: var(--ws-wash); }
+.ws-library .project-leave button:last-of-type { color: var(--danger); }

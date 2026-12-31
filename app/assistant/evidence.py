@@ -11,9 +11,13 @@ _TOKEN = re.compile(r"`+|(?<![!\\])\[(?:([BRP]?\d{1,3})|(P\d{1,3}(?:\s*[,~–-]\
 
 
 class CitationStream:
-    def __init__(self, emit: Callable, allowed: Iterable[str], required: Iterable[int] = ()):
+    def __init__(
+        self, emit: Callable, allowed: Iterable[str], required: Iterable[int | str] = (),
+        *, metadata_only: Iterable[int] = (),
+    ):
         self.emit = emit
-        self.allowed = set(allowed)
+        self.metadata_only = {str(n) for n in metadata_only}
+        self.allowed = set(allowed) - self.metadata_only
         self.missing = {str(n) for n in required}
         self.pending = ""
         self.code = ""
@@ -26,16 +30,26 @@ class CitationStream:
             return match[0]
         if match[2] and not self.code:
             pages = [f"P{n}" for n in re.findall(r"\d+", match[2])]
-            return "".join(f"[{p}]" for p in pages) if set(pages) <= self.allowed else "(출처 확인 필요)"
+            if not set(pages) <= self.allowed:
+                return "(출처 확인 필요)"
+            self.missing.discard("P")
+            return "".join(f"[{p}]" for p in pages)
         if marker is None and not match[2]:
             if not self.code:
                 self.code = match[0]
             elif self.code == match[0]:
                 self.code = ""
         elif not self.code:
+            # The existing link lookahead buffers a trailing [n] until its suffix
+            # arrives. A known title-only rank in [n]번 is a plain list identifier.
+            # Never let it become a citation or satisfy a required reference.
+            if marker in self.metadata_only and match.string.startswith("번", match.end()):
+                return marker
             if marker not in self.allowed:
                 return "(출처 확인 필요)"
             self.missing.discard(marker)
+            if marker.startswith("P"):
+                self.missing.discard("P")
         return match[0]
 
     def feed(self, text: str) -> None:
@@ -52,5 +66,10 @@ class CitationStream:
         if self.pending:
             self.emit(_TOKEN.sub(self._check, self.pending))
         if self.missing:
-            labels = ", ".join(f"{n}번" for n in sorted(self.missing, key=int))
-            self.emit(f"\n\n※ {labels} 논문은 이 답변에서 근거 인용을 확인하지 못했습니다.")
+            # "P" requires at least one allowed PDF page, not a specific page.
+            names = {"B1": "저장 자료", "R1": "딥리뷰", "P": "PDF 쪽"}
+            labels = [label for key, label in names.items() if key in self.missing]
+            ranks = sorted(int(n) for n in self.missing if n.isdigit())
+            if ranks:
+                labels.append(", ".join(f"{n}번" for n in ranks) + " 논문")
+            self.emit(f"\n\n※ {', '.join(labels)}의 근거 인용을 확인하지 못했습니다.")

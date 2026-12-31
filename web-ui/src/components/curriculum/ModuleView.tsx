@@ -1,4 +1,5 @@
 import type { CurriculumModule, CurriculumPaper } from './types';
+import ReviewAction, { type ReviewState } from './ReviewAction';
 import { CATEGORY_LABEL } from './labels';
 
 interface ModuleViewProps {
@@ -8,9 +9,9 @@ interface ModuleViewProps {
   onSelectPaper: (id: string) => void;
   onToggleRead: (id: string) => void;
   getModuleProgress: (moduleId: string) => { read: number; total: number };
-  onDeepReviewModule?: (moduleId: string) => void;
-  reviewStatus?: 'idle' | 'processing' | 'completed' | 'failed';
-  reviewingModuleId?: string | null;
+  onDeepReviewModule?: (moduleId: string, rerun: boolean) => void;
+  review?: ReviewState;
+  nextModule?: { week: number; onSelect: () => void };
 }
 
 function CheckIcon() {
@@ -50,7 +51,7 @@ function PaperCard({
           onToggleRead();
         }}
       >
-        {isRead && <CheckIcon />}
+        <span aria-hidden="true">{isRead && <CheckIcon />}</span>
       </button>
       <div
         className="curriculum-paper-info"
@@ -67,7 +68,7 @@ function PaperCard({
           {' · '}
           {paper.year} · {paper.venue}
         </div>
-        <div className="curriculum-paper-context">{paper.context}</div>
+        {paper.context && <div className="curriculum-paper-context">{paper.context}</div>}
       </div>
       <span className={`curriculum-category-badge ${paper.category}`}>
         {CATEGORY_LABEL[paper.category] ?? paper.category}
@@ -84,8 +85,8 @@ export default function ModuleView({
   onToggleRead,
   getModuleProgress,
   onDeepReviewModule,
-  reviewStatus = 'idle',
-  reviewingModuleId = null,
+  review,
+  nextModule,
 }: ModuleViewProps) {
   if (!module) {
     return (
@@ -98,49 +99,40 @@ export default function ModuleView({
   const mp = getModuleProgress(module.id);
   const percent = mp.total > 0 ? Math.round((mp.read / mp.total) * 100) : 0;
 
+  const nextPaper = module.topics.flatMap(topic => topic.papers).find(paper => !readPapers.has(paper.id));
   return (
     <div className="curriculum-main">
       <div className="curriculum-module-header">
-        <div className="curriculum-module-header-title">
-          {module.week}주차: {module.title}
-        </div>
-        <div className="curriculum-module-header-desc">{module.description}</div>
+        <div className="curriculum-eyebrow">{module.week}주차</div>
+        <h2 className="curriculum-module-header-title">{module.title}</h2>
+        {module.description && <p className="curriculum-module-header-desc">{module.description}</p>}
         <div className="curriculum-module-header-progress">
-          <div className="curriculum-progress-bar">
-            <div
-              className="curriculum-progress-fill"
-              style={{ width: `${percent}%` }}
-            />
+          <div className="curriculum-progress-bar" aria-hidden="true">
+            <div className="curriculum-progress-fill" style={{ width: `${percent}%` }} />
           </div>
-          <span className="curriculum-progress-text">
-            {mp.read} / {mp.total} ({percent}%)
-          </span>
+          <span className="curriculum-progress-text">{mp.total}편 중 {mp.read}편 읽음</span>
         </div>
-        {onDeepReviewModule && (
-          <div className="curriculum-module-header-actions">
-            <button
-              className={`curriculum-detail-action-btn deep-review module-review ${
-                reviewingModuleId === module.id && reviewStatus === 'completed' ? 'success' : ''
-              }`}
-              onClick={() => onDeepReviewModule(module.id)}
-              disabled={reviewStatus === 'processing'}
-            >
-              {reviewingModuleId === module.id && reviewStatus === 'processing'
-                ? '분석 중...'
-                : reviewingModuleId === module.id && reviewStatus === 'completed'
-                  ? '분석 완료'
-                  : reviewingModuleId === module.id && reviewStatus === 'failed'
-                    ? '실패'
-                    : `논문 전체 분석 (${mp.total}편)`}
+        <div className="curriculum-module-header-actions">
+          {nextPaper ? (
+            <button className="curriculum-detail-action-btn primary" onClick={() => onSelectPaper(nextPaper.id)}>
+              {mp.read ? '이어서 읽기' : '첫 논문 읽기'} <span aria-hidden="true">→</span>
             </button>
-          </div>
-        )}
+          ) : nextModule ? (
+            <button className="curriculum-detail-action-btn primary" onClick={nextModule.onSelect}>
+              {nextModule.week}주차로 이동 <span aria-hidden="true">→</span>
+            </button>
+          ) : mp.total > 0 && <span className="curriculum-eyebrow">이번 주 논문을 모두 읽었습니다</span>}
+          {onDeepReviewModule && review && mp.total > 0 && (
+            <ReviewAction review={review} label={`논문 전체 분석 (${mp.total}편)`} onStart={rerun => onDeepReviewModule(module.id, rerun)} />
+          )}
+        </div>
       </div>
 
+      {!mp.total && <p className="curriculum-empty">이 주차에는 등록된 논문이 없습니다.</p>}
       <div className="curriculum-papers-scroll">
         {module.topics.map((topic) => (
           <div key={topic.id} className="curriculum-topic-section">
-            <div className="curriculum-topic-title">{topic.title}</div>
+            <h3 className="curriculum-topic-title">{topic.title}</h3>
             {topic.papers.map((paper) => (
               <PaperCard
                 key={paper.id}

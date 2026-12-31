@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useMemo, cloneElement, isValidElement } from 'react';
 import type React from 'react';
-import { updateBookmarkNotes, autoHighlightBookmark } from '../api/client';
+import { useHighlightChanges } from './useHighlightChanges';
+import { updateBookmarkNotes } from '../api/client';
 import type { HighlightItem } from '../api/client';
 import type { Bookmark } from '../components/mypage/types';
 
@@ -36,13 +37,11 @@ export function useHighlights(
   const [notesSaving, setNotesSaving] = useState(false);
   const [notesCollapsed, setNotesCollapsed] = useState(true);
   const [papersCollapsed, setPapersCollapsed] = useState(true);
-  const [userHighlights, setUserHighlights] = useState<HighlightItem[]>([]);
   const [selectionToolbar, setSelectionToolbar] = useState<{ x: number; y: number; text: string } | null>(null);
   const [memoMode, setMemoMode] = useState(false);
   const [memoInput, setMemoInput] = useState('');
   const memoModeRef = useRef(false);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'unsaved' | 'saving' | 'saved' | 'error' | 'conflict'>('idle');
-  const [autoHighlighting, setAutoHighlighting] = useState(false);
   const [expandedHighlightId, setExpandedHighlightId] = useState<string | null>(null);
   const [highlightPopover, setHighlightPopover] = useState<{ hl: HighlightItem } | null>(null);
   const [popoverPos, setPopoverPos] = useState<{ x: number; y: number } | null>(null);
@@ -58,6 +57,15 @@ export function useHighlights(
   const savingRef = useRef(false);
   const queueNotesSaveRef = useRef<(id: string, text: string, base?: string) => Promise<void>>(async () => {});
   const userHighlightsRef = useRef<HighlightItem[]>([]);
+
+  const { initialize, userHighlights, highlightStatus, changeHighlights, retryHighlights, handleAutoHighlight } =
+    useHighlightChanges(selectedBookmark?.id, (id, items) => {
+      userHighlightsRef.current = items;
+      if (items.length) setNotesCollapsed(false);
+      setBookmarks(prev => prev.map(bm => bm.id === id
+        ? { ...bm, has_notes: !!lastSavedNotesRef.current.trim() || items.length > 0 }
+        : bm));
+    });
 
   const sortedHighlights = useMemo(() =>
     [...userHighlights].sort((a, b) => (b.significance ?? 3) - (a.significance ?? 3)),
@@ -104,8 +112,7 @@ export function useHighlights(
   useEffect(() => {
     latestNotesRef.current = notesText;
     selectedIdRef.current = selectedBookmark?.id ?? null;
-    userHighlightsRef.current = userHighlights;
-  }, [notesText, selectedBookmark?.id, userHighlights]);
+  }, [notesText, selectedBookmark?.id]);
 
   // Flush A under A's identity before B is initialized. During the detail
   // request B never sees or autosaves A's note text.
@@ -195,8 +202,13 @@ export function useHighlights(
     setNotesTextState(visibleNotes);
     latestNotesRef.current = visibleNotes;
     lastSavedNotesRef.current = notes;
-    setUserHighlights(highlights);
-    setNotesCollapsed(!visibleNotes.trim() && !highlights.length && !recoveredDraftRef.current);
+    userHighlightsRef.current = highlights;
+    const pending = initialize(id, highlights);
+    setMemoMode(false);
+    setMemoInput('');
+    setHighlightPopover(null);
+    setExpandedHighlightId(null);
+    setNotesCollapsed(!pending && !visibleNotes.trim() && !highlights.length && !recoveredDraftRef.current);
     setSelectionToolbar(null);
     setSaveStatus(recovered !== null && recovered !== notes ? 'unsaved' : 'idle');
   };
@@ -283,58 +295,28 @@ export function useHighlights(
     return () => { if (notesDebounceRef.current) clearTimeout(notesDebounceRef.current); };
   }, [notesText, selectedBookmark?.id]);
 
-  const handleAddHighlight = async () => {
+  const addSelection = async (withMemo: boolean) => {
     if (!selectionToolbar || !selectedBookmark) return;
     const text = selectionToolbar.text;
     if (!text || text.length < 3) return;
-    if (userHighlights.some(hl => hl.text === text)) {
-      setSelectionToolbar(null);
-      window.getSelection()?.removeAllRanges();
-      return;
-    }
-
-    const newHighlight: HighlightItem = {
+    setSelectionToolbar(null);
+    setMemoMode(false);
+    setMemoInput('');
+    window.getSelection()?.removeAllRanges();
+    if (!withMemo && userHighlights.some(hl => hl.text === text)) return;
+    setNotesCollapsed(false);
+    await changeHighlights({ add: {
       id: `hl_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
       text,
       color: '#a5b4fc',
-      memo: '',
+      memo: withMemo ? memoInput.trim() : '',
       created_at: new Date().toISOString(),
-    };
-    const updated = [...userHighlights, newHighlight];
-    setUserHighlights(updated);
-    setSelectionToolbar(null);
-    window.getSelection()?.removeAllRanges();
-    setNotesCollapsed(false);
-
-    try {
-      await updateBookmarkNotes(selectedBookmark.id, undefined, updated);
-      setBookmarks(prev => prev.map(bm =>
-        bm.id === selectedBookmark.id ? { ...bm, has_notes: true } : bm
-      ));
-      showSaveStatus('saved');
-    } catch (error) {
-      console.error('Failed to save highlight:', error);
-      showSaveStatus('error');
-    }
+    } });
   };
 
-  const handleRemoveHighlight = async (hlId: string) => {
-    if (!selectedBookmark) return;
-    const updated = userHighlights.filter(hl => hl.id !== hlId);
-    setUserHighlights(updated);
-    try {
-      await updateBookmarkNotes(selectedBookmark.id, undefined, updated);
-      setBookmarks(prev => prev.map(bm =>
-        bm.id === selectedBookmark.id
-          ? { ...bm, has_notes: !!notesText.trim() || updated.length > 0 }
-          : bm
-      ));
-      showSaveStatus('saved');
-    } catch (error) {
-      console.error('Failed to remove highlight:', error);
-      showSaveStatus('error');
-    }
-  };
+  const handleAddHighlight = () => addSelection(false);
+  const handleSaveMemo = () => addSelection(true);
+  const handleRemoveHighlight = (id: string) => changeHighlights({ remove: [id] });
 
   const handleStartMemo = () => {
     if (!selectionToolbar || !selectedBookmark) return;
@@ -343,83 +325,16 @@ export function useHighlights(
     window.getSelection()?.removeAllRanges();
   };
 
-  const handleSaveMemo = async () => {
-    if (!selectedBookmark || !selectionToolbar) return;
-    const newHighlight: HighlightItem = {
-      id: `hl_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
-      text: selectionToolbar.text,
-      color: '#a5b4fc',
-      memo: memoInput.trim(),
-      created_at: new Date().toISOString(),
-    };
-    const updated = [...userHighlights, newHighlight];
-    setUserHighlights(updated);
-    setSelectionToolbar(null);
-    setMemoMode(false);
-    setMemoInput('');
-    setNotesCollapsed(false);
-
-    try {
-      await updateBookmarkNotes(selectedBookmark.id, undefined, updated);
-      setBookmarks(prev => prev.map(bm =>
-        bm.id === selectedBookmark.id ? { ...bm, has_notes: true } : bm
-      ));
-      showSaveStatus('saved');
-    } catch (error) {
-      console.error('Failed to save memo:', error);
-      showSaveStatus('error');
-    }
-  };
-
   const handleCancelMemo = () => {
     setMemoMode(false);
     setMemoInput('');
     setSelectionToolbar(null);
   };
 
-  const handleAutoHighlight = async () => {
-    if (!selectedBookmark || autoHighlighting) return;
-    setAutoHighlighting(true);
-    try {
-      const result = await autoHighlightBookmark(selectedBookmark.id) as any;
-      const addedCount = result.added_count ?? 0;
-      const enrichedCount = result.enriched_count ?? 0;
-      setUserHighlights(result.highlights);
-      if (addedCount > 0 || enrichedCount > 0) {
-        setNotesCollapsed(false);
-        setBookmarks(prev => prev.map(bm =>
-          bm.id === selectedBookmark.id ? { ...bm, has_notes: true } : bm
-        ));
-        showSaveStatus('saved');
-      } else {
-        setSaveStatus('idle');
-      }
-    } catch (error) {
-      console.error('Auto highlight failed:', error);
-      showSaveStatus('error');
-    } finally {
-      setAutoHighlighting(false);
-    }
-  };
-
   const handleClearAllHighlights = async () => {
     if (!selectedBookmark || userHighlights.length === 0) return;
     if (!confirm(`${userHighlights.length}개의 하이라이트를 모두 삭제하시겠습니까?`)) return;
-    const backup = userHighlights;
-    setUserHighlights([]);
-    try {
-      await updateBookmarkNotes(selectedBookmark.id, undefined, []);
-      setBookmarks(prev => prev.map(bm =>
-        bm.id === selectedBookmark.id
-          ? { ...bm, has_notes: !!notesText.trim() }
-          : bm
-      ));
-      showSaveStatus('saved');
-    } catch (error) {
-      console.error('Failed to clear highlights:', error);
-      setUserHighlights(backup);
-      showSaveStatus('error');
-    }
+    await changeHighlights({ remove: userHighlights.map(item => item.id) });
   };
 
   // Apply user highlights to rendered content (wraps text in <mark>)
@@ -482,7 +397,7 @@ export function useHighlights(
     userHighlights,
     selectionToolbar,
     memoMode, memoInput, setMemoInput,
-    saveStatus, autoHighlighting,
+    saveStatus, highlightStatus, retryHighlights, autoHighlighting: highlightStatus === 'auto',
     expandedHighlightId, setExpandedHighlightId,
     highlightPopover, setHighlightPopover, popoverPos: highlightPopover ? popoverPos : null,
     // Computed

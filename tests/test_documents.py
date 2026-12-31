@@ -289,3 +289,16 @@ def test_deleted_text_does_not_stay_in_the_database_file(tmp_path):
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     conn.close()
     assert b"SECRETMETHOD" not in (tmp_path / "c.db").read_bytes()
+
+def test_page_reader_returns_only_one_owned_page_without_caching(docs):
+    saved = _add(docs).json()
+    path = f"/api/documents/{saved['id']}/pages/"
+    page = docs.docs.get(path + "2")
+    assert page.status_code == 200
+    assert page.json() == {"page": 2, "text": PAGES[1], "page_count": len(PAGES)}
+    assert "no-store" in page.headers["cache-control"]
+    assert docs.docs_reborn.get(path + "2").status_code == 404
+    assert docs.docs.get(path + "4").status_code == 404
+    assert docs.docs.get(path + "0").status_code == 404
+    _age(docs.db, saved["id"], 31)
+    assert docs.docs.get(path + "2").status_code == 404

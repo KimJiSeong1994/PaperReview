@@ -127,7 +127,7 @@ def _unavailable(code: str) -> HTTPException:
 
 @router.get("/notifications", response_model=RecommendationNotificationResponse)
 async def list_recommendation_notifications(
-    limit: Annotated[int, Query(ge=1, le=5)] = 5,
+    limit: Annotated[int, Query(ge=1, le=12)] = 5,
     principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
 ) -> RecommendationNotificationResponse:
     """Read the exact current account, policy and ordered reserve together."""

@@ -592,6 +592,10 @@ async def test_api_feedback_is_durable_even_when_analytics_fails_and_refills(
         6,
     ]
     assert notification.json()["total_count"] == 7
+    expanded = await client.get("/api/recommendations/notifications?limit=12", headers=auth_headers)
+    assert [item["final_rank"] for item in expanded.json()["items"]] == [1, 3, 4, 5, 6, 7, 8]
+    invalid = await client.get("/api/recommendations/notifications?limit=13", headers=auth_headers)
+    assert invalid.status_code == 422
 
 
 @pytest.mark.asyncio

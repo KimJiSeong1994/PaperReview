@@ -300,7 +300,7 @@ def load_recommendation_artifact(
     now: datetime,
 ) -> dict[str, Any]:
     """Project the common ordered reserve through the current durable policy."""
-    if not 1 <= limit <= 5:
+    if not 1 <= limit <= 12:
         raise DeliveryValidationError("invalid_limit")
     if policy.incarnation != incarnation:
         raise DeliveryValidationError("wrong_policy_owner")

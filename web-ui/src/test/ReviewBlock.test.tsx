@@ -46,6 +46,21 @@ describe('ReviewBlock', () => {
     expect(getReviewStatus).toHaveBeenCalledTimes(2);
   });
 
+  it('retries fetching a completed review without starting another analysis', async () => {
+    vi.mocked(getReviewStatus).mockResolvedValue({ session_id: 'rev-1', status: 'completed', report_available: true });
+    vi.mocked(getReviewReport).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
+      session_id: 'rev-1', report_markdown: '복구됨', num_papers: 1, created_at: '',
+    });
+    const completed = vi.fn();
+    render(<MemoryRouter><ReviewBlock block={block} onCompleted={completed} onOpenReport={vi.fn()} /></MemoryRouter>);
+    await tick(2000);
+    expect(screen.getByRole('alert')).toHaveTextContent('분석 완료');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '리포트 다시 불러오기' })); });
+    expect(getReviewStatus).toHaveBeenCalledOnce();
+    expect(getReviewReport).toHaveBeenCalledTimes(2);
+    expect(completed).toHaveBeenCalledWith(expect.objectContaining({ markdown: '복구됨' }));
+  });
+
   it('shows the failure in Korean, keeping the raw error out of the text, with a direct link to the failed review', async () => {
     vi.mocked(getReviewStatus).mockResolvedValue({
       session_id: 'rev-1', status: 'failed', error: 'KeyError: abstract', report_available: false,
