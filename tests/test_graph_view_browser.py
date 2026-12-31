@@ -1424,7 +1424,9 @@ def test_conversation_graph_paths_zoom_isolates_and_filters(
         page.get_by_label("시작 연도").fill("2100")
         page.get_by_role("button", name="적용하기").click()
         assert page.locator(".reading-node").count() == 0
-        page.get_by_role("button", name="필터 초기화").click()
+        reset = page.get_by_role("button", name="필터 초기화")
+        assert reset.count() == 1
+        reset.click()
         assert page.locator(".reading-node").count() == 9
     finally:
         context.close()

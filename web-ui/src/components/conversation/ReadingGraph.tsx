@@ -192,7 +192,7 @@ export default function ReadingGraph({ graph, search, context, selectedPaper, on
         </header>
         {outside && <div className="reading-outside" role="status">
           {rank}번 논문은 현재 {filtered ? '필터 범위 밖에 있어요.' : '지도에 표시되지 않아요.'}
-          {filtered && <button type="button" onClick={() => setSettings(initialSettings)}>필터 초기화</button>}
+          {filtered && linked.size > 0 && <button type="button" onClick={() => setSettings(initialSettings)}>필터 초기화</button>}
         </div>}
         {linked.size ? <ReadingMap graph={connected} byId={byId} active={active} related={direct} cited={context.cited}
           settings={settings} focus={focus} path={settings.path ? path : []} onSelect={onSelect}
