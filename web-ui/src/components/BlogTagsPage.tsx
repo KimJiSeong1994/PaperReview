@@ -22,6 +22,7 @@ function BlogTagsPage() {
   // an empty list, which renders the empty state rather than crashing.
   const page = Math.max(1, Number(searchParams.get('page')) || 1);
 
+  const [attempt, setAttempt] = useState(0);
   const [request, setRequest] = useState<{
     page: number;
     tags: TagCount[];
@@ -59,7 +60,7 @@ function BlogTagsPage() {
     return () => {
       cancelled = true;
     };
-  }, [page]);
+  }, [page, attempt]);
 
   const goToPage = (next: number) => {
     setSearchParams(next <= 1 ? {} : { page: String(next) });
@@ -76,13 +77,18 @@ function BlogTagsPage() {
 
       <BlogAppHeader />
 
-      <div className="blog-content">
+      <main id="main" tabIndex={-1} className="blog-content">
         <header className="blog-tags-header">
-          <h1 className="blog-tags-title">Tags</h1>
+          <h1 className="blog-tags-title">전체 태그</h1>
           <p className="blog-tags-subtitle">집현전의 모든 글을 태그로 찾아볼 수 있습니다.</p>
         </header>
 
-        {error && <div className="blog-error">{error}</div>}
+        {error && <div className="blog-error" role="alert">{error}
+          <button className="blog-retry" onClick={() => {
+            setRequest({ page: 0, tags: [], pages: 1, error: null });
+            setAttempt(count => count + 1);
+          }}>다시 불러오기</button>
+        </div>}
 
         {loading ? (
           <div className="blog-tags-skeleton" aria-hidden="true">
@@ -144,7 +150,7 @@ function BlogTagsPage() {
             </button>
           </nav>
         )}
-      </div>
+      </main>
     </div>
   );
 }

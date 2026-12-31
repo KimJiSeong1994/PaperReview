@@ -9,7 +9,7 @@
 }
 
 .paper-viewer-route-header {
-  height: 58px;
+  min-height: 58px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -56,7 +56,7 @@
   display: inline-grid;
   place-items: center;
   border-radius: 6px;
-  background: var(--indigo);
+  background: #4f46c8;
   color: white;
   font-weight: 700;
   font-size: 12px;
@@ -92,6 +92,7 @@
 
 .paper-viewer-route-titlebar h1 {
   margin: 0;
+  overflow-wrap: anywhere;
   color: var(--text);
   font-size: clamp(18px, 2vw, 26px);
   line-height: 1.25;
@@ -132,7 +133,7 @@
 }
 
 .paper-viewer-route-actions button {
-  background: var(--indigo);
+  background: #4f46c8;
   color: white;
 }
 
@@ -184,7 +185,8 @@
 
   .paper-viewer-route-titlebar { flex-direction: column; gap: 10px; padding: 12px; overflow-wrap: anywhere; }
   .paper-viewer-route-titlebar h1 { font-size: 16px; }
-  .paper-viewer-route-brand { font-size: 12px; padding: 6px; }
+  .paper-viewer-route-brand { font-size: 13px; padding: 6px; border: 0; background: none; }
+  .paper-viewer-route-brand, .paper-viewer-route-back { min-height: 44px; }
   .paper-viewer-route-back { flex-shrink: 0; }
   .paper-viewer-route-panel-wrap .paper-viewer-doc-scroll { padding: 8px; }
   .paper-viewer-route-panel-wrap .paper-viewer-toolbar { gap: 4px; padding: 6px; }

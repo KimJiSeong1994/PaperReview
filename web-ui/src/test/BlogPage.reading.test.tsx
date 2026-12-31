@@ -61,6 +61,46 @@ describe('blog reading levels', () => {
   });
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+  it.each(['browser', 'article'])('returns from a result with query, filter, both pages and scroll via %s', async method => {
+    const results = Array.from({ length: 12 }, (_, i) => ({
+      ...POST, id: 'p-' + i, slug: 'paper-' + i, title: '연구 결과 ' + i,
+    }));
+    vi.mocked(fetchBlogPosts).mockResolvedValue({ data: { posts: results, page: 1, pages: 1 } } as never);
+    mockPost(results[5]);
+    vi.stubGlobal('scrollY', 640);
+    const user = userEvent.setup();
+    mount('/blog?tag=graph&page=2');
+    await user.click(await screen.findByRole('button', { name: '블로그 글 검색' }));
+    await user.type(screen.getByRole('combobox'), 'graph');
+    const dialog = screen.getByRole('dialog');
+    await user.click(await within(dialog).findByRole('button', { name: '2페이지' }));
+    expect(fetchBlogPosts).toHaveBeenCalledWith('graph', undefined, 1, 20, 'graph');
+    const overlay = dialog.closest<HTMLElement>('.blog-search-overlay')!;
+    overlay.scrollTop = 145;
+    await user.click(within(dialog).getByRole('option', { name: /연구 결과 5/ }));
+    expect(await screen.findByRole('heading', { name: '연구 결과 5', level: 1 })).toBeInTheDocument();
+    expect(screen.getByTestId('location').textContent).toBe('/blog/paper-5');
+    expect(fetchBlogPost).toHaveBeenCalledOnce();
+    if (method === 'article') {
+      await user.click(screen.getByRole('link', { name: /상세 읽기/ }));
+      await user.click(screen.getByRole('button', { name: '검색 결과로 돌아가기' }));
+    } else {
+      await user.click(screen.getByRole('button', { name: 'Browser back' }));
+    }
+    const restored = await screen.findByRole('dialog');
+    expect(await within(restored).findByRole('option', { name: /연구 결과 5/ })).toBeInTheDocument();
+    expect(screen.getByTestId('location').textContent).toBe('/blog?tag=graph&page=2&q=graph');
+    expect(screen.getByRole('combobox')).toHaveValue('graph');
+    expect(within(restored).getByRole('button', { name: '2페이지' })).toHaveAttribute('aria-current', 'page');
+    expect(restored.closest<HTMLElement>('.blog-search-overlay')?.scrollTop).toBe(145);
+    expect(window.scrollTo).toHaveBeenCalledWith({ top: 640, behavior: 'auto' });
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('location').textContent).toBe('/blog?tag=graph&page=2');
+    expect(screen.getByRole('button', { name: '블로그 글 검색' })).toHaveFocus();
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main');
+  });
+
   it('preserves the SSR detailed head while fetching and after an API failure', async () => {
     const canonical = document.createElement('link');
     canonical.rel = 'canonical';
@@ -83,7 +123,7 @@ describe('blog reading levels', () => {
       expect(document.querySelector('#seo-json-ld')).toBe(script);
       expect(document.querySelector('meta[property="og:url"]')).toBe(og);
       await act(async () => reject({ response: { status: 500 }, message: 'Temporary API failure' }));
-      await screen.findByText('Temporary API failure');
+      await screen.findByText('글을 불러오지 못했습니다. 다시 시도해 주세요.');
       expect(document.title).toBe('Server-rendered 상세 읽기');
       expect(document.querySelector('link[rel="canonical"]')).toBe(canonical);
       expect(document.querySelector('#seo-json-ld')).toBe(script);
@@ -160,7 +200,7 @@ describe('blog reading levels', () => {
     expect(within(meta as HTMLElement).getByRole('link', { name: /상세 읽기/ }))
       .toHaveAttribute('href', '/blog/example-paper?view=deep');
     expect(within(meta as HTMLElement).getByRole('link', { name: /PDF 보기/ })).toBeInTheDocument();
-    expect(screen.getByText('5 min read')).toBeInTheDocument();
+    expect(screen.getByText('읽는 시간 5분')).toBeInTheDocument();
   });
 
   it('switches body, reading time, TOC and structured data and preserves Back history', async () => {
@@ -171,7 +211,7 @@ describe('blog reading levels', () => {
     await screen.findByText('DEEP_ONLY');
     expect(screen.queryByText('EASY_ONLY')).not.toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent('?view=deep');
-    expect(screen.getByText('29 min read')).toBeInTheDocument();
+    expect(screen.getByText('읽는 시간 29분')).toBeInTheDocument();
     const toc = await screen.findByRole('navigation', { name: '목차' });
     await waitFor(() => expect(within(toc).getByRole('link', { name: '상세 방법' })).toBeInTheDocument());
     expect(within(toc).queryByRole('link', { name: '쉬운 설명' })).not.toBeInTheDocument();
@@ -198,7 +238,7 @@ describe('blog reading levels', () => {
     mount('/blog/example-paper?view=deep');
     await screen.findByText('EASY_ONLY');
     expect(screen.queryByRole('link', { name: /상세 읽기|쉬운 읽기/ })).not.toBeInTheDocument();
-    expect(screen.getByText('5 min read')).toBeInTheDocument();
+    expect(screen.getByText('읽는 시간 5분')).toBeInTheDocument();
   });
 
   it('treats an unknown view as default', async () => {
@@ -210,7 +250,7 @@ describe('blog reading levels', () => {
   it('keeps reading time useful for an old cached response without the derived field', async () => {
     mockPost({ deep_content: 'Detailed analysis. '.repeat(300), deep_reading_time_min: undefined });
     mount('/blog/example-paper?view=deep');
-    await screen.findByText('3 min read');
+    await screen.findByText('읽는 시간 3분');
     expect(screen.getByRole('link', { name: /쉬운 읽기/ })).toBeInTheDocument();
   });
 

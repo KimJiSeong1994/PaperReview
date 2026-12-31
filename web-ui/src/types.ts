@@ -136,8 +136,13 @@ export interface ConversationSummary {
 }
 
 export interface ResearchRef {
-  kind: 'review' | 'bookmark';
+  /** Only present together when comparing with explicitly selected search results. */
+  search_seq?: number;
+  paper_indices?: number[];
+  kind: 'review' | 'bookmark' | 'document';
   id: string;
+  /** Documents only: search for related papers instead of answering from the text. */
+  search?: boolean;
 }
 
 export interface ResearchSource extends ResearchRef {
@@ -227,7 +232,32 @@ export interface ReviewRefBlock {
   title: string;
 }
 
+/** An answer from the user's own PDF; `[P3]` cites its third page. */
+export interface DocumentRefBlock {
+  type: 'document_ref';
+  id: string;
+  title: string;
+  page_count: number;
+  /** Reading stopped here when the PDF is too long. */
+  read_pages: number;
+  partial_page?: number;
+}
+
+export interface EvidenceScopeBlock {
+  type: 'evidence_scope';
+  scope: 'all' | 'selection' | 'summary';
+  total: number;
+  paper_indices: number[];
+  abstract_indices: number[];
+  full_text_indices: number[];
+  /** Verbatim sentences from the public abstracts supplied for this answer. */
+  condition_excerpts?: { rank: number; text: string }[];
+  inherited?: boolean;
+}
+
 export type TurnBlock =
+  | EvidenceScopeBlock
+  | DocumentRefBlock
   | ReviewRefBlock
   | (ResearchRef & { type: 'research_ref' })
   | SearchResultsBlock

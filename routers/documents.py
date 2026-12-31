@@ -1,13 +1,14 @@
 """Text of a user's own PDF, extracted in their browser. The file itself is never received.
 
   POST   /api/documents        store the page texts
+  GET    /api/documents/{id}/pages/{page}  one page of the owner’s extracted text
   GET    /api/me/documents     the caller's stored documents, without text
   DELETE /api/documents/{id}
 """
 
 from typing import Annotated, List
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from .bookmarks import _account_guard
@@ -57,6 +58,17 @@ def create_document(request: Request, body: DocumentBody, principal: Principal):
 @router.get("/me/documents")
 def list_documents(principal: Principal):
     return _get_conversation_db().list_documents(principal.username, principal.account_incarnation)
+
+
+@router.get("/documents/{document_id}/pages/{page}")
+@limiter.limit("90/minute")
+def read_document_page(request: Request, response: Response, document_id: str, page: int, principal: Principal):
+    """Read only the requested page of a current, owned document."""
+    doc = _get_conversation_db().use_document(document_id, principal.username, principal.account_incarnation)
+    if not doc or page < 1 or page > len(doc["pages"]):
+        raise HTTPException(404, "이 페이지의 본문이 없거나 PDF 보관 기간이 끝났어요.")
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"page": page, "text": doc["pages"][page - 1], "page_count": doc["page_count"]}
 
 
 @router.delete("/documents/{document_id}")

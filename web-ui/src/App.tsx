@@ -1,12 +1,13 @@
-import { lazy, Suspense, type ComponentProps, type ComponentType } from 'react';
+import { lazy, Suspense, useEffect, type ComponentProps, type ComponentType } from 'react';
 import { Link, Routes, Route, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import './App.css';
 import LoginModal from './components/LoginPage';
+import MascotFace from './components/home/MascotFace';
 import AnalyticsConsentBanner from './components/AnalyticsConsentBanner';
 import SEOHead from './components/SEOHead';
 import SiteFooter from './components/SiteFooter';
 import ThemeToggle from './components/ThemeToggle';
-import { NotFoundPage, SignInGate } from './components/StatusPage';
+import NotFoundPage from './components/StatusPage';
 import { useAuth } from './contexts/AuthContext';
 import { INTRODUCE_KO_URL, INTRODUCE_META, INTRODUCE_URL, OG_DEFAULT_IMAGE, introduceGraph } from './seo/structuredData';
 import { preloadBlogPage } from './utils/blogPageLoader';
@@ -63,6 +64,25 @@ function PrivateHead({ title }: { title: string }) {
   return <SEOHead title={`${title} | 집현전`} description={HOME_DESCRIPTION} locale="ko_KR" robots="noindex,follow" />;
 }
 
+/** Stay at the requested URL without mounting another account's private content. */
+function SignInRequired() {
+  const { setShowLoginModal } = useAuth();
+  useEffect(() => {
+    setShowLoginModal(true);
+    return () => setShowLoginModal(false);
+  }, [setShowLoginModal]);
+  return (
+    <main id="main" className="auth-required">
+      <PrivateHead title="로그인이 필요해요" />
+      <MascotFace size={48} />
+      <h1>로그인하면 이어서 볼 수 있어요</h1>
+      <p>이 연구를 저장한 계정으로 로그인해 주세요.</p>
+      <button className="login-submit-btn" type="button" onClick={() => setShowLoginModal(true)}>로그인</button>
+      <Link to="/">홈으로 돌아가기</Link>
+    </main>
+  );
+}
+
 function BlogSeriesRoute() {
   const { seriesId } = useParams<{ seriesId: string }>();
   return <SeriesPage seriesId={seriesId ?? ''} />;
@@ -79,7 +99,8 @@ function BlogCategoryRoute({ isAdmin, Page }: { isAdmin: boolean; Page: BlogComp
 function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: BlogComponent } = {}) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { isAuthenticated, userRole, showLoginModal, setShowLoginModal, login, logout } = useAuth();
+  const { isAuthenticated, userRole, showLoginModal, setShowLoginModal, login, logout,
+    verificationError, retryVerification, sessionExpired } = useAuth();
   const isLibrary = location.pathname === '/mypage' && new URLSearchParams(location.search).has('library');
   const isKoreanIntroduce = location.pathname === '/ko/introduce' || location.pathname === '/ko/introduce/';
   const isIntroduceRoute = isKoreanIntroduce || location.pathname === '/introduce' || location.pathname === '/introduce/';
@@ -227,9 +248,16 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
         {englishChrome ? 'Skip to main content' : '본문 바로가기'}
       </a>
       {!isIntroduceRoute && <AnalyticsConsentBanner />}
+      {verificationError && (
+        <div role="status" className="auth-verification-notice">
+          로그인 상태를 확인하지 못했어요.
+          <button type="button" onClick={retryVerification}>다시 확인</button>
+        </div>
+      )}
       {/* Global login modal overlay */}
       {showLoginModal && !isAuthenticated && (
         <LoginModal
+          expired={sessionExpired}
           onLoginSuccess={login}
           onClose={() => setShowLoginModal(false)}
         />
@@ -263,7 +291,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
                 </Suspense>
               </>
             ) : (
-              <SignInGate />
+              <SignInRequired />
             )
           }
         />
@@ -278,7 +306,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
                 </Suspense>
               </>
             ) : (
-              <SignInGate />
+              <SignInRequired />
             )
           }
         />
@@ -293,7 +321,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
         <Route
           path="/admin"
           element={
-            !isAuthenticated ? <SignInGate /> : userRole === 'admin' ? (
+            isAuthenticated && userRole === 'admin' ? (
               <>
                 <PrivateHead title="관리자" />
                 <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
@@ -301,7 +329,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
                 </Suspense>
               </>
             ) : (
-              <Navigate to="/" replace />
+              isAuthenticated ? <Navigate to="/" replace /> : <SignInRequired />
             )
           }
         />
@@ -354,7 +382,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
                 <ConversationRoute />
               </Suspense>
             ) : (
-              <SignInGate />
+              <SignInRequired />
             )
           }
         />

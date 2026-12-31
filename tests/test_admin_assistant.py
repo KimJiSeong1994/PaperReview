@@ -118,6 +118,8 @@ def test_conversation_stats_empty_db_is_zero_not_error(client, auth_headers):
     assert len(body["daily"]) == 28 and all(d["user_turns"] == 0 for d in body["daily"])
     assert body["reviews"]["verification"]["verified_ratio"] is None
     assert body["source_continuity"]["exact_match_ratio"] is None
+    assert body["comparison_evidence"]["whole"]["text_coverage_ratio"] is None
+    assert body["comparison_evidence"]["mixed"]["all_cited_ratio"] is None
     assert body["qualified_searches"]["selection_supported_ratio"] is None
     assert body["latency"] == [] and body["intents"] == []
     assert "metric_definitions" in body
@@ -288,6 +290,56 @@ def test_conversation_stats_counts_exact_source_ids_and_fit_metadata_without_tex
     }
     assert SECRET not in json.dumps(body)
     assert "private-bookmark" not in json.dumps(body) and "private-review" not in json.dumps(body)
+
+
+def test_comparison_evidence_counts_only_completed_scoped_answers_and_keeps_text_private(
+    client, auth_headers, conv_db,
+):
+    cid = _conv(conv_db, "a", "inc-a")
+    now = _ago(hours=1)
+    overall = {"type": "evidence_scope", "scope": "all", "total": 5,
+               "paper_indices": [1, 2, 3, 4, 5], "abstract_indices": [1, 2, 3], "full_text_indices": [3, 4]}
+    # Count unique ranks per turn. The full-text rank that also has an abstract counts once.
+    _turn(conv_db, cid, "assistant", now, intent="answer", content=SECRET, blocks=[overall])
+    _turn(conv_db, cid, "assistant", now, intent="answer", blocks=[{
+        **overall, "paper_indices": [1, 1, 2, 6, True], "abstract_indices": [2, 3, 5], "full_text_indices": [],
+    }])
+    for state in ("running", "error"):
+        _turn(conv_db, cid, "assistant", now, intent="answer", status=state, blocks=[overall])
+    _turn(conv_db, cid, "assistant", _ago(days=14), intent="answer", blocks=[overall])
+    _turn(conv_db, cid, "assistant", now, intent="answer", blocks=[{**overall, "scope": "summary"}])
+    _turn(conv_db, cid, "assistant", now, intent="answer", blocks=[{**overall, "total": "invalid"}])
+    _turn(conv_db, cid, "assistant", now, intent="answer", blocks=[])
+    chosen = {**overall, "scope": "selection", "paper_indices": [1, 3]}
+    bookmark = {"type": "bookmark_refs", "bookmarks": [{"id": "private-bookmark", "title": SECRET}]}
+    review = {"type": "review_ref", "session_id": "private-review", "title": SECRET}
+    document = {"type": "document_ref", "id": "private-pdf", "title": SECRET, "read_pages": 5, "partial_page": 6}
+    for intent, ref, text in (
+        ("answer_from_bookmarks", bookmark, "[B1] [1] [3]"),
+        ("answer_from_review", review, "[1] [3] `[R1]`"),
+        ("answer_from_review", review, "[R1] [1] [3](https://example.org)"),
+        ("answer_from_document", document, "[P6] [1] [3]"),
+        ("answer_from_document", document, "[P7] [3]"),
+    ):
+        _turn(conv_db, cid, "assistant", now, intent=intent, content=SECRET + text, blocks=[ref, chosen])
+    body = _stats(client, auth_headers)
+    assert body["comparison_evidence"] == {
+        "whole": {"answers": 2, "requested_papers": 10, "supplied_papers": 7, "papers_with_text": 5,
+                  "all_supplied_answers": 1, "text_coverage_ratio": 0.5},
+        "mixed": {"answers": 5, "fully_cited": 2, "missing_source": 2, "missing_search_papers": 2,
+                  "all_cited_ratio": 0.4},
+    }
+    serialized = json.dumps(body)
+    for secret in (SECRET, cid, "private-pdf", "private-review", "private-bookmark", "https://example.org"):
+        assert secret not in serialized
+    assert _stats(client, auth_headers, days=28)["comparison_evidence"]["whole"]["answers"] == 3
+    _turn(conv_db, cid, "assistant", now, intent="answer", blocks=[{
+        **overall, "abstract_indices": [], "full_text_indices": [],
+    }])
+    # The no-abstract response is a local notice, without a call to the answer writer.
+    whole = _stats(client, auth_headers)["comparison_evidence"]["whole"]
+    assert whole["requested_papers"] == 15 and whole["supplied_papers"] == 7
+    assert whole["papers_with_text"] == 5 and whole["all_supplied_answers"] == 1
 
 
 def test_conversation_stats_ignores_unsafe_session_id(client, auth_headers, conv_db, monkeypatch):

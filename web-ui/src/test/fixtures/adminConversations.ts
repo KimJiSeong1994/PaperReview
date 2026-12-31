@@ -31,6 +31,11 @@ export const CONVERSATIONS: AdminConversationStats = {
     requests: 5, completed_answers: 5, exact_matches: 4, unresolved: 1, exact_match_ratio: 0.8,
     by_kind: { bookmark: { requests: 3, exact_matches: 3 }, review: { requests: 2, exact_matches: 1 } },
   },
+  comparison_evidence: {
+    whole: { answers: 2, requested_papers: 20, supplied_papers: 18, papers_with_text: 16,
+      all_supplied_answers: 1, text_coverage_ratio: 0.8 },
+    mixed: { answers: 5, fully_cited: 3, missing_source: 1, missing_search_papers: 2, all_cited_ratio: 0.6 },
+  },
   qualified_searches: {
     searches: 3, selected_papers: 8, selected_yes: 5, selected_partial: 2,
     selected_no: 1, followup_answers: 2, selection_supported_ratio: 0.875,
@@ -62,6 +67,11 @@ export const EMPTY_CONVERSATIONS: AdminConversationStats = {
   source_continuity: {
     requests: 0, completed_answers: 0, exact_matches: 0, unresolved: 0, exact_match_ratio: null,
     by_kind: { bookmark: { requests: 0, exact_matches: 0 }, review: { requests: 0, exact_matches: 0 } },
+  },
+  comparison_evidence: {
+    whole: { answers: 0, requested_papers: 0, supplied_papers: 0, papers_with_text: 0,
+      all_supplied_answers: 0, text_coverage_ratio: null },
+    mixed: { answers: 0, fully_cited: 0, missing_source: 0, missing_search_papers: 0, all_cited_ratio: null },
   },
   qualified_searches: {
     searches: 0, selected_papers: 0, selected_yes: 0, selected_partial: 0,

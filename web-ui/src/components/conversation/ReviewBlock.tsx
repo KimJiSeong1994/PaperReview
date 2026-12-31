@@ -26,7 +26,7 @@ interface ReviewBlockProps {
 function ReviewBlock({ block, onCompleted, onOpenReport }: ReviewBlockProps) {
   // The server checks durable sessions before returning a final 404.
   const [gone, setGone] = useState(false);
-  const { reviewStatus, reviewProgress, startReview } = useDeepReview({
+  const { reviewStatus, reviewProgress, startReview, retryReport } = useDeepReview({
     onCompleted: (sessionId, markdown, stats) => onCompleted({ sessionId, title: block.paper_title, markdown, stats }),
     onStatusError: status => {
       if (status !== 404) return false;
@@ -55,6 +55,12 @@ function ReviewBlock({ block, onCompleted, onOpenReport }: ReviewBlockProps) {
           <button type="button" className="conv-results-more" onClick={() => onOpenReport(block.session_id)}>
             리포트 보기 →
           </button>
+        </div>
+      ) : reviewStatus === 'reportError' ? (
+        <div className="conv-review-row" role="alert">
+          <span className="home-chip is-completed">분석 완료</span>
+          <span className="conv-review-progress">리포트를 불러오지 못했어요.</span>
+          <button type="button" className="conv-results-more" onClick={retryReport}>리포트 다시 불러오기</button>
         </div>
       ) : reviewStatus === 'failed' ? (
         <div className="conv-review-row" role="alert">

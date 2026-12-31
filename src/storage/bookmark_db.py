@@ -83,6 +83,16 @@ class _BookmarkTransaction:
         rows = self._conn.execute(_SELECT_ALL_SQL).fetchall()
         return [self._db._row_to_dict(r) for r in rows]
 
+    def get_by_id(self, bookmark_id: str) -> Optional[Dict[str, Any]]:
+        row = self._conn.execute("SELECT * FROM bookmarks WHERE id = ?", (bookmark_id,)).fetchone()
+        return self._db._row_to_dict(row) if row else None
+
+    def save_share_snapshot(self, bookmark_id: str, token: str, content: dict) -> None:
+        self._conn.execute(
+            "INSERT INTO bookmark_share_snapshots (bookmark_id, token, content) VALUES (?, ?, ?)",
+            (bookmark_id, token, json.dumps(content, ensure_ascii=False)),
+        )
+
     def upsert(self, bm: Dict[str, Any]) -> None:
         self._conn.execute(_UPSERT_SQL, self._db._dict_to_row(bm))
 
@@ -136,6 +146,24 @@ class BookmarkDB:
 
                     CREATE INDEX IF NOT EXISTS idx_bookmarks_share_token
                         ON bookmarks (share_token);
+
+                    -- Keep private summaries small. A snapshot is read only by its public link.
+                    CREATE TABLE IF NOT EXISTS bookmark_share_snapshots (
+                        bookmark_id TEXT PRIMARY KEY,
+                        token TEXT NOT NULL,
+                        content TEXT NOT NULL
+                    );
+                    CREATE TRIGGER IF NOT EXISTS bookmark_snapshot_revoke
+                    AFTER UPDATE OF share_token ON bookmarks
+                    WHEN OLD.share_token IS NOT NEW.share_token
+                    BEGIN
+                        DELETE FROM bookmark_share_snapshots WHERE bookmark_id = OLD.id;
+                    END;
+                    CREATE TRIGGER IF NOT EXISTS bookmark_snapshot_delete
+                    AFTER DELETE ON bookmarks
+                    BEGIN
+                        DELETE FROM bookmark_share_snapshots WHERE bookmark_id = OLD.id;
+                    END;
                     """
                 )
                 conn.commit()
@@ -432,9 +460,16 @@ class BookmarkDB:
             conn = self._connect()
             try:
                 row = conn.execute(
-                    "SELECT * FROM bookmarks WHERE share_token = ?", (token,)
+                    "SELECT b.*, s.content AS snapshot FROM bookmarks AS b "
+                    "LEFT JOIN bookmark_share_snapshots AS s ON s.bookmark_id=b.id AND s.token=b.share_token "
+                    "WHERE share_token = ?", (token,)
                 ).fetchone()
-                return self._row_to_dict(row) if row else None
+                if not row:
+                    return None
+                bookmark = self._row_to_dict(row)
+                if row["snapshot"]:
+                    bookmark["share_snapshot"] = json.loads(row["snapshot"])
+                return bookmark
             finally:
                 conn.close()
 

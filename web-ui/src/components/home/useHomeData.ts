@@ -3,7 +3,8 @@ import { fetchBlogPosts } from '../../api/blog';
 import { getBookmarks } from '../../api/bookmarks';
 import { fetchMyReviewSessions, type ReviewSessionSummary } from '../../api/me';
 import { fetchSampleConversations } from '../../api/samples';
-import type { SampleSummary } from '../../types';
+import { fetchMyConversations } from '../../api/conversations';
+import type { ConversationSummary, SampleSummary } from '../../types';
 import {
   fetchRecommendationNotifications,
   type RecommendationNotificationResponse,
@@ -19,6 +20,12 @@ export interface HomeBlogPost {
 export interface HomeData {
   recommendations: RecommendationNotificationResponse | null;
   recommendationsFailed: boolean;
+  conversations: ConversationSummary[];
+  historyLoading: boolean;
+  failedSections: string[];
+  reloadHistory: () => void;
+  expanded: boolean;
+  expand: (expanded: boolean) => void;
   bookmarks: Bookmark[];
   reviewSessions: ReviewSessionSummary[];
   posts: HomeBlogPost[];
@@ -44,15 +51,42 @@ const asPosts = (raw: unknown): HomeBlogPost[] => {
     : [];
 };
 
+const loadThreads = (signal: AbortSignal) => fetchMyConversations(20, signal);
+const loadReviews = async (signal: AbortSignal) => (await fetchMyReviewSessions(5, signal)).sessions ?? [];
+const loadBookmarks = async () => asBookmarks(await getBookmarks());
+
+function useMemberList<T>(owner: string | null, load: (signal: AbortSignal) => Promise<T[]>, retry: number) {
+  const [result, setResult] = useState<{ owner: string; items: T[]; failed: boolean; retry: number }>();
+  useEffect(() => {
+    if (!owner) return;
+    const controller = new AbortController();
+    load(controller.signal).then(items => {
+      if (!controller.signal.aborted) setResult({ owner, items, failed: false, retry });
+    }).catch(() => {
+      if (!controller.signal.aborted) setResult(old => ({
+        owner, items: old?.owner === owner ? old.items : [], failed: true, retry,
+      }));
+    });
+    return () => controller.abort();
+  }, [owner, load, retry]);
+  const current = result?.owner === owner ? result : undefined;
+  return { items: current?.items ?? [], loading: !!owner && current?.retry !== retry, failed: current?.failed };
+}
+
 /**
  * Everything the home needs beyond the search box. Each request fails on its
  * own: a missing block renders its empty state instead of hiding the page.
  */
-export function useHomeData(isAuthenticated: boolean): HomeData {
-  const [recommendations, setRecommendations] = useState<RecommendationNotificationResponse | null>(null);
-  const [recommendationsFailed, setRecommendationsFailed] = useState(false);
-  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
-  const [reviewSessions, setReviewSessions] = useState<ReviewSessionSummary[]>([]);
+export function useHomeData(isAuthenticated: boolean, owner: string | null): HomeData {
+  const [picks, setPicks] = useState<{
+    owner: string; data: RecommendationNotificationResponse | null; failed: boolean;
+  }>();
+  const [historyKey, setHistoryKey] = useState(0);
+  const [expanded, expand] = useState(false);
+  const member = isAuthenticated ? owner : null;
+  const threads = useMemberList(member, loadThreads, historyKey);
+  const reviews = useMemberList(member, loadReviews, historyKey);
+  const saved = useMemberList(member, loadBookmarks, historyKey);
   const [posts, setPosts] = useState<HomeBlogPost[]>([]);
   const [samples, setSamples] = useState<SampleSummary[]>([]);
   const [recommendationKey, setRecommendationKey] = useState(0);
@@ -77,38 +111,31 @@ export function useHomeData(isAuthenticated: boolean): HomeData {
   }, [isAuthenticated]);
 
   useEffect(() => {
-    if (!isAuthenticated) return undefined;
+    if (!member) return undefined;
     const controller = new AbortController();
-    getBookmarks()
-      .then(raw => { if (!controller.signal.aborted) setBookmarks(asBookmarks(raw)); })
-      .catch(() => { /* empty state */ });
-    fetchMyReviewSessions(5, controller.signal)
-      .then(response => { if (!controller.signal.aborted) setReviewSessions(response.sessions ?? []); })
-      .catch(() => { /* empty state */ });
-    return () => controller.abort();
-  }, [isAuthenticated]);
-
-  useEffect(() => {
-    if (!isAuthenticated) return undefined;
-    const controller = new AbortController();
-    // Same limit as the header bell so the two mounts share one request.
-    fetchRecommendationNotifications(5, controller.signal)
+    fetchRecommendationNotifications(expanded ? 12 : 5, controller.signal)
       .then(response => {
         if (controller.signal.aborted) return;
-        setRecommendations(response);
-        setRecommendationsFailed(false);
+        setPicks({ owner: member, data: response, failed: false });
       })
-      .catch(() => { if (!controller.signal.aborted) setRecommendationsFailed(true); });
+      .catch(() => {
+        if (!controller.signal.aborted) setPicks(prev => ({
+          owner: member, failed: true, data: prev?.owner === member ? prev.data : null,
+        }));
+      });
     return () => controller.abort();
-  }, [isAuthenticated, recommendationKey]);
+  }, [recommendationKey, expanded, member]);
 
-  // Signed-out renders never read member data, so stale values are not reset
-  // here; a later sign-in refetches and replaces them.
   return {
-    recommendations: isAuthenticated ? recommendations : null,
-    recommendationsFailed: isAuthenticated && recommendationsFailed,
-    bookmarks: isAuthenticated ? bookmarks : [],
-    reviewSessions: isAuthenticated ? reviewSessions : [],
+    recommendations: picks?.owner === member ? picks.data : null,
+    recommendationsFailed: picks?.owner === member && picks.failed,
+    conversations: threads.items,
+    historyLoading: threads.loading || reviews.loading || saved.loading,
+    failedSections: [threads.failed ? '대화' : '', reviews.failed ? '딥리뷰' : '', saved.failed ? '저장 자료' : ''].filter(Boolean),
+    reloadHistory: () => setHistoryKey(key => key + 1),
+    bookmarks: saved.items,
+    reviewSessions: reviews.items,
+    expanded, expand,
     posts,
     samples: isAuthenticated ? [] : samples,
     reloadRecommendations,

@@ -4,7 +4,7 @@ import './MyPage.css';
 import { useBookmarks } from '../hooks/useBookmarks';
 import { useHighlights } from '../hooks/useHighlights';
 import { useExploration } from '../hooks/useExploration';
-import { createShareLink, revokeShareLink } from '../api/client';
+import { createShareLink, revokeShareLink, type ConfirmedShare } from '../api/client';
 import { createConversation } from '../api/conversations';
 import type { Bookmark } from './mypage/types';
 import BookmarkSidebar from './mypage/BookmarkSidebar';
@@ -83,7 +83,7 @@ function MyPage({ onBack }: MyPageProps) {
     reviews: '딥리뷰로',
   } satisfies Record<LibraryView, string>)[returnView];
   const returnTo = `/mypage?library=${returnView}`;
-  const libraryReader = Boolean(fromLibrary && wantedBookmark && bm.selectedBookmark);
+  const libraryReader = Boolean(wantedBookmark && bm.selectedBookmark?.id === wantedBookmark);
   const openNotes = Boolean(
     location.state && typeof location.state === 'object' && 'openNotes' in location.state && location.state.openNotes &&
     wantedBookmark && bm.selectedBookmark?.id === wantedBookmark && bm.bookmarkDetail?.id === wantedBookmark
@@ -133,19 +133,15 @@ function MyPage({ onBack }: MyPageProps) {
   // direct projection of the selected bookmark instead of synchronized state.
   const shareInfo = bm.bookmarkDetail?.share ?? null;
 
-  const handleCreateShare = useCallback(async () => {
+  const handleCreateShare = useCallback(async (settings: ConfirmedShare) => {
     if (!bm.selectedBookmark || shareLoading) return;
     setShareLoading(true);
-    bm.setActionError('');
     try {
-      const info = await createShareLink(bm.selectedBookmark.id);
+      const info = await createShareLink(bm.selectedBookmark.id, settings);
       bm.setBookmarkDetail((prev: any) => prev?.id === bm.selectedBookmark?.id ? { ...prev, share: info } : prev);
       bm.setBookmarks((prev: Bookmark[]) => prev.map(b =>
         b.id === bm.selectedBookmark!.id ? { ...b, has_share: true } : b
       ));
-    } catch (error) {
-      console.error('Failed to create share link:', error);
-      bm.setActionError('공유 링크를 만들지 못했습니다. 잠시 후 다시 시도해 주세요.');
     } finally {
       setShareLoading(false);
     }
@@ -173,7 +169,6 @@ function MyPage({ onBack }: MyPageProps) {
   const handleRevokeShare = useCallback(async () => {
     if (!bm.selectedBookmark || shareLoading) return;
     setShareLoading(true);
-    bm.setActionError('');
     try {
       await revokeShareLink(bm.selectedBookmark.id);
       bm.setBookmarkDetail((prev: any) => {
@@ -185,9 +180,6 @@ function MyPage({ onBack }: MyPageProps) {
       bm.setBookmarks((prev: Bookmark[]) => prev.map(b =>
         b.id === bm.selectedBookmark!.id ? { ...b, has_share: false } : b
       ));
-    } catch (error) {
-      console.error('Failed to revoke share link:', error);
-      bm.setActionError('공유를 해제하지 못했습니다. 링크가 아직 열려 있습니다. 잠시 후 다시 시도해 주세요.');
     } finally {
       setShareLoading(false);
     }
@@ -245,19 +237,19 @@ function MyPage({ onBack }: MyPageProps) {
   if (redirectingToCurriculum) return <Navigate to="/curriculum" replace />;
 
   return (
-    <div className="mypage">
+    <main className="mypage" id="main" tabIndex={-1}>
       {/* Header */}
       <div className="mypage-app-header">
         <div className="mypage-header-nav">
-          <div className="mypage-logo" onClick={onBack} style={{ cursor: 'pointer' }}>
+          <button type="button" className="mypage-logo" onClick={onBack} aria-label="집현전 홈으로">
             <picture>
               <source srcSet="/Jiphyeonjeon_llama.webp" type="image/webp" />
               <img src="/Jiphyeonjeon_llama.png" alt="Jiphyeonjeon" className="mypage-logo-icon"
                 width={128} height={128} loading="eager" fetchPriority="high"
                 onError={(e) => { e.currentTarget.style.display = 'none'; }} />
             </picture>
-            <span className="mypage-brand-name">Jiphyeonjeon</span>
-          </div>
+            <span className="mypage-brand-name">집현전</span>
+          </button>
           <div className="mypage-header-actions">
             <Link className="mypage-nav-btn mypage-nav-link mypage-library-return" to={returnTo}
               state={location.state?.libraryContext}>
@@ -282,11 +274,11 @@ function MyPage({ onBack }: MyPageProps) {
 
       {/* Bookmarks: the sidebar and the selected bookmark's report. */}
         {unbookmarkedReview ? (
-          <main className="mypage-direct-review" aria-label="딥리뷰">
-            <ReviewTab key={unbookmarkedReview} sessionId={unbookmarkedReview} title="딥리뷰"
+          <section className="mypage-direct-review" aria-label="딥리뷰">
+            <ReviewTab standalone key={unbookmarkedReview} sessionId={unbookmarkedReview} title="딥리뷰"
               onReplacement={sessionId => navigate('/mypage?review=' + encodeURIComponent(sessionId),
                 { replace: true, state: location.state })} />
-          </main>
+          </section>
         ) : (
           <div className={`mypage-content${libraryReader ? ' library-reader' : ''}`} role="region" aria-label="북마크">
             {libraryReader && (
@@ -298,6 +290,11 @@ function MyPage({ onBack }: MyPageProps) {
             )}
             {bookmarkSidebar}
             <ReportViewer
+            key={bm.selectedBookmark?.id}
+            reviewSessionId={bm.selectedBookmark?.session_id}
+            reviewTitle={bm.selectedBookmark?.title}
+            onReviewReplacement={sessionId => navigate('/mypage?review=' + encodeURIComponent(sessionId),
+              { replace: true, state: location.state })}
             bookmarkDetail={bm.bookmarkDetail}
             loadingDetail={bm.loadingDetail}
             hasSelectedBookmark={!!bm.selectedBookmark}
@@ -317,6 +314,8 @@ function MyPage({ onBack }: MyPageProps) {
             notesCollapsed={hl.notesCollapsed}
             setNotesCollapsed={hl.setNotesCollapsed}
             saveStatus={hl.saveStatus}
+            highlightStatus={hl.highlightStatus}
+            onRetryHighlights={hl.retryHighlights}
             autoHighlighting={hl.autoHighlighting}
             onSaveNotes={hl.handleSaveNotes}
             onAutoHighlight={hl.handleAutoHighlight}
@@ -363,7 +362,7 @@ function MyPage({ onBack }: MyPageProps) {
             />
           </div>
         )}
-    </div>
+    </main>
   );
 }
 

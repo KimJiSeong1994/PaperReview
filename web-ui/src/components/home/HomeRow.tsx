@@ -66,7 +66,7 @@ export function Row({ lead, label, meta, chip, to, state, action, onClick, exter
     </>
   );
   if (to && external) {
-    return <li><a className="home-row" href={to} target="_blank" rel="noopener noreferrer">{body}</a></li>;
+    return <li><a className="home-row" href={to} target="_blank" rel="noopener noreferrer">{body}</a>{action}</li>;
   }
   if (to) {
     return (
@@ -78,6 +78,6 @@ export function Row({ lead, label, meta, chip, to, state, action, onClick, exter
       </li>
     );
   }
-  if (onClick) return <li><button type="button" className="home-row" onClick={onClick}>{body}</button></li>;
-  return <li><span className="home-row home-pick-static">{body}</span></li>;
+  if (onClick) return <li><button type="button" className="home-row" onClick={onClick}>{body}</button>{action}</li>;
+  return <li><span className="home-row home-pick-static">{body}</span>{action}</li>;
 }

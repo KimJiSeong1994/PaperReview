@@ -96,11 +96,11 @@ describe('SeriesPage reading list', () => {
     expect(screen.getByRole('status')).toHaveTextContent('시리즈 글을 불러오는 중입니다.');
     expectNoSeriesResources(container);
     expect(container.querySelectorAll('.blog-series-kicker')).toHaveLength(1);
-    expect(screen.getByText('SERIES')).toBeInTheDocument();
+    expect(screen.getByText('아티클 시리즈')).toBeInTheDocument();
     expect(container.querySelector('.blog-container.blog-series-page')).toBeInTheDocument();
     expect(container.querySelector('.blog-header')?.nextElementSibling).toHaveClass('blog-series-service');
     const service = container.querySelector('aside.blog-series-service')!;
-    expect(service.querySelector('.blog-series-service-label')).toHaveTextContent('SERVICE');
+    expect(service.querySelector('.blog-series-service-label')).toHaveTextContent('집현전 서비스');
     expect(service).toHaveTextContent('논문 검색과 근거 확인을 집현전에서 이어 가세요.');
     expect(service.querySelector('a')).toHaveAttribute('href', '/');
     expect(service).toHaveTextContent('집현전에서 논문 찾기');
@@ -366,7 +366,7 @@ describe('SeriesPage reading list', () => {
 
   it('keeps the existing noindex not-found behavior', async () => {
     mount('invalid-series');
-    expect(screen.getByText('Series not found.')).toBeInTheDocument();
+    expect(screen.getByText('시리즈를 찾을 수 없습니다.')).toBeInTheDocument();
     await waitFor(() => expect(document.querySelector('meta[name="robots"]')).toHaveAttribute('content', 'noindex,nofollow'));
     expect(fetchBlogPosts).not.toHaveBeenCalled();
   });

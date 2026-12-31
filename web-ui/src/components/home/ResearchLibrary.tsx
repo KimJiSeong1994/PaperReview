@@ -36,6 +36,7 @@ interface Entry {
   status?: string;
   pinned?: boolean;
   question?: string | null;
+  reportAvailable?: boolean;
 }
 
 interface LibraryContext {
@@ -46,7 +47,14 @@ interface LibraryContext {
   via?: { type: 'saved' | 'reviews'; id: string };
   savedOptions?: SavedOptions;
   savedReturnId?: string;
+  searchKey?: string;
+  searchAll?: boolean;
+  clearLocal?: boolean;
 }
+
+// Opaque history keys only. Terms never enter the URL, router state or disk.
+type Filters = { owner: string; global: string; local: string; all: boolean };
+const recentFilters = new Map<string, Filters>();
 
 const libraryUrl = (key: Category) => '/mypage?library=' + key;
 const time = (item: Entry) => Date.parse(item.at) || 0;
@@ -66,9 +74,22 @@ export default function ResearchLibrary() {
   const full = Boolean(projectId || extended);
   const sources = useResearchLibrary(full);
   const { history, saved, reviews } = sources;
-  const [globalQuery, setGlobalQuery] = useState('');
-  const [localQuery, setLocalQuery] = useState('');
-  const [searchAll, setSearchAll] = useState(true);
+  const owner = (() => { try { return localStorage.getItem('username') ?? ''; } catch { return ''; } })();
+  const searchKey = location.key;
+  const [edited, setEdited] = useState<{ key: string; filters: Filters }>();
+  const currentFilters = edited?.key === searchKey ? edited.filters
+    : searchKey !== 'default' ? recentFilters.get(searchKey) : undefined;
+  const previous = context?.searchKey ? recentFilters.get(context.searchKey) : undefined;
+  const restored = currentFilters ?? (previous && {
+    ...previous, all: context?.searchAll ?? previous.all, local: context?.clearLocal ? '' : previous.local,
+  });
+  const filters = restored?.owner === owner ? restored : { owner, global: '', local: '', all: true };
+  const { global: globalQuery, local: localQuery, all: searchAll } = filters;
+  useEffect(() => {
+    if (searchKey === 'default') return;
+    recentFilters.set(searchKey, { owner, global: globalQuery, local: localQuery, all: searchAll });
+    while (recentFilters.size > 20) recentFilters.delete(recentFilters.keys().next().value!);
+  }, [searchKey, owner, globalQuery, localQuery, searchAll]);
   const [picker, setPicker] = useState<LibraryPicker | null>(null);
   const [managed, setManaged] = useState<{ id: string; title: string } | null>(null);
   const main = useRef<HTMLElement>(null);
@@ -108,10 +129,23 @@ export default function ResearchLibrary() {
     return scope;
   }, [projects.active, links]);
 
+  function updateFilters(changes: Partial<typeof filters>) {
+    const next = { ...filters, ...changes };
+    setEdited({ key: searchKey, filters: next });
+    // A direct load uses the non-unique 'default' key. Give that entry its own key once.
+    if (searchKey === 'default') {
+      const token = crypto.randomUUID();
+      recentFilters.set(token, next);
+      navigate(libraryUrl(view), {
+        replace: true, preventScrollReset: true, state: { ...context, searchKey: token, searchAll: next.all, clearLocal: false },
+      });
+    }
+  }
   function setQuery(value: string) {
-    if (scoped) setLocalQuery(value);
-    else setGlobalQuery(value);
-    if (!query.trim() || !value.trim()) setSearchAll(view !== 'saved');
+    updateFilters({
+      [scoped ? 'local' : 'global']: value,
+      all: !query.trim() || !value.trim() ? view !== 'saved' : searchAll,
+    });
   }
 
   const [pins, setPins] = useState(pinnedThreads);
@@ -143,7 +177,7 @@ export default function ResearchLibrary() {
     reviews: (reviews.data?.sessions ?? []).map(item => ({
       id: item.session_id, title: item.title || `딥리뷰 ${item.num_papers}편`, at: item.created_at,
       href: '/mypage?review=' + encodeURIComponent(item.session_id), icon: 'review',
-      status: reviewStates[item.status] ?? '상태 확인',
+      status: reviewStates[item.status] ?? '상태 확인', reportAvailable: item.report_available,
       meta: reviewStates[item.status] === '진행 중' && item.progress
         ? item.progress : item.num_papers ? `논문 ${item.num_papers}편` : '',
     })),
@@ -173,9 +207,9 @@ export default function ResearchLibrary() {
   const latest = !term && view === 'history' ? lists.history[0] : undefined;
   const incomplete = categories.filter(key => sources[key].status !== 'ready');
   const pending = lists.reviews.filter(item => item.status === '진행 중').length;
-  const tabContext = { projectId, full, threadId: context?.threadId, returnView: context?.returnView, savedOptions };
+  const tabContext = { projectId, full, searchKey, searchAll: false, threadId: context?.threadId, returnView: context?.returnView, savedOptions };
   const fromLibrary = (key: Category, savedReturnId?: string) => ({
-    fromLibrary: key, libraryContext: { ...context, full, savedReturnId },
+    fromLibrary: key, libraryContext: { ...context, full, savedReturnId, searchKey, searchAll, clearLocal: false },
   });
   const hasHighlight = lists[view].some(item => highlighted?.has(item.id));
 
@@ -184,18 +218,18 @@ export default function ResearchLibrary() {
       previousScroll.current = main.current?.scrollTop ?? 0;
       previousOptions.current = savedOptions;
     }
-    setLocalQuery('');
-    if (!threadId) setGlobalQuery('');
-    setSearchAll(false);
-    navigate(libraryUrl(key), { state: { projectId, full, threadId, via, returnView: context?.returnView ?? view } });
+    navigate(libraryUrl(key), { state: {
+      projectId, full, threadId, via, returnView: context?.returnView ?? view,
+      searchKey: threadId ? searchKey : undefined, clearLocal: true,
+    } });
     main.current?.scrollTo?.({ top: 0 });
     main.current?.focus({ preventScroll: true });
   }
 
   function leaveThread() {
-    setLocalQuery('');
-    setSearchAll(true);
-    navigate(libraryUrl(context?.returnView ?? 'history'), { state: { projectId, full, savedOptions: previousOptions.current } });
+    navigate(libraryUrl(context?.returnView ?? 'history'), { state: {
+      projectId, full, savedOptions: previousOptions.current, searchKey, clearLocal: true,
+    } });
     requestAnimationFrame(() => main.current?.scrollTo?.({ top: previousScroll.current }));
   }
 
@@ -287,7 +321,10 @@ export default function ResearchLibrary() {
 
     const other = key === 'saved' ? 'reviews' : 'saved';
     const targets = [...edges[other]].filter(id => inScope(other, id));
-    const direct = key === 'saved' && savedById.get(item.id)?.manual_conversation_id;
+    const savedItem = key === 'saved' ? savedById.get(item.id) : undefined;
+    const direct = savedItem?.manual_conversation_id;
+    const missingLink = !edges.history.size && (direct || savedItem?.source_conversation_ids?.length);
+    const checking = missingLink && (history.status === 'loading' || history.linkStatus === 'loading');
     const follow = () => {
       // Only scope to a conversation that owns both ends of this particular edge.
       const shared = [...edges.history].filter(id => targets.some(target => links(other, target).history.has(id)));
@@ -301,7 +338,11 @@ export default function ResearchLibrary() {
             {other === 'saved' ? '연결 자료 보기' : '딥리뷰 보기'}{targets.length > 1 && ` ${targets.length}건`} →
           </button>
         )}
-        {!edges.history.size && (key === 'saved' || item.status === '완료') && (
+        {missingLink && <span className="library-link-state">{checking ? '이전 연결 대화를 확인하고 있어요…'
+          : history.status === 'error' || history.linkStatus === 'error'
+            ? <button type="button" onClick={history.status === 'error' ? history.reload : history.retryLinks}>연결 대화 다시 확인</button>
+            : '이전 연결 대화를 찾을 수 없어요.'}</span>}
+        {!checking && !edges.history.size && (key === 'saved' || item.status === '완료') && (
           <button type="button" onClick={() => navigate('/', { state: {
             researchDraft: `「${item.title}」의 핵심 내용과 한계를 근거와 함께 설명해 줘.`,
             researchRef: { kind: key === 'saved' ? 'bookmark' : 'review', id: item.id, title: item.title },
@@ -319,7 +360,7 @@ export default function ResearchLibrary() {
             연결 대화 {edges.history.size}건 →
           </button>
         )}
-        {key === 'saved' && (direct || !edges.history.size) && history.status === 'ready' && (
+        {key === 'saved' && !checking && (direct || !edges.history.size) && history.status === 'ready' && (
           <button type="button" className="library-secondary" onClick={() => editConnection(item)}>
             {direct ? '연결 변경' : '대화에 연결하기'}
           </button>
@@ -410,7 +451,7 @@ export default function ResearchLibrary() {
             items={list.map(item => savedById.get(item.id)!)}
             options={savedOptions}
             onChange={value => navigate(libraryUrl('saved'), {
-              replace: true, state: { ...context, savedOptions: value },
+              replace: true, state: { ...context, savedOptions: value, searchKey, searchAll, clearLocal: false },
             })}
             reviewStatus={reviews.status} retryReviews={reviews.reload}
             reviewed={id => [...links('saved', id).reviews].some(reviewId => inScope('reviews', reviewId))}
@@ -430,8 +471,6 @@ export default function ResearchLibrary() {
 
   function selectProject(id?: string, target?: Category) {
     projects.setPicker(false);
-    setGlobalQuery('');
-    setLocalQuery('');
     const selected = projects.projects?.find(project => project.id === id);
     navigate(libraryUrl(target ?? selected?.entries[0]?.kind ?? 'history'), { state: { projectId: id, full: true } });
     setExtended(true);
@@ -459,9 +498,10 @@ export default function ResearchLibrary() {
             </div>
           </header>
           {projects.active && (
-            <ProjectOverview project={projects.active} clear={() => selectProject()}
-              open={() => projects.setPicker(true)}
-              onQuestion={researchDraft => navigate('/', { state: { researchDraft } })} />
+            <ProjectOverview key={projects.active.id + ':' + projects.active.revision}
+              project={projects.active} items={projectItems} incomplete={incomplete.length > 0}
+              savedById={savedById} clear={() => selectProject()} open={() => projects.setPicker(true)}
+              onQuestion={(researchDraft, researchRef) => navigate('/', { state: { researchDraft, researchRef } })} />
           )}
           {projectItems && projectId && !incomplete.length && (
             <ProjectMap projectId={projectId} items={projectItems} connections={links} follow={jump}
@@ -493,8 +533,7 @@ export default function ResearchLibrary() {
           <div className="library-notice" role="status">{notice}</div>
           <nav aria-label="연구 자료 분류" className="ws-views">
             {categories.map(key => (
-              <Link key={key} to={libraryUrl(key)} state={tabContext} aria-current={!allResults && key === view ? 'page' : undefined}
-                onClick={() => setSearchAll(false)}>
+              <Link key={key} to={libraryUrl(key)} state={tabContext} aria-current={!allResults && key === view ? 'page' : undefined}>
                 {titles[key]} {sources[key].data && (!scoped || thread) && <span>{lists[key].length}</span>}
               </Link>
             ))}
@@ -502,7 +541,7 @@ export default function ResearchLibrary() {
           {term && (
             <div className="library-summary">
               <h2 aria-live="polite">{allResults ? '검색 결과' : titles[view]} {allResults ? total : lists[view].length}건</h2>
-              {!scoped && !allResults && <button type="button" onClick={() => setSearchAll(true)}>통합 결과 {total}건 보기</button>}
+              {!scoped && !allResults && <button type="button" onClick={() => updateFilters({ all: true })}>통합 결과 {total}건 보기</button>}
               {(scoped || allResults) && <button type="button" onClick={clearSearch}>검색 해제</button>}
             </div>
           )}
@@ -535,10 +574,10 @@ export default function ResearchLibrary() {
           <div className="ws-library-foot">
             {hasOlder && <button className="project-more" type="button" onClick={() => setExtended(true)}>이전 기록까지 불러오기</button>}
             <span>{full ? (incomplete.length ? '전체 기록 중 일부를 확인하고 있습니다.' : '불러온 전체 기록 기준')
-              : scoped || term ? '최근 대화 100건, 딥리뷰 20건과 저장한 자료를 기준으로 표시합니다.'
+              : scoped || term ? `불러온 대화 ${history.data?.length ?? 0}건, 딥리뷰 ${reviews.data?.sessions.length ?? 0}건과 저장한 자료를 기준으로 표시합니다.`
               : view === 'reviews' ? (reviewTotal && reviewTotal > lists.reviews.length
                 ? `전체 ${reviewTotal}건 중 최근 ${lists.reviews.length}건을 표시합니다.` : '최근 딥리뷰를 최대 20건까지 표시합니다.')
-              : view === 'history' ? '최근 대화 100건까지 표시합니다. 고정은 이 기기에만 적용됩니다.'
+              : view === 'history' ? `최근 대화 ${history.data?.length ?? 0}건을 표시합니다. 고정은 이 기기에만 적용됩니다.`
               : '저장한 논문과 리포트를 포함합니다.'}</span>
             {showReviewTools && hasHighlight && (
               <button type="button" disabled={reviews.status === 'loading'} onClick={reviews.reload}>상태 새로고침</button>

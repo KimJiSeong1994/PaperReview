@@ -1,334 +1,182 @@
-import { useState, useEffect, useMemo } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { getSharedCurriculum } from '../api/client';
-import type { SharedCurriculumData } from '../api/client';
-import './CurriculumPage.css';
+import { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { fetchCurricula, getSharedCurriculum, type SharedCurriculumData } from '../api/client';
+import { useOptionalAuth } from '../contexts/AuthContext';
+import { CATEGORY_LABEL, DIFFICULTY_LABEL } from './curriculum/labels';
 import SEOHead from './SEOHead';
+import './CurriculumPage.css';
 
-type SharedError = 'not_found' | 'expired' | 'unknown' | null;
-const SITE_URL = 'https://jiphyeonjeon.kr';
+type SharedError = 'not_found' | 'expired' | 'unknown';
+type Access = 'checking' | 'owned' | 'readonly' | 'unknown';
+const errorCopy = {
+  not_found: ['공유 강의를 찾을 수 없습니다', '링크가 정확한지 확인하거나 공유한 분께 새 링크를 요청하세요.'],
+  expired: ['공유 기간이 끝났습니다', '공유한 분께 새 링크를 요청하세요.'],
+  unknown: ['강의를 불러오지 못했습니다', '인터넷 연결을 확인한 뒤 다시 시도해 주세요.'],
+};
 
 export default function SharedCurriculumView() {
   const { token } = useParams<{ token: string }>();
-  const navigate = useNavigate();
+  // A different token must never paint the previous private course, even for one frame.
+  return <SharedCourse key={token} token={token} />;
+}
+
+function SharedCourse({ token }: { token?: string }) {
+  const auth = useOptionalAuth();
+  const signedIn = auth?.isAuthenticated ?? !!localStorage.getItem('access_token');
   const [data, setData] = useState<SharedCurriculumData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<SharedError>(null);
-  const [expandedModuleId, setExpandedModuleId] = useState<string | null>(null);
+  const [error, setError] = useState<SharedError | null>(token ? null : 'not_found');
+  const [access, setAccess] = useState<Access>('checking');
+  const [attempt, setAttempt] = useState(0);
+  const [expanded, setExpanded] = useState<string | null>(null);
 
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
-    queueMicrotask(() => {
+    getSharedCurriculum(token).then(result => {
       if (cancelled) return;
-      setLoading(true);
-      setError(null);
-      getSharedCurriculum(token)
-        .then((result) => {
-          if (cancelled) return;
-          setData(result);
-          if (result.course?.modules?.length > 0) {
-            setExpandedModuleId(result.course.modules[0].id);
-          }
-        })
-        .catch((err) => {
-          if (cancelled) return;
-          const status = err?.response?.status;
-          if (status === 410) setError('expired');
-          else if (status === 404) setError('not_found');
-          else setError('unknown');
-        })
-        .finally(() => {
-          if (!cancelled) setLoading(false);
-        });
+      setData(result);
+      setExpanded(result.course.modules[0]?.id ?? null);
+    }).catch(err => {
+      if (cancelled) return;
+      const status = err?.response?.status;
+      setError(status === 410 ? 'expired' : status === 404 ? 'not_found' : 'unknown');
     });
-    return () => {
-      cancelled = true;
-    };
-  }, [token]);
+    return () => { cancelled = true; };
+  }, [token, attempt]);
 
-  const totalPapers = useMemo(() => {
-    if (!data?.course?.modules) return 0;
-    let count = 0;
-    for (const mod of data.course.modules) {
-      for (const topic of mod.topics) {
-        count += topic.papers.length;
-      }
-    }
-    return count;
-  }, [data]);
+  // The shared response deliberately omits ownership. Only the authenticated
+  // course index can establish that this exact course belongs in the workspace.
+  useEffect(() => {
+    if (!signedIn || !data?.summary.id) return;
+    let cancelled = false;
+    fetchCurricula().then(({ curricula }) => {
+      if (!cancelled) setAccess(curricula.some(item => item.id === data.summary.id) ? 'owned' : 'readonly');
+    }).catch(() => { if (!cancelled) setAccess('unknown'); });
+    return () => { cancelled = true; };
+  }, [signedIn, data]);
 
   const seo = (
     <SEOHead
-      title={data?.summary?.name ? `${data.summary.name} | Shared Curriculum` : 'Shared Curriculum | Jiphyeonjeon'}
-      description="Private shared paper curriculum."
-      canonical={token ? `${SITE_URL}/share/curriculum/${token}` : undefined}
+      title={data?.summary.name ? data.summary.name + ' | 공유 커리큘럼' : '공유 커리큘럼 | 집현전'}
+      description="링크로 공유된 논문 학습 커리큘럼입니다."
+      canonical={token ? 'https://jiphyeonjeon.kr/share/curriculum/' + encodeURIComponent(token) : undefined}
       robots="noindex,nofollow"
     />
   );
 
-  if (loading) {
+  if (!data || error) {
     return (
-      <div className="shared-cur">
+      <main id="main" tabIndex={-1} className="shared-cur">
         {seo}
-        <div className="shared-cur-loading">
-          <div className="shared-cur-loading-spinner" />
-          Loading curriculum...
-        </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="shared-cur">
-        {seo}
-        <div className="shared-cur-error-page">
-          <div className="shared-cur-error-icon">
-            {error === 'expired' ? (
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" width="48" height="48">
-                <circle cx="12" cy="12" r="10" />
-                <polyline points="12 6 12 12 16 14" />
-              </svg>
-            ) : (
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" width="48" height="48">
-                <circle cx="12" cy="12" r="10" />
-                <line x1="15" y1="9" x2="9" y2="15" />
-                <line x1="9" y1="9" x2="15" y2="15" />
-              </svg>
+        {error ? (
+          <div className="shared-cur-message" role="alert">
+            <h1>{errorCopy[error][0]}</h1>
+            <p>{errorCopy[error][1]}</p>
+            {error === 'unknown' && (
+              <button className="curriculum-detail-action-btn primary" onClick={() => {
+                setError(null);
+                setAttempt(value => value + 1);
+              }}>다시 불러오기</button>
             )}
+            <Link to="/" className="curriculum-back-btn">집현전 홈으로</Link>
           </div>
-          {error === 'expired' && (
-            <>
-              <h2>Link Expired</h2>
-              <p>This share link has expired and is no longer available.</p>
-            </>
-          )}
-          {error === 'not_found' && (
-            <>
-              <h2>Not Found</h2>
-              <p>This share link is invalid or has been revoked.</p>
-            </>
-          )}
-          {error === 'unknown' && (
-            <>
-              <h2>Something went wrong</h2>
-              <p>Failed to load this shared curriculum. Please try again later.</p>
-            </>
-          )}
-          <button className="shared-cur-home-btn" onClick={() => navigate('/')}>
-            Go to Home
-          </button>
-        </div>
-      </div>
+        ) : <div className="shared-cur-message" role="status">공유 강의를 불러오는 중…</div>}
+      </main>
     );
   }
 
-  if (!data) return <div className="shared-cur">{seo}</div>;
-
-  const { summary, course } = data;
-  const isAuthenticated = !!localStorage.getItem('access_token');
+  const { course, summary } = data;
+  const paperCount = course.modules.reduce((sum, mod) =>
+    sum + mod.topics.reduce((total, topic) => total + topic.papers.length, 0), 0);
+  const location = new URLSearchParams({ course: summary.id });
+  if (expanded) location.set('module', expanded);
 
   return (
-    <div className="shared-cur">
+    <main id="main" tabIndex={-1} className="shared-cur">
       {seo}
-      {/* ── Header ── */}
       <header className="shared-cur-header">
-        <div className="shared-cur-header-inner">
-          <div className="shared-cur-brand" onClick={() => navigate('/')} style={{ cursor: 'pointer' }}>
-            <picture>
-              <source srcSet="/Jiphyeonjeon_llama.webp" type="image/webp" />
-              <img
-                src="/Jiphyeonjeon_llama.png"
-                alt="Jiphyeonjeon"
-                className="shared-cur-logo"
-                width={128}
-                height={128}
-                loading="eager"
-                fetchPriority="high"
-                onError={(e) => { e.currentTarget.style.display = 'none'; }}
-              />
-            </picture>
-            <span className="shared-cur-brand-name">Jiphyeonjeon</span>
-          </div>
-          <span className="shared-cur-badge">Shared Curriculum</span>
-        </div>
+        <Link className="shared-cur-brand" to="/">
+          <img src="/Jiphyeonjeon_llama.webp" alt="" width="34" height="34" />
+          집현전
+        </Link>
+        <span>공유 커리큘럼 · 읽기 전용</span>
       </header>
-
-      {/* ── Hero section ── */}
-      <div className="shared-cur-hero">
-        <div className="shared-cur-hero-inner">
-          <div className="shared-cur-hero-top">
-            <span className={`curriculum-badge ${summary.difficulty}`}>{summary.difficulty}</span>
-            {summary.university && <span className="shared-cur-hero-uni">{summary.university}</span>}
-          </div>
-          <h1 className="shared-cur-title">{summary.name}</h1>
-          {summary.description && (
-            <p className="shared-cur-desc">{summary.description}</p>
-          )}
-          <div className="shared-cur-stats">
-            <div className="shared-cur-stat">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14">
-                <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
-                <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
-              </svg>
-              <span>{summary.total_modules} modules</span>
-            </div>
-            <div className="shared-cur-stat">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-              </svg>
-              <span>{totalPapers} papers</span>
-            </div>
-            {summary.instructor && (
-              <div className="shared-cur-stat">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14">
-                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                  <circle cx="12" cy="7" r="4" />
-                </svg>
-                <span>{summary.instructor}</span>
-              </div>
-            )}
-          </div>
-          {summary.prerequisites && summary.prerequisites.length > 0 && (
-            <div className="shared-cur-prereqs">
-              <span className="shared-cur-prereqs-label">Prerequisites</span>
-              <div className="shared-cur-prereqs-list">
-                {summary.prerequisites.map((p, i) => (
-                  <span key={i} className="shared-cur-prereq-chip">{p}</span>
-                ))}
-              </div>
-            </div>
-          )}
-          {isAuthenticated && (
-            <button className="shared-cur-cta" onClick={() => navigate('/curriculum')}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14">
-                <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
-                <polyline points="10 17 15 12 10 7" />
-                <line x1="15" y1="12" x2="3" y2="12" />
-              </svg>
-              내 커리큘럼에서 열기
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* ── Modules ── */}
       <div className="shared-cur-body">
-        <div className="shared-cur-body-inner">
-          <h2 className="shared-cur-section-title">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16">
-              <rect x="3" y="3" width="7" height="7" />
-              <rect x="14" y="3" width="7" height="7" />
-              <rect x="14" y="14" width="7" height="7" />
-              <rect x="3" y="14" width="7" height="7" />
-            </svg>
-            Modules
-          </h2>
-
-          <div className="shared-cur-modules">
-            {course.modules.map((mod, idx) => {
-              const isExpanded = expandedModuleId === mod.id;
-              const paperCount = mod.topics.reduce((sum, t) => sum + t.papers.length, 0);
-              return (
-                <div key={mod.id} className={`shared-cur-module ${isExpanded ? 'expanded' : ''}`}>
-                  <div
-                    className="shared-cur-module-header"
-                    onClick={() => setExpandedModuleId(isExpanded ? null : mod.id)}
-                  >
-                    <div className="shared-cur-module-left">
-                      <span className="shared-cur-module-num">{idx + 1}</span>
-                      <div className="shared-cur-module-info">
-                        <div className="shared-cur-module-name">{mod.title}</div>
-                        <div className="shared-cur-module-sub">
-                          Week {mod.week} &middot; {paperCount} paper{paperCount !== 1 ? 's' : ''} &middot; {mod.topics.length} topic{mod.topics.length !== 1 ? 's' : ''}
-                        </div>
-                      </div>
-                    </div>
-                    <svg
-                      className={`shared-cur-module-chevron ${isExpanded ? 'open' : ''}`}
-                      viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16"
-                    >
-                      <polyline points="6 9 12 15 18 9" />
-                    </svg>
-                  </div>
-
-                  {isExpanded && (
-                    <div className="shared-cur-module-body">
-                      {mod.description && (
-                        <p className="shared-cur-module-desc">{mod.description}</p>
-                      )}
-                      {mod.topics.map((topic) => (
-                        <div key={topic.id} className="shared-cur-topic">
-                          <div className="shared-cur-topic-header">
-                            <span className="shared-cur-topic-dot" />
-                            <h4 className="shared-cur-topic-name">{topic.title}</h4>
-                            <span className="shared-cur-topic-count">{topic.papers.length}</span>
-                          </div>
-                          <div className="shared-cur-papers">
-                            {topic.papers.map((paper) => (
-                              <div key={paper.id} className="shared-cur-paper">
-                                <div className="shared-cur-paper-row">
-                                  <span className={`shared-cur-cat-dot cat-${paper.category}`} title={paper.category} />
-                                  <span className="shared-cur-paper-title">{paper.title}</span>
-                                </div>
-                                <div className="shared-cur-paper-meta">
-                                  {paper.authors?.slice(0, 3).join(', ')}{paper.authors?.length > 3 ? ' et al.' : ''}
-                                  {paper.year ? ` (${paper.year})` : ''}
-                                  {paper.venue && <span className="shared-cur-paper-venue">{paper.venue}</span>}
-                                </div>
-                                {paper.context && (
-                                  <div className="shared-cur-paper-context">{paper.context}</div>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+        <section className="shared-cur-hero">
+          <div className="curriculum-eyebrow">
+            {[DIFFICULTY_LABEL[summary.difficulty] ?? summary.difficulty, summary.university, summary.instructor].filter(Boolean).join(' · ')}
           </div>
-
-          {/* Reference courses */}
-          {course.reference_courses && course.reference_courses.length > 0 && (
-            <div className="shared-cur-refs">
-              <h3 className="shared-cur-section-title" style={{ fontSize: '0.85rem', marginTop: 32 }}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14">
-                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-                </svg>
-                Reference Courses
-              </h3>
-              <div className="shared-cur-refs-list">
-                {course.reference_courses.map((ref, i) => (
-                  <div key={i} className="shared-cur-ref-item">
-                    <span className="shared-cur-ref-uni">{ref.university}</span>
-                    <span className="shared-cur-ref-name">{ref.course_code}: {ref.course_name}</span>
-                    {ref.url && (
-                      <a href={ref.url} target="_blank" rel="noopener noreferrer" className="shared-cur-ref-link">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="12" height="12">
-                          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                          <polyline points="15 3 21 3 21 9" />
-                          <line x1="10" y1="14" x2="21" y2="3" />
-                        </svg>
-                      </a>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
+          <h1>{summary.name}</h1>
+          {summary.description && <p>{summary.description}</p>}
+          <div className="shared-cur-stats">총 {course.modules.length}주차 · 논문 {paperCount}편</div>
+          {!!summary.prerequisites?.length && <p>선수 지식 · {summary.prerequisites.join(', ')}</p>}
+          {signedIn && access === 'owned' ? (
+            <Link className="curriculum-detail-action-btn primary" to={'/curriculum?' + location.toString()}>내 커리큘럼에서 열기 →</Link>
+          ) : (
+            <p className="shared-cur-access" role="status">
+              {signedIn && access === 'checking' ? '내 커리큘럼에 있는 강의인지 확인 중입니다…'
+                : signedIn && access === 'unknown' ? '내 강의 목록을 확인하지 못했습니다. 이 페이지에서는 읽기만 가능합니다.'
+                  : '공유된 강의는 이 페이지에서 읽을 수 있습니다. 학습 진도는 저장되지 않습니다.'}
+            </p>
           )}
-        </div>
+        </section>
+        <section className="shared-cur-syllabus" aria-labelledby="shared-syllabus-title">
+          <h2 id="shared-syllabus-title">주차별 학습 자료</h2>
+          {!course.modules.length && <p className="curriculum-empty">아직 등록된 주차가 없습니다.</p>}
+          {course.modules.map((mod, index) => {
+            const open = expanded === mod.id;
+            const count = mod.topics.reduce((sum, topic) => sum + topic.papers.length, 0);
+            return (
+              <article key={mod.id} className="shared-cur-module">
+                <h3>
+                  <button className="shared-cur-module-header" aria-expanded={open} aria-controls={'lesson-' + index}
+                    onClick={() => setExpanded(open ? null : mod.id)}>
+                    <span className="curriculum-eyebrow">{mod.week}주차</span>
+                    <span>{mod.title}</span>
+                    <small>{count}편</small>
+                    <span aria-hidden="true">{open ? '−' : '+'}</span>
+                  </button>
+                </h3>
+                <div className="shared-cur-module-body" hidden={!open} id={'lesson-' + index}>
+                  {mod.description && <p>{mod.description}</p>}
+                  {!count && <p>이 주차에는 등록된 논문이 없습니다.</p>}
+                  {mod.topics.map(topic => (
+                    <section key={topic.id}>
+                      <h4>{topic.title}</h4>
+                      {topic.papers.map(paper => {
+                        const href = paper.arxiv_id ? 'https://arxiv.org/abs/' + paper.arxiv_id
+                          : paper.doi ? 'https://doi.org/' + paper.doi : null;
+                        return (
+                          <div key={paper.id} className="shared-cur-paper">
+                            <h5>{paper.title}</h5>
+                            <div className="shared-cur-paper-meta">
+                              {[CATEGORY_LABEL[paper.category] ?? paper.category, paper.authors?.slice(0, 3).join(', '), paper.year, paper.venue].filter(Boolean).join(' · ')}
+                            </div>
+                            {paper.context && <p>{paper.context}</p>}
+                            {href && <a href={href} target="_blank" rel="noopener noreferrer" aria-label={paper.title + ' 원문 정보 열기 (새 탭)'}>원문 정보 열기 ↗</a>}
+                          </div>
+                        );
+                      })}
+                    </section>
+                  ))}
+                </div>
+              </article>
+            );
+          })}
+          {!!course.reference_courses?.length && (
+            <section className="shared-cur-refs">
+              <h2>참고 강의</h2>
+              {course.reference_courses.map((ref, index) => (
+                <div key={index}>
+                  {[ref.university, ref.course_code, ref.course_name].filter(Boolean).join(' · ')}
+                  {ref.url && /^https?:\/\//i.test(ref.url) &&
+                    <a href={ref.url} target="_blank" rel="noopener noreferrer" aria-label={ref.course_name + ' 강의 열기 (새 탭)'}>강의 열기 ↗</a>}
+                </div>
+              ))}
+            </section>
+          )}
+        </section>
       </div>
-
-      {/* ── Footer ── */}
-      <footer className="shared-cur-footer">
-        <span>Shared via Jiphyeonjeon</span>
-      </footer>
-    </div>
+    </main>
   );
 }

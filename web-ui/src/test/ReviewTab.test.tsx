@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { usePosterPreview } from '../components/conversation/usePosterPreview';
 import ReviewTab from '../components/conversation/ReviewTab';
 import {
   downloadPosterPdf, generatePoster, generatePosterDirect, getReviewReport, getReviewStatus,
@@ -51,6 +52,49 @@ describe('ReviewTab', () => {
     vi.mocked(downloadPosterPdf).mockReset();
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+  it('separates direct review reading and verification and retries only failed evidence', async () => {
+    vi.mocked(getVerificationDetail).mockRejectedValueOnce(new Error('offline'));
+    render(<ReviewTab standalone sessionId="rev-1" title="딥리뷰" />);
+    expect(await screen.findByRole('heading', { name: 'HippoRAG source' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '핵심 기여' })).toBeVisible();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByRole('button', { name: '포스터 생성' })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: '검증 근거' }));
+    fireEvent.click(await screen.findByRole('button', { name: '검증 다시 불러오기' }));
+    expect(await screen.findByRole('table')).toBeVisible();
+    expect(getReviewReport).toHaveBeenCalledTimes(1);
+    expect(getVerificationDetail).toHaveBeenCalledTimes(2);
+    expect(generatePoster).not.toHaveBeenCalled();
+  });
+
+  it('keeps an in-flight preview across a tab switch but isolates other reviews and accounts', async () => {
+    let username = 'alice';
+    vi.stubGlobal('localStorage', { getItem: () => username });
+    let finish!: () => void;
+    vi.mocked(generatePoster).mockReturnValueOnce(new Promise(resolve => {
+      finish = () => resolve({ status: 'succeeded', poster_html: '<div>Private</div>' } as never);
+    })).mockResolvedValue({ status: 'succeeded', poster_html: '<div>Other</div>' } as never);
+    function Panel({ open, session = 'rev-1' }: { open: boolean; session?: string }) {
+      const preview = usePosterPreview(session);
+      return open ? <ReviewTab key={session} sessionId={session} title="Paper" posterPreview={preview} /> : null;
+    }
+    const { rerender } = render(<Panel open />);
+    fireEvent.click(await screen.findByRole('button', { name: '포스터 생성' }));
+    rerender(<Panel open={false} />);
+    await act(async () => { finish(); });
+    rerender(<Panel open />);
+    expect(await screen.findByTitle('Paper 포스터 미리보기')).toHaveAttribute('srcdoc', '<div>Private</div>');
+    expect(generatePoster).toHaveBeenCalledTimes(1);
+    username = 'bob';
+    rerender(<Panel open />);
+    expect(screen.queryByTitle('Paper 포스터 미리보기')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '포스터 생성' }));
+    expect(await screen.findByTitle('Paper 포스터 미리보기')).toHaveAttribute('srcdoc', '<div>Other</div>');
+    rerender(<Panel open session="rev-2" />);
+    expect(await screen.findByRole('button', { name: '포스터 생성' })).toBeEnabled();
+    expect(screen.queryByTitle('Paper 포스터 미리보기')).toBeNull();
+  });
 
   it('shows the report with its summary line, then the claims with Korean status and evidence', async () => {
     render(<ReviewTab sessionId="rev-1" title="HippoRAG" />);

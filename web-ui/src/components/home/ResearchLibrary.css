@@ -200,6 +200,7 @@
 .library-question > span { color: var(--ws-muted); margin-right: 6px; }
 .library-actions { flex-wrap: wrap; gap: 0 20px; margin-top: 4px; }
 .library-actions:empty { display: none; }
+.library-link-state { color: var(--ws-muted); font-size: 13px; line-height: 1.55; }
 .library-record.is-recent .library-actions { border-top: var(--home-line); margin-top: 16px; padding-top: 12px; }
 .ws-library .library-actions button, .library-actions a {
   min-height: 44px;
