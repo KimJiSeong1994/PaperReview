@@ -31,6 +31,8 @@ const EVENT_LABELS: Record<string, string> = {
   sign_up: '가입',
   sample_view: '샘플 노출 (홈 기본 포함)',
   sample_cta_click: '이어서 묻기 클릭',
+  blog_read: '논문 리뷰 열기',
+  blog_question_click: '이 논문으로 질문 작성',
   conversation_start: '대화 생성',
   search: '논문 검색',
   paper_select: '검색 결과 열기',
@@ -258,6 +260,7 @@ function VisitsDetails({ days, focus }: { days: AdminWindowDays; focus: DetailFo
     : '수집 기록 없음';
   const researchFunnels = allFunnels.filter((funnel) => [
     'search_to_review', 'search_to_engagement', 'review_to_bookmark',
+    'blog_easy_to_conversation', 'blog_deep_to_conversation',
   ].includes(funnel.id));
   const detailTitle = GROWTH_VIEWS.find(item => item.id === focus)?.label;
   return (

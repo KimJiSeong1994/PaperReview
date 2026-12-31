@@ -177,6 +177,8 @@ def test_build_funnel_report_orders_and_counts(tmp_path: Path) -> None:
         "onboarding",
         "poster_flow",
         "sample_to_conversation",
+        "blog_easy_to_conversation",
+        "blog_deep_to_conversation",
     }
 
     fr = funnels["search_to_review"]
@@ -671,3 +673,46 @@ def test_resolve_dataset_location_reraises_without_fallback(tmp_path: Path) -> N
 
     with pytest.raises(RuntimeError, match="does not exist"):
         _resolve_dataset_location(_config(tmp_path), probe=failing_probe)
+
+
+def test_blog_conversions_require_same_article_mode_and_order(tmp_path: Path) -> None:
+    db = tmp_path / "analytics.db"
+    ensure_analytics_db(db)
+    easy = '{"blog_slug":"gqa","reading_mode":"easy"}'
+    deep = '{"blog_slug":"gqa","reading_mode":"deep"}'
+    start = '{"blog_slug":"gqa","reading_mode":"deep","source":"blog_cta"}'
+    at = "2026-07-14T01:00:00Z"
+    _seed_payload(db, [
+        ("a", "conversation_start", "/", '{"source":"home"}', at),
+        ("a", "blog_read", "/blog/gqa", easy, at),
+        ("a", "blog_read", "/blog/gqa", deep, at),
+        ("a", "blog_question_click", "/blog/gqa", deep, at),
+        ("a", "login", "/", "{}", at),
+        ("a", "conversation_start", "/", start, at),
+        ("a", "conversation_start", "/", start, at),
+        ("b", "blog_read", "/blog/gqa", deep, at),
+        ("b", "conversation_start", "/", start, at),
+        ("b", "blog_question_click", "/blog/gqa", deep, at),
+        ("b", "conversation_start", "/", start.replace("blog_cta", "home"), at),
+        ("b", "conversation_start", "/", start.replace("gqa", "other"), at),
+        ("c", "blog_read", "/blog/gqa", easy, at),
+        ("c", "blog_question_click", "/blog/gqa", deep, at),
+        ("c", "conversation_start", "/", start, at),
+    ])
+    funnels = {f["id"]: f for f in build_visits_report(db, days=7, now=NOW)["funnels"]}
+    assert [s["count"] for s in funnels["blog_deep_to_conversation"]["steps"]] == [2, 2, 1]
+    assert [s["count"] for s in funnels["blog_easy_to_conversation"]["steps"]] == [2, 0, 0]
+
+
+def test_passive_blog_read_does_not_inflate_engagement(tmp_path: Path) -> None:
+    db = tmp_path / "analytics.db"
+    ensure_analytics_db(db)
+    now = "2026-07-14T01:00:00Z"
+    _seed_payload(db, [
+        ("reader", "page_view", "/blog/gqa", "{}", now),
+        ("reader", "blog_read", "/blog/gqa", '{"blog_slug":"gqa","reading_mode":"easy"}', now),
+    ])
+    report = build_visits_report(db, days=7, now=NOW)
+    assert report["traffic"]["totals"]["engaged_sessions"] == 0
+    assert report["traffic"]["totals"]["bounce_rate"] == 1.0
+    assert report["product_events"] == {}

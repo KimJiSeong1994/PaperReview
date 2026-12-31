@@ -1,4 +1,4 @@
-import { trackEvent, type AnalyticsEventName, type AnalyticsEventParams } from './ga4';
+import { ANALYTICS_CONSENT_CHANGED_EVENT, trackEvent, type AnalyticsEventName, type AnalyticsEventParams } from './ga4';
 
 type SearchSource = 'home' | 'fixed_bar' | 'url_prefill';
 type SearchStatus = 'success' | 'empty' | 'error' | 'non_academic';
@@ -122,8 +122,30 @@ export function trackSampleCtaClick(source: 'home_card' | 'sample_page', slug: s
   sendAllowedEvent('sample_cta_click', { source, sample_slug: slug });
 }
 
-export function trackConversationStart(source: 'home' | 'sample_cta'): void {
-  sendAllowedEvent('conversation_start', { source });
+export type BlogOrigin = { blog_slug: string; reading_mode: 'easy' | 'deep' };
+
+// Only public article names and the rendered mode cross the analytics boundary.
+export function blogOrigin(slug: unknown, mode: unknown): BlogOrigin | undefined {
+  if (typeof slug !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,127}$/.test(slug)) return;
+  if (mode !== 'easy' && mode !== 'deep') return;
+  return { blog_slug: slug, reading_mode: mode };
+}
+
+export function trackBlogEvent(event: 'blog_read' | 'blog_question_click', origin: BlogOrigin): boolean {
+  return trackEvent(event, origin);
+}
+
+export function onAnalyticsGrant(callback: () => void) {
+  const changed = (event: Event) => {
+    if ((event as CustomEvent).detail?.consent === 'granted') callback();
+  };
+  window.addEventListener(ANALYTICS_CONSENT_CHANGED_EVENT, changed);
+  return () => window.removeEventListener(ANALYTICS_CONSENT_CHANGED_EVENT, changed);
+}
+
+export function trackConversationStart(source: 'home' | 'sample_cta' | BlogOrigin): void {
+  if (typeof source === 'string') sendAllowedEvent('conversation_start', { source });
+  else sendAllowedEvent('conversation_start', { source: 'blog_cta', ...source });
 }
 
 export function trackPosterGenerateFail(status: string = 'failed'): void {

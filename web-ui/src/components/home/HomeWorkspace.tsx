@@ -13,11 +13,12 @@ import GuestHome from './GuestHome';
 import { relativeLabel } from './homeTime';
 import { readRecentSearches } from './recentSearches';
 import { useHomeData } from './useHomeData';
+import { blogOrigin, type BlogOrigin } from '../../analytics/events';
 
 interface HomeWorkspaceProps {
   attemptedQuery: string;
   busy?: boolean;
-  onSearch: (query: string, reference?: ResearchSource) => void;
+  onSearch: (query: string, reference?: ResearchSource, origin?: BlogOrigin) => void;
   guidanceMessage: string | null;
   guidanceSticky: boolean;
   onQueryChange: () => void;
@@ -81,6 +82,13 @@ function HomeWorkspace({
   const [activeDraft, setActiveDraft] = useState<{ query: string; source?: ResearchSource }>({ query: '' });
   const [resetKey, setResetKey] = useState(0);
   const locationDraft = (location.state as { researchDraft?: string } | null)?.researchDraft;
+  // The history entry is cleared on mount. Keep attribution only in memory, for this owner
+  // and only when the submitted text still contains the full imported question.
+  const [blogDraft, setBlogDraft] = useState(() => {
+    const from = location.state?.blogOrigin;
+    const origin = from && blogOrigin(from.blog_slug, from.reading_mode);
+    return origin && locationDraft ? { origin, text: locationDraft.trim() } : undefined;
+  });
   const [handoff, setHandoff] = useState<ResearchSource | undefined>(() =>
     isAuthenticated && locationDraft ? location.state?.researchRef : undefined);
   const [draftSuggestion, setDraftSuggestion] = useState(() => {
@@ -98,6 +106,7 @@ function HomeWorkspace({
   const [seenOwner, setSeenOwner] = useState(draftOwner);
   if (seenOwner !== draftOwner) {
     setSeenOwner(draftOwner);
+    setBlogDraft(undefined);
     setHandoff(undefined);
     setDraft('');
     setDraftSuggestion('');
@@ -160,7 +169,12 @@ function HomeWorkspace({
       initialQuery={draft}
       initialReference={draftSuggestion ? undefined : handoff}
       draftKey={draftOwner ? `home:${draftOwner}` : undefined}
-      onSearch={onSearch}
+      onSearch={(query, reference) => {
+        if (!reference && blogDraft && query.includes(blogDraft.text)) {
+          onSearch(query, undefined, blogDraft.origin);
+        } else if (reference) onSearch(query, reference);
+        else onSearch(query);
+      }}
       guidanceMessage={guidanceMessage}
       guidanceSticky={guidanceSticky}
       onQueryChange={onQueryChange}

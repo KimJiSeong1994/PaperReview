@@ -185,6 +185,8 @@ describe('GA4 adapter', () => {
   });
 
   it.each([
+    ['blog_read', { blog_slug: 'gqa', reading_mode: 'deep' }],
+    ['blog_question_click', { blog_slug: 'gqa', reading_mode: 'easy' }],
     ['sample_view', { source: 'home_card', sample_slug: 'graphrag-vs-rag' }],
     ['sample_cta_click', { source: 'sample_page', sample_slug: 'graphrag-vs-rag' }],
     ['conversation_start', { source: 'sample_cta' }],

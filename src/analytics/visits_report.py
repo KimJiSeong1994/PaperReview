@@ -20,15 +20,15 @@ from src.analytics.first_party import ALLOWED_FIRST_PARTY_EVENTS
 
 KST = dt.timezone(dt.timedelta(hours=9))
 
-# Sessions with more than one page_view, or any non-page_view product event,
-# count as "engaged" (mirrors GA4's engaged-session idea without timers).
+# Rendering an article adds mode metadata to its page view, not a second action.
+# Count more than one page view or a product interaction as engagement.
 _ENGAGED_SESSION_SQL = """
 SELECT session_id
 FROM app_analytics_events
 WHERE created_at >= :start_utc AND created_at <= :end_utc
 GROUP BY session_id
 HAVING SUM(CASE WHEN event_name = 'page_view' THEN 1 ELSE 0 END) > 1
-    OR SUM(CASE WHEN event_name != 'page_view' THEN 1 ELSE 0 END) > 0
+    OR SUM(CASE WHEN event_name NOT IN ('page_view', 'blog_read') THEN 1 ELSE 0 END) > 0
 """
 
 
@@ -114,6 +114,15 @@ CURATED_FUNNELS: list[dict[str, Any]] = [
         "label": "샘플 → CTA → 첫 대화",
         "steps": ["sample_view", "sample_cta_click", "conversation_start"],
     },
+    *[
+        {
+            "id": f"blog_{mode}_to_conversation",
+            "label": f"논문 리뷰 {label} → 질문 작성 → 대화",
+            "steps": ["blog_read", "blog_question_click", "conversation_start"],
+            "reading_mode": mode,
+        }
+        for mode, label in (("easy", "쉬운 읽기"), ("deep", "상세 읽기"))
+    ],
 ]
 
 # Fail fast on a typo'd event name in a curated funnel.
@@ -161,11 +170,47 @@ def _funnel_counts(
     return [row[f"s{i}"] or 0 for i in range(len(steps))]
 
 
+def _blog_counts(
+    conn: sqlite3.Connection, start_utc: str, end_utc: str, mode: str
+) -> list[int]:
+    """Require the same article and mode through login. Count a tab once per step."""
+    # Row id breaks ties in the second-resolution clock. A previous home or sample
+    # conversation must neither convert nor disqualify a later blog visit.
+    row = conn.execute(
+        """
+        WITH events AS (
+            SELECT session_id, id, event_name, json_extract(payload, '$.blog_slug') AS slug
+            FROM app_analytics_events
+            WHERE created_at BETWEEN ? AND ?
+              AND event_name IN ('blog_read', 'blog_question_click', 'conversation_start')
+              AND json_extract(payload, '$.reading_mode') = ?
+              AND (event_name != 'conversation_start' OR json_extract(payload, '$.source') = 'blog_cta')
+        ), reads AS (
+            SELECT session_id, slug, min(id) AS first_read FROM events
+            WHERE event_name = 'blog_read' AND slug != '' GROUP BY session_id, slug
+        ), clicks AS (
+            SELECT session_id, slug, min(id) AS first_click FROM reads JOIN events USING(session_id, slug)
+            WHERE event_name = 'blog_question_click' AND id > first_read GROUP BY session_id, slug
+        )
+        SELECT (SELECT count(DISTINCT session_id) FROM reads),
+               (SELECT count(DISTINCT session_id) FROM clicks),
+               count(DISTINCT session_id)
+        FROM clicks JOIN events USING(session_id, slug)
+        WHERE event_name = 'conversation_start' AND id > first_click
+        """,
+        (start_utc, end_utc, mode),
+    ).fetchone()
+    return list(row)
+
+
 def build_funnel_report(
     conn: sqlite3.Connection, start_utc: str, end_utc: str, funnel: dict[str, Any]
 ) -> dict[str, Any]:
     """One curated funnel: per-step session counts, conversion rate, drop-off."""
-    counts = _funnel_counts(conn, start_utc, end_utc, funnel["steps"])
+    if "reading_mode" in funnel:
+        counts = _blog_counts(conn, start_utc, end_utc, funnel["reading_mode"])
+    else:
+        counts = _funnel_counts(conn, start_utc, end_utc, funnel["steps"])
     base = counts[0] or 0
     steps = [
         {
@@ -452,7 +497,7 @@ def build_visits_report(
                 SELECT event_name, COUNT(*) AS n
                 FROM app_analytics_events
                 WHERE created_at >= :start_utc AND created_at <= :end_utc
-                  AND event_name != 'page_view'
+                  AND event_name NOT IN ('page_view', 'blog_read')
                 GROUP BY 1
                 """,
                 params,
@@ -470,7 +515,7 @@ def build_visits_report(
               FROM app_analytics_events
               WHERE created_at >= :start_utc AND created_at <= :end_utc
               GROUP BY session_id
-              HAVING COUNT(*) = 1
+              HAVING SUM(event_name != 'blog_read') = 1
             )
             """,
             params,
