@@ -42,7 +42,7 @@ describe('ReviewTab', () => {
     vi.mocked(getVerificationDetail).mockReset().mockResolvedValue({
       session_id: 'rev-1', cross_references: [], consensus: [],
       claims: [
-        { id: 'c1', text: '기억 그래프가 회상을 높인다', verification_status: 'verified', verification_method: 'model', evidence: 'Table 2 shows +12 recall.', evidence_source: { paper_id: 'doi:10.1234/source', section: 'Results' } },
+        { id: 'c1', text: '기억 그래프가 회상을 높인다', verification_status: 'verified', verification_method: 'verbatim', evidence: '기억 그래프가 회상을 높인다.', source_paper_id: 'doi:10.1234/source', evidence_source: { paper_id: 'doi:10.1234/source', scope: 'full_text', section: 'Results' } },
         { id: 'c2', text: '모든 언어에 일반화된다', verification_method: 'similarity_fallback', evidence_source: { paper_id: 'provider:openalex:w123', section: 'Methods' }, evidences: [{ text: 'Only English corpora were used.', verification_status: 'contradicted' }] },
         { id: 'c3', text: '학습 비용이 낮다' },
       ],
@@ -104,12 +104,32 @@ describe('ReviewTab', () => {
     const table = await screen.findByRole('table');
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows.map(row => within(row).getAllByRole('cell').map(cell => cell.textContent))).toEqual([
-      ['기억 그래프가 회상을 높인다', '확인모델 판정', 'Table 2 shows +12 recall.HippoRAG source · Results원문 열기 ↗'],
+      ['기억 그래프가 회상을 높인다', '확인원문 문장 일치', '기억 그래프가 회상을 높인다.HippoRAG source · Results원문 열기 ↗'],
       ['모든 언어에 일반화된다', '반박유사도 기반 보조 판정', 'Only English corpora were used.OpenAlex source · Methods원문 열기 ↗'],
       ['학습 비용이 낮다', '—', '—'],
     ]);
     expect(getVerificationDetail).toHaveBeenCalledWith('rev-1');
     expect(screen.getAllByRole('link', { name: '원문 열기 ↗' })).toHaveLength(2);
+  });
+
+  it('shows the cell coordinates and does not endorse a legacy number match', async () => {
+    vi.mocked(getVerificationDetail).mockResolvedValue({
+      session_id: 'rev-1', cross_references: [], consensus: [],
+      claims: [
+        { id: 'new', text: 'A Recall 88%', verification_status: 'verified', verification_method: 'table_cell',
+          source_paper_id: 'p1', evidence: 'A | Recall | 88%',
+          evidence_source: { paper_id: 'p1', scope: 'full_text', page: 3, table: 'Table 2', row: 'A', column: 'Recall',
+            value: '88%', conditions: { model: '8B', dataset: 'NQ' } } },
+        { id: 'old', text: 'B Recall 88%', verification_status: 'verified', verification_method: 'exact_match' },
+      ],
+    });
+    render(<ReviewTab sessionId="rev-1" title="HippoRAG" />);
+    expect(await screen.findByText('p1 · 3쪽 · Table 2 · A · Recall')).toBeTruthy();
+    expect(screen.getByText('표의 행·열 대조')).toBeTruthy();
+    expect(screen.getByText('조건부 확인')).toBeTruthy();
+    expect(screen.getByText('데이터셋 NQ · 모델 8B')).toBeTruthy();
+    expect(screen.getByText('미확인')).toBeTruthy();
+    expect(screen.queryByText(/완전 확인 33%/)).toBeNull();
   });
 
   it('generates the poster, previews it sandboxed, and downloads it as PDF', async () => {

@@ -460,17 +460,29 @@ async def resolve_pdf_url(paper: Dict[str, Any]) -> Optional[str]:
     return result.pdf_url
 
 
-def pdf_bytes_to_text(data: bytes) -> str:
+def pdf_bytes_to_text(data: bytes, *, include_tables: bool = False) -> str:
     """Text of a PDF via PyMuPDF (keeps word spaces, unlike pdfplumber's defaults); first 40k chars."""
     import fitz
 
     parts, total = [], 0
     with fitz.open(stream=data, filetype="pdf") as doc:
         for page in doc:
-            parts.append(page.get_text("text"))
+            content = page.get_text("text")
+            if include_tables and page.number < 40 and hasattr(page, "find_tables"):
+                try:
+                    extracted = [t.to_markdown() for t in page.find_tables().tables[:12]]
+                    if extracted:
+                        content += "\n\n" + "\n\n".join(extracted)
+                except (ValueError, RuntimeError, TypeError, AttributeError):
+                    # Preserve readable text if a page has no usable table structure.
+                    pass
+            parts.append(content)
             total += len(parts[-1])
             if total >= MAX_PDF_TEXT:
                 break
+    if include_tables:
+        # Final separator keeps the first page addressable for single-page PDFs.
+        return "\f".join(parts)[:MAX_PDF_TEXT - 1] + "\f"
     return "\n\n".join(parts)[:MAX_PDF_TEXT]
 
 
