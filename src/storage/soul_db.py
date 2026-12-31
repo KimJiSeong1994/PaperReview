@@ -245,19 +245,29 @@ class SoulDB:
                 conn.close()
         return added
 
-    def forget_conversation(self, username: str, incarnation: str, conversation_id: str) -> int:
-        """Delete what the assistant learned from one of the caller's conversations."""
+    def _forget(self, where: str, value: str, username: str, incarnation: str) -> int:
+        """Delete the caller's matching memories and, with them, the profile derived from all of them.
+
+        The profile is rebuilt from what is left the next time it is needed.
+        """
+        owner = (username, incarnation)
         with self._lock:
             conn = self._connect()
             try:
-                cur = conn.execute(
-                    "DELETE FROM memories WHERE source_conversation_id = ? AND username = ? AND account_incarnation = ?",
-                    (conversation_id, username, incarnation),
-                )
+                deleted = conn.execute(
+                    f"DELETE FROM memories WHERE {where} = ? AND username = ? AND account_incarnation = ?",
+                    (value, *owner),
+                ).rowcount
+                if deleted:
+                    conn.execute("DELETE FROM research_profiles WHERE username = ? AND account_incarnation = ?", owner)
                 conn.commit()
             finally:
                 conn.close()
-        return cur.rowcount
+        return deleted
+
+    def forget_conversation(self, username: str, incarnation: str, conversation_id: str) -> int:
+        """Delete what the assistant learned from one of the caller's conversations."""
+        return self._forget("source_conversation_id", conversation_id, username, incarnation)
 
     def touch_memories(self, username: str, incarnation: str, ids: List[str]) -> None:
         """Mark the caller's memories as just used (they were put into a prompt)."""
@@ -277,10 +287,7 @@ class SoulDB:
 
     def delete_memory(self, memory_id: str, username: str, incarnation: str) -> bool:
         """Delete one of the caller's memories; False when not theirs."""
-        return self._delete(
-            "DELETE FROM memories WHERE id = ? AND username = ? AND account_incarnation = ?",
-            (memory_id, username, incarnation),
-        ) > 0
+        return self._forget("id", memory_id, username, incarnation) > 0
 
     def clear(self, username: str, incarnation: str) -> int:
         """Forget everything for this account (USER.md and research profile too); returns deleted memory count."""

@@ -1388,7 +1388,7 @@ def parse_extracted(raw: str, topic: str = "", message: str = "") -> List[Dict[s
 
 async def remember_turn(
     principal: Any, conversation_id: str, message: str, blocks: List[Dict[str, Any]],
-    extra_items: Sequence[Dict[str, str]] = (),
+    extra_items: Sequence[Dict[str, str]] = (), db: Any = None,
 ) -> int:
     """Store what this finished turn taught about the user; returns the number of new memories.
 
@@ -1431,6 +1431,11 @@ async def remember_turn(
         except Exception as exc:
             logger.warning("memory extraction skipped: %s", type(exc).__name__)
     if not items:
+        return 0
+    # Deleted while the extractor ran: what it taught must not come back.
+    if db is not None and db.get_conversation(
+        conversation_id, principal.username, principal.account_incarnation
+    ) is None:
         return 0
     from routers.deps.storage import _get_user_db
     from src.storage.user_db import AccountLifecycleError
@@ -1653,7 +1658,7 @@ async def run_turn(
         emit({"error": error_text})
     if status == "done" and learn and not private:
         # After `done`: the client stream has already ended, so this never delays it.
-        await remember_turn(principal, conversation_id, message, blocks, memory_items)
+        await remember_turn(principal, conversation_id, message, blocks, memory_items, db)
 
 
 class _TurnError(Exception):
