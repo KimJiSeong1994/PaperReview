@@ -61,6 +61,11 @@ _METHOD = re.compile(
     r"index(?:es|ed|ing)?|encoder\w*|architecture\w*|representations?|frameworks?)\b"
     r"|비교|대조군|기준선|검색|저장|선별|구성|구조", re.I,
 )
+_STORAGE_QUESTION = re.compile(r"저장(?!한\s*(?:자료|논문|리뷰))|메모리 구조|기억 구조|색인|인덱스|\b(?:stor(?:e|ing|age)|indexing|data structure)\b", re.I)
+_STORAGE_DETAILS = re.compile(
+    r"\b(?:stor(?:e[ds]?|ing|age)|index(?:es|ed|ing)?|nodes?|database|property graphs?|"
+    r"structured (?:information|data|records)|schemas?|backend|tables?)\b|저장|색인|인덱스|노드|데이터베이스|구조화", re.I,
+)
 _DESIGN = re.compile(
     r"\b(?:evaluat\w*|tested|sample\w*|subset\w*|participants?|subjects?|questions?|patients?|"
     r"cohorts?|datasets?|benchmarks?|protocols?|populations?|conditions?)\b"
@@ -81,6 +86,7 @@ def comparison_conditions(material: list[tuple[int, str, str]], question: str) -
     """
     terms = _terms(question)
     candidates = []
+    asks_storage = bool(_STORAGE_QUESTION.search(question))
     for rank, title, abstract in material:
         relevance = min(3, len(terms & _terms(title)))
         sentences = {}
@@ -91,10 +97,11 @@ def comparison_conditions(material: list[tuple[int, str, str]], question: str) -
             if not line.endswith((".", "?", "!", "。")) or "<" in line or ">" in line:
                 continue
             method, design = bool(_METHOD.search(line)), bool(_DESIGN.search(line))
-            if not (method or design):
+            storage = asks_storage and bool(_STORAGE_DETAILS.search(line))
+            if not (method or design or storage):
                 continue
             score = (3 * relevance + 3 * min(3, len(terms & _terms(line))) + method + design
-                     + 3 * bool(_QUALIFIER.search(line)) + bool(_QUANTITY.search(line)))
+                     + 5 * storage + 3 * bool(_QUALIFIER.search(line)) + bool(_QUANTITY.search(line)))
             sentences[line] = score
         for order, line in enumerate(sorted(sentences, key=sentences.get, reverse=True)[:2]):
             candidates.append((order, -sentences[line], rank, line))

@@ -81,3 +81,25 @@ def test_no_removed_text_or_untrusted_delimiters_in_condition_evidence():
     assert all(q["text"] in listing and q["text"] in rows[q["rank"]-1].get("abstract", "") for q in quotes)
     assert any(q["rank"] == 2 for q in quotes)
     assert all(" … " not in q["text"] and q["rank"] != 3 for q in quotes)
+
+
+def test_storage_questions_prioritize_implementation_over_unrelated_metrics():
+    from app.assistant.excerpts import comparison_conditions
+
+    text = ("We compared baseline models for structured memory. "
+            "The implementation uses a local property graph augmented with vector indexes. "
+            "Each memory is stored in immutable nodes with two time intervals. "
+            "Across 600 sampled questions the evaluation achieved 75% recall.")
+    for question in ("저장 구조를 비교해 줘", "Compare the storage architecture"):
+        quotes = comparison_conditions([(8, "Memory store", text)], question)
+        assert len(quotes) == 2
+        assert any("local property graph" in item["text"] for item in quotes)
+        assert any("immutable nodes" in item["text"] for item in quotes)
+
+
+def test_whole_search_requires_direct_support_for_each_additional_citation(env):
+    cid = search(env, _papers(10))
+    _events(env.client, cid, "검색 결과 전체에서 실험 조건과 관찰된 차이만 설명해 줘.")
+    prompt = env.calls["llm"][-1][0]["content"]
+    assert "각 번호가 그 문장 전체를 직접 뒷받침" in prompt
+    assert "질문과 무관한" in prompt
