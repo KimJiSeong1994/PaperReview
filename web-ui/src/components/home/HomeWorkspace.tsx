@@ -252,9 +252,9 @@ function HomeWorkspace({
                 {data.bookmarks.length > 0 && (
                   <Row
                     lead={<Icon name="clock" />}
-                    label="내 연구 보관함 열기"
+                    label="저장한 논문 열기"
                     meta={`${data.bookmarks.length}편`}
-                    to="/mypage"
+                    to="/mypage?library=saved"
                   />
                 )}
               </ul>

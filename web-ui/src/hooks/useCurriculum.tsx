@@ -30,6 +30,16 @@ export function useCurriculum() {
   // Course list
   const [courses, setCourses] = useState<CurriculumSummary[]>([]);
   const [loadingCourses, setLoadingCourses] = useState(true);
+  const [coursesError, setCoursesError] = useState(false);
+  const [courseError, setCourseError] = useState(false);
+
+  // One short line about the last action, cleared after a few seconds.
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timeout = window.setTimeout(() => setNotice(''), 4000);
+    return () => window.clearTimeout(timeout);
+  }, [notice]);
 
   // Selected course detail
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
@@ -61,15 +71,20 @@ export function useCurriculum() {
   // Auth state is checked at call sites via localStorage directly
   // to avoid stale closure issues
 
-  // Load course list on mount
-  useEffect(() => {
-    let ignore = false;
-    fetchCurricula()
-      .then((data) => { if (!ignore) setCourses(data.curricula || []); })
-      .catch((err) => console.error('Failed to load curricula:', err))
-      .finally(() => { if (!ignore) setLoadingCourses(false); });
-    return () => { ignore = true; };
+  const loadCourses = useCallback(async () => {
+    setCoursesError(false);
+    try {
+      setCourses((await fetchCurricula()).curricula || []);
+    } catch (err) {
+      console.error('Failed to load curricula:', err);
+      setCoursesError(true);
+    } finally {
+      setLoadingCourses(false);
+    }
   }, []);
+
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- the first load
+  useEffect(() => { void loadCourses(); }, [loadCourses]);
 
   // Abort SSE stream on unmount
   useEffect(() => {
@@ -84,6 +99,7 @@ export function useCurriculum() {
 
     selectCourseId(courseId);
     setSelectedPaperId(null);
+    setCourseError(false);
     setLoadingCourse(true);
 
     try {
@@ -134,12 +150,24 @@ export function useCurriculum() {
         }
       }
     } catch (err) {
+      if (courseId !== selectedCourseIdRef.current) return;
       console.error('Failed to load course:', err);
       setCourseDetail(null);
+      setCourseError(true);
     } finally {
-      setLoadingCourse(false);
+      if (courseId === selectedCourseIdRef.current) setLoadingCourse(false);
     }
   }, [courseDetail, selectCourseId]);
+
+  /** Back to the course list. A review that is running keeps running. */
+  const handleCloseCourse = useCallback(() => {
+    selectCourseId(null);
+    setCourseDetail(null);
+    setCourseError(false);
+    setLoadingCourse(false);
+    setSelectedModuleId(null);
+    setSelectedPaperId(null);
+  }, [selectCourseId]);
 
   // Toggle paper read (optimistic update)
   const handleToggleRead = useCallback((paperId: string) => {
@@ -163,6 +191,7 @@ export function useCurriculum() {
       if (authenticated && courseId) {
         updateCurriculumProgress(courseId, paperId, !wasRead).catch((err) => {
           console.error('Failed to sync progress:', err);
+          setNotice('읽음 표시를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.');
           // Rollback on error
           setReadPapers((rollbackPrev) => {
             const rollback = new Set(rollbackPrev);
@@ -266,10 +295,10 @@ export function useCurriculum() {
       if (result.course_id) {
         await handleSelectCourse(result.course_id);
       }
-      return result;
+      setNotice('내 커리큘럼에 복사했습니다.');
     } catch (err) {
       console.error('Failed to fork curriculum:', err);
-      throw err;
+      setNotice('커리큘럼을 복사하지 못했습니다. 잠시 후 다시 시도해 주세요.');
     } finally {
       setForking(false);
     }
@@ -283,17 +312,15 @@ export function useCurriculum() {
       const data = await fetchCurricula();
       setCourses(data.curricula || []);
       // Clear selection if deleted course was selected
-      if (selectedCourseIdRef.current === courseId) {
-        selectCourseId(null);
-        setCourseDetail(null);
-        setSelectedModuleId(null);
-        setSelectedPaperId(null);
-      }
+      if (selectedCourseIdRef.current === courseId) handleCloseCourse();
+      setNotice('커리큘럼을 삭제했습니다.');
+      return true;
     } catch (err) {
       console.error('Failed to delete curriculum:', err);
-      throw err;
+      setNotice('커리큘럼을 삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+      return false;
     }
-  }, [selectCourseId]);
+  }, [handleCloseCourse]);
 
   // Generate custom curriculum (3-step pipeline with SSE streaming)
   const handleGenerate = useCallback(async (
@@ -306,7 +333,7 @@ export function useCurriculum() {
     generateAbortRef.current = abortController;
 
     setGenerating(true);
-    setGenerateProgress({ step: 0, step_name: 'init', progress: 0, message: 'Starting...' });
+    setGenerateProgress({ step: 0, step_name: 'init', progress: 0, message: '준비하고 있습니다…' });
     try {
       await generateCurriculumStream(
         { topic, difficulty, num_modules: numModules, ...options },
@@ -316,7 +343,7 @@ export function useCurriculum() {
         async (result) => {
           if (abortController.signal.aborted) return;
           try {
-            setGenerateProgress({ step: 5, step_name: 'done', progress: 100, message: 'Curriculum created successfully!' });
+            setGenerateProgress({ step: 5, step_name: 'done', progress: 100, message: '커리큘럼을 만들었습니다.' });
             const data = await fetchCurricula();
             setCourses(data.curricula || []);
             if (result.course_id) {
@@ -330,7 +357,7 @@ export function useCurriculum() {
         (error) => {
           if (abortController.signal.aborted) return;
           console.error('Curriculum generation failed:', error);
-          setGenerateProgress({ step: -1, step_name: 'error', progress: 0, message: `Generation failed: ${error}` });
+          setGenerateProgress({ step: -1, step_name: 'error', progress: 0, message: '커리큘럼을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.' });
           setGenerating(false);
         },
         abortController.signal,
@@ -340,7 +367,7 @@ export function useCurriculum() {
       console.error('Failed to generate curriculum:', err);
       const errMsg = err instanceof TypeError && /network|fetch|failed/i.test(err.message)
         ? '서버 연결에 실패했습니다. 네트워크 상태를 확인하거나 잠시 후 다시 시도해주세요.'
-        : `Connection failed: ${err}`;
+        : '커리큘럼을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.';
       setGenerateProgress({ step: -1, step_name: 'error', progress: 0, message: errMsg });
       setGenerating(false);
     }
@@ -439,8 +466,6 @@ export function useCurriculum() {
   // Polling is now handled by useDeepReview hook
 
   // ── Curriculum sharing ──
-  const [shareMessage, setShareMessage] = useState<string | null>(null);
-
   const handleShare = useCallback(async (courseId: string) => {
     try {
       const info = await createCurriculumShareLink(courseId);
@@ -449,13 +474,12 @@ export function useCurriculum() {
       // Copy share URL to clipboard (with fallback)
       try {
         await navigator.clipboard.writeText(fullUrl);
-        setShareMessage('Link copied!');
+        setNotice('공유 링크를 복사했습니다. 링크를 아는 사람은 누구나 볼 수 있습니다.');
       } catch {
         // Clipboard API failed — show URL so user can copy manually
-        window.prompt('Share link (copy below):', fullUrl);
-        setShareMessage('Link created');
+        window.prompt('아래 공유 링크를 복사하세요.', fullUrl);
+        setNotice('공유 링크를 만들었습니다.');
       }
-      setTimeout(() => setShareMessage(null), 3000);
       // Update course list to reflect has_share
       setCourses((prev) =>
         prev.map((c) => (c.id === courseId ? { ...c, has_share: true } : c)),
@@ -463,8 +487,7 @@ export function useCurriculum() {
       return info;
     } catch (err) {
       console.error('Failed to create share link:', err);
-      setShareMessage('Failed to share');
-      setTimeout(() => setShareMessage(null), 3000);
+      setNotice('공유 링크를 만들지 못했습니다. 잠시 후 다시 시도해 주세요.');
     }
   }, []);
 
@@ -474,12 +497,10 @@ export function useCurriculum() {
       setCourses((prev) =>
         prev.map((c) => (c.id === courseId ? { ...c, has_share: false } : c)),
       );
-      setShareMessage('Link revoked');
-      setTimeout(() => setShareMessage(null), 3000);
+      setNotice('공유를 해제했습니다.');
     } catch (err) {
       console.error('Failed to revoke share link:', err);
-      setShareMessage('Failed to revoke');
-      setTimeout(() => setShareMessage(null), 3000);
+      setNotice('공유를 해제하지 못했습니다. 링크가 아직 열려 있습니다.');
     }
   }, []);
 
@@ -517,7 +538,9 @@ export function useCurriculum() {
     handleDelete,
     handleShare,
     handleRevokeShare,
-    shareMessage,
+    notice,
+    coursesError, loadCourses,
+    courseError, handleCloseCourse,
     handleDeepReviewPaper,
     handleDeepReviewModule,
     getModuleProgress,

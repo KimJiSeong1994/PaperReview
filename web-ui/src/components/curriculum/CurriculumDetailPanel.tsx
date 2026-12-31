@@ -1,9 +1,9 @@
-import type { CurriculumPaper, CurriculumCourse } from './types';
+import type { CurriculumPaper } from './types';
 import { CATEGORY_LABEL } from './labels';
 
 interface CurriculumDetailPanelProps {
-  paper: CurriculumPaper | null;
-  courseDetail: CurriculumCourse | null;
+  paper: CurriculumPaper;
+  onClose: () => void;
   onSearchPaper: (paper: CurriculumPaper) => void;
   onViewPaper?: (paper: CurriculumPaper) => void;
   onDeepReview?: (paper: CurriculumPaper) => void;
@@ -59,7 +59,7 @@ function CheckIcon() {
 
 export default function CurriculumDetailPanel({
   paper,
-  courseDetail,
+  onClose,
   onSearchPaper,
   onViewPaper,
   onDeepReview,
@@ -68,63 +68,17 @@ export default function CurriculumDetailPanel({
   reviewingPaperIds = new Set(),
   reviewingModuleId = null,
 }: CurriculumDetailPanelProps) {
-  // No paper selected — show course overview
-  if (!paper) {
-    if (!courseDetail) {
-      return (
-        <div className="curriculum-detail">
-          <div className="curriculum-detail-placeholder">
-            왼쪽에서 코스를 고르면 내용이 열립니다
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div className="curriculum-detail">
-        <div className="curriculum-detail-overview">
-          <h3>{courseDetail.name}</h3>
-          <p>{courseDetail.description}</p>
-          <div className="curriculum-course-meta" style={{ marginBottom: 12 }}>
-            <span>{courseDetail.instructor}</span>
-            <span className={`curriculum-badge ${courseDetail.difficulty}`}>
-              {courseDetail.difficulty}
-            </span>
-          </div>
-          {courseDetail.url && (
-            <a
-              href={courseDetail.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="curriculum-detail-action-btn"
-              style={{ marginBottom: 16 }}
-            >
-              강의 웹사이트 열기
-            </a>
-          )}
-          {courseDetail.prerequisites.length > 0 && (
-            <div className="curriculum-detail-prereqs">
-              <h4>선수 지식</h4>
-              <ul>
-                {courseDetail.prerequisites.map((p, i) => (
-                  <li key={i}>{p}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
   const isReviewingThis = reviewingPaperIds.has(paper.id);
   const isModuleReview = !!reviewingModuleId;
   const isAnyReviewing = reviewStatus === 'processing';
 
-  // Paper selected — show detail
   return (
-    <div className="curriculum-detail">
-      <div className="curriculum-detail-title">{paper.title}</div>
+    <aside className="curriculum-detail" aria-label="논문 정보">
+      <button type="button" className="curriculum-detail-close" onClick={onClose}>
+        <span className="is-narrow"><span aria-hidden="true">←</span> 논문 목록으로</span>
+        <span className="is-wide">닫기 <span aria-hidden="true">×</span></span>
+      </button>
+      <h2 className="curriculum-detail-title">{paper.title}</h2>
       <div className="curriculum-detail-authors">
         {paper.authors.join(', ')}
       </div>
@@ -133,7 +87,7 @@ export default function CurriculumDetailPanel({
         {paper.arxiv_id && ` · arXiv: ${paper.arxiv_id}`}
       </div>
 
-      <span className={`curriculum-category-badge ${paper.category}`} style={{ marginBottom: 16, display: 'inline-block' }}>
+      <span className={`curriculum-category-badge ${paper.category}`}>
         {CATEGORY_LABEL[paper.category] ?? paper.category}
       </span>
 
@@ -192,7 +146,7 @@ export default function CurriculumDetailPanel({
             ) : (
               <>
                 <DeepReviewIcon />
-                딥리뷰 후 북마크
+                딥리뷰하고 저장
               </>
             )}
           </button>
@@ -207,19 +161,6 @@ export default function CurriculumDetailPanel({
         </div>
       )}
 
-      {/* Module-level review progress */}
-      {isModuleReview && reviewStatus === 'processing' && reviewProgress && (
-        <div className="curriculum-review-progress">
-          <div className="curriculum-review-progress-spinner" />
-          <span>{reviewProgress}</span>
-        </div>
-      )}
-      {isModuleReview && reviewStatus === 'completed' && (
-        <div className="curriculum-review-progress" style={{ color: '#22c55e' }}>
-          <CheckIcon />
-          <span>모듈 분석을 마쳤습니다</span>
-        </div>
-      )}
-    </div>
+    </aside>
   );
 }

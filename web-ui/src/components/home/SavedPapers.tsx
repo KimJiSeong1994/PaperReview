@@ -3,10 +3,16 @@ import { Link } from 'react-router-dom';
 import { getBookmarkDetail } from '../../api/bookmarks';
 import { authorList, paperYear } from '../conversation/conversationBlocks';
 import type { Bookmark, SavedPaper } from '../mypage/types';
+import BulkSavedDialog from './BulkSavedDialog';
 import { Icon } from './HomeRow';
 import { relativeLabel } from './homeTime';
 import { collectionPaper, initialSavedOptions, marked, noteSummary, readingLink, topicOf, type SavedOptions } from './savedPaper';
 import './SavedPapers.css';
+
+interface Selection { checked: boolean; toggle: () => void }
+
+// The server accepts this many ids in one request.
+const MAX_SELECTED = 500;
 
 interface ToolsProps {
   items: Bookmark[];
@@ -15,10 +21,15 @@ interface ToolsProps {
   reviewed: (id: string) => boolean;
   reviewStatus: 'loading' | 'ready' | 'error';
   retryReviews: () => void;
-  renderItem: (item: Bookmark) => ReactNode;
+  renderItem: (item: Bookmark, selection?: Selection) => ReactNode;
+  onMove: (ids: string[], topic: string) => Promise<void>;
+  onDelete: (ids: string[]) => Promise<void>;
 }
 
-export function SavedPapers({ items, options, onChange, reviewed, reviewStatus, retryReviews, renderItem }: ToolsProps) {
+export function SavedPapers({ items, options, onChange, reviewed, reviewStatus, retryReviews, renderItem, onMove, onDelete }: ToolsProps) {
+  // null: not selecting. Only rows on screen count, so a filter never hides something about to be deleted.
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const [managing, setManaging] = useState(false);
   const reviewsReady = reviewStatus === 'ready';
   const { topic, order, filter } = options;
   const topics = [...new Set(items.map(topicOf))].sort((a, b) => a.localeCompare(b, 'ko'));
@@ -32,6 +43,14 @@ export function SavedPapers({ items, options, onChange, reviewed, reviewStatus, 
   const visible = [...subsets[filter]];
   if (order === 'title') visible.sort((a, b) => (a.title || a.query || '').localeCompare(b.title || b.query || '', 'ko', { numeric: true }));
   if (order === 'oldest') visible.reverse();
+  const selected = visible.filter(item => picked?.has(item.id)).slice(0, MAX_SELECTED).map(item => item.id);
+  const allSelected = selected.length === Math.min(visible.length, MAX_SELECTED);
+  const toggle = (id: string) => setPicked(current => {
+    const next = new Set(current);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+  const finish = () => { setManaging(false); setPicked(null); };
 
   return (
     <section className="saved-papers" aria-label="저장 자료 목록">
@@ -57,6 +76,8 @@ export function SavedPapers({ items, options, onChange, reviewed, reviewStatus, 
             <option value="oldest">오래된 순</option>
             <option value="title">제목순</option>
           </select>
+          <button type="button" className="saved-manage" aria-pressed={picked !== null}
+            onClick={() => setPicked(picked ? null : new Set())}>{picked ? '선택 취소' : '선택'}</button>
         </div>
       </div>
       {reviewStatus === 'error' && (
@@ -70,7 +91,23 @@ export function SavedPapers({ items, options, onChange, reviewed, reviewStatus, 
           <button type="button" onClick={() => onChange(initialSavedOptions)}>조건 초기화</button>
         </div>
       )}
-      {visible.length ? <ul>{visible.map(renderItem)}</ul> : (
+      {picked && (
+        <div className="saved-selection saved-bulk">
+          <span role="status">{selected.length}건 선택</span>
+          <button type="button" disabled={!visible.length}
+            onClick={() => setPicked(new Set(allSelected ? [] : visible.slice(0, MAX_SELECTED).map(item => item.id)))}>
+            {allSelected && selected.length ? '모두 해제' : '모두 선택'}
+          </button>
+          <button type="button" disabled={!selected.length} onClick={() => setManaging(true)}>주제 이동·삭제</button>
+        </div>
+      )}
+      {managing && selected.length > 0 && (
+        <BulkSavedDialog count={selected.length} topics={topics.filter(name => name !== '미분류')} onClose={() => setManaging(false)}
+          onMove={async name => { await onMove(selected, name); finish(); }}
+          onDelete={async () => { await onDelete(selected); finish(); }} />
+      )}
+      {visible.length ? <ul>{visible.map(item => renderItem(item, picked
+        ? { checked: picked.has(item.id), toggle: () => toggle(item.id) } : undefined))}</ul> : (
         <p className="library-empty">{filter === 'reviewed' && !reviewsReady
           ? '딥리뷰 목록을 불러오면 연결된 자료를 확인할 수 있습니다.' : '선택한 조건에 맞는 자료가 없습니다.'}</p>
       )}
@@ -131,9 +168,10 @@ interface SavedRowProps {
   selected: boolean;
   returnLink?: Ref<HTMLAnchorElement>;
   actions: ReactNode;
+  selection?: Selection;
 }
 
-export function SavedRow({ bookmark, title, origin, match, state, selected, actions, returnLink }: SavedRowProps) {
+export function SavedRow({ bookmark, title, origin, match, state, selected, actions, returnLink, selection }: SavedRowProps) {
   const [expanded, setExpanded] = useState(false);
   const regionId = useId();
   const paper = bookmark.paper_summary;
@@ -154,6 +192,11 @@ export function SavedRow({ bookmark, title, origin, match, state, selected, acti
   return (
     <li className={`library-record saved-record${selected ? ' is-linked' : ''}`}>
       <div className="saved-heading">
+        {selection && (
+          <label className="saved-check">
+            <input type="checkbox" checked={selection.checked} onChange={selection.toggle} aria-label={`선택 · ${title}`} />
+          </label>
+        )}
         <span className="saved-kind" data-collection={collection || Boolean(bookmark.session_id)}>
           <Icon name={collection ? 'library' : bookmark.session_id ? 'review' : 'doc'} />{kind}
         </span>
@@ -177,6 +220,7 @@ export function SavedRow({ bookmark, title, origin, match, state, selected, acti
           {note || '메모 추가'}
         </Link>
         {bookmark.has_citation_tree && <span>인용망 있음</span>}
+        {bookmark.has_share && <span>공유 중</span>}
         {tags.slice(0, 3).map((tag, index) => <span key={index}>#{tag}</span>)}
       </div>
       <div className="library-actions">

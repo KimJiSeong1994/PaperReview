@@ -4,6 +4,7 @@ import HomeSidebar from './HomeSidebar';
 import { Icon, type IconName } from './HomeRow';
 import { groupOf, HISTORY_GROUPS, relativeLabel } from './homeTime';
 import { pinnedThreads, togglePin } from './pins';
+import { bulkDeleteBookmarks, bulkMoveBookmarks } from '../../api/bookmarks';
 import { useResearchLibrary } from './useResearchLibrary';
 import { categories, indexLibrary, type Category } from './libraryConnections';
 import ThreadDialog from './ThreadDialog';
@@ -328,7 +329,19 @@ export default function ResearchLibrary() {
     );
   }
 
-  function record(key: Category, item: Entry, primary = false) {
+  async function moveSaved(ids: string[], topic: string) {
+    await bulkMoveBookmarks(ids, topic);
+    saved.setData(list => list?.map(item => ids.includes(item.id) ? { ...item, topic } : item));
+    setNotice(`자료 ${ids.length}건을 '${topic}'(으)로 옮겼습니다.`);
+  }
+
+  async function deleteSaved(ids: string[]) {
+    await bulkDeleteBookmarks(ids);
+    saved.setData(list => list?.filter(item => !ids.includes(item.id)));
+    setNotice(`자료 ${ids.length}건을 삭제했습니다.`);
+  }
+
+  function record(key: Category, item: Entry, primary = false, selection?: { checked: boolean; toggle: () => void }) {
     const selected = key === view && highlighted?.has(item.id);
     if (key === 'saved') {
       const bookmark = savedById.get(item.id)!;
@@ -341,7 +354,7 @@ export default function ResearchLibrary() {
         ? item.keywords?.find(value => normalize(value).includes(term)) : undefined;
       return (
         <SavedRow key={item.id} bookmark={bookmark} title={item.title} origin={source}
-          match={match} state={fromLibrary(key, item.id)} selected={Boolean(selected)}
+          match={match} state={fromLibrary(key, item.id)} selected={Boolean(selected)} selection={selection}
           returnLink={context?.savedReturnId === item.id ? returnLink : undefined}
           actions={renderActions(key, item, false)} />
       );
@@ -414,7 +427,8 @@ export default function ResearchLibrary() {
             })}
             reviewStatus={reviews.status} retryReviews={reviews.reload}
             reviewed={id => [...links('saved', id).reviews].some(reviewId => inScope('reviews', reviewId))}
-            renderItem={item => record('saved', savedEntries.get(item.id)!)}
+            onMove={moveSaved} onDelete={deleteSaved}
+            renderItem={(item, selection) => record('saved', savedEntries.get(item.id)!, false, selection)}
           />
         ) : term || key !== 'history' ? group(key, list, allResults ? titles[key] : undefined) : (
           <>
@@ -543,7 +557,6 @@ export default function ResearchLibrary() {
             {showReviewTools && hasHighlight && (
               <button type="button" disabled={reviews.status === 'loading'} onClick={reviews.reload}>상태 새로고침</button>
             )}
-            <Link to="/mypage" state={fromLibrary(view)}>북마크와 메모 관리 →</Link>
           </div>
         </div>
         {projects.picker && <ProjectDialog state={projects} items={entries} onSelect={selectProject}

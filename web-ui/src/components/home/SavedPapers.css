@@ -122,3 +122,15 @@
 @media (max-width: 359px) {
   .ws-library .saved-tools button { padding-inline: 5px; }
 }
+
+/* ── 선택해서 옮기거나 지우기 ── */
+.ws-library .saved-manage { min-height: 44px; padding: 0 12px; border: var(--home-line); border-radius: 9px; background: transparent; color: var(--ws-body); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.ws-library .saved-tools .saved-manage { min-height: 44px; }
+.saved-bulk { position: sticky; top: 0; z-index: 2; justify-content: flex-start; gap: 4px 10px; flex-wrap: wrap; background: var(--ws-bg); }
+.saved-bulk span { margin-right: auto; font-weight: 650; color: var(--ws-ink); }
+.ws-library .saved-bulk button:disabled { opacity: .5; cursor: default; }
+.saved-check { display: grid; place-items: center; width: 44px; height: 44px; margin: -11px 0 -11px -12px; cursor: pointer; }
+.saved-check input { width: 20px; height: 20px; accent-color: var(--ws-brand); cursor: inherit; }
+.bulk-topics { display: flex; flex-wrap: wrap; gap: 7px; max-height: 176px; margin-top: 12px; overflow-y: auto; }
+.home-shell .thread-dialog .bulk-topics button { font-weight: 520; }
+.home-shell .thread-dialog .bulk-topics button[aria-pressed=true] { border-color: var(--ws-accent); color: var(--ws-accent); background: var(--ws-wash); }

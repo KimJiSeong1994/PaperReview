@@ -14,7 +14,6 @@ import { isShareExpired } from './shareState';
 export interface ReportViewerProps {
   bookmarkDetail: any;
   loadingDetail: boolean;
-  hasSelectedBookmark: boolean;
   reportScrollRef: React.RefObject<HTMLDivElement | null>;
   // User highlights
   userHighlights: HighlightItem[];
@@ -76,7 +75,7 @@ export interface ReportViewerProps {
 }
 
 export default function ReportViewer({
-  bookmarkDetail, loadingDetail, hasSelectedBookmark,
+  bookmarkDetail, loadingDetail,
   reportScrollRef,
   userHighlights, sortedHighlights, applyUserHighlights,
   expandedHighlightId, setExpandedHighlightId,
@@ -114,9 +113,13 @@ export default function ReportViewer({
       return;
     }
     if (loadingDetail || !bookmarkId || openedNotesFor.current === bookmarkId) return;
-    setActiveTab('report');
-    setNotesCollapsed(false);
     const frame = requestAnimationFrame(() => {
+      // Showing the memo reruns this effect; a long report can take longer than one frame to get there.
+      if (activeTab !== 'report' || notesCollapsed) {
+        setActiveTab('report');
+        setNotesCollapsed(false);
+        return;
+      }
       const panel = reportScrollRef.current;
       const section = notesSectionRef.current;
       if (!panel || !section || !notesTextareaRef.current) return;
@@ -127,7 +130,7 @@ export default function ReportViewer({
       onOpenNotesConsumed?.();
     });
     return () => cancelAnimationFrame(frame);
-  }, [bookmarkDetail?.id, loadingDetail, onOpenNotesConsumed, openNotes, reportScrollRef, setNotesCollapsed]);
+  }, [activeTab, bookmarkDetail?.id, loadingDetail, notesCollapsed, onOpenNotesConsumed, openNotes, reportScrollRef, setNotesCollapsed]);
 
   // Group and sort citation nodes: root → backward → forward, then by citations desc
   const groupedNodes = useMemo(() => {
@@ -199,23 +202,6 @@ export default function ReportViewer({
     requestAnimationFrame(() => { titleSavingRef.current = false; });
   };
 
-  if (!hasSelectedBookmark) {
-    return (
-      <div className="mypage-report-panel" role="region" aria-label="리서치 리포트">
-        <div className="mypage-report-empty">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" width="40" height="40" style={{ color: 'var(--text-faint)', marginBottom: '12px' }}>
-            <path d="M9 12h6m-6 4h6m2 5H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5.586a1 1 0 0 1 .707.293l5.414 5.414a1 1 0 0 1 .293.707V19a2 2 0 0 1-2 2z" />
-          </svg>
-          <p className="mypage-report-empty-title">북마크를 선택하세요</p>
-          <p className="mypage-report-empty-subtitle">왼쪽 목록에서 북마크를 고르면 리포트가 열립니다</p>
-          <p className="mypage-report-empty-subtitle">
-            북마크에 대해 묻고 싶으면 &lsquo;이 리포트로 새 대화&rsquo;를 누르거나 홈에서 &lsquo;내 북마크에서 …&rsquo;라고 물어보세요
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   if (loadingDetail) {
     return (
       <div className="mypage-report-panel" role="region" aria-label="리서치 리포트">
@@ -252,7 +238,7 @@ export default function ReportViewer({
             }}
           />
         ) : (
-          <h2
+          <h1
             className="mypage-report-title"
             onDoubleClick={() => {
               setTitleDraft(bookmarkDetail.title);
@@ -261,7 +247,7 @@ export default function ReportViewer({
             title="더블클릭 또는 제목 수정 버튼으로 바꿀 수 있습니다"
           >
             {bookmarkDetail.title}
-          </h2>
+          </h1>
         )}
         {/* Titles start out as "<query> - <date>", so the question is only worth
             repeating once the title has been renamed away from it. */}

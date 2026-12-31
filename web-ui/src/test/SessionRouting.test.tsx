@@ -79,6 +79,6 @@ describe('session and routing', () => {
     page.unmount();
     localStorage.setItem('access_token', 't');
     open('/curriculum');
-    await waitFor(() => expect(document.title).toBe('학습 커리큘럼 | 집현전'));
+    await waitFor(() => expect(document.title).toBe('커리큘럼 | 집현전'));
   });
 });

@@ -27,9 +27,13 @@ Reuse the theme tokens in `web-ui/src/index.css`, indigo actions, Pretendard, 1.
 Reuse HomeComposer, HomeSidebar, PaperList and DetailPanel. ConversationPage owns the active search and reading position. ArtifactPanel owns materials navigation. Keep the shared shell in Workspace.css, and scope the thread, evidence panel and map to their own component stylesheets.
 
 ## Research workspace
-Use the full-height workspace for the home, conversations, public samples and the research library. The classic search route retains its existing navigation. Direct sample links open at the question. Preserve the written question across navigation and login cancellation. Local PDF previews do not upload a file. On small screens use a drawer, keep the sample sign-in action compact and reserve space for analytics consent.
+Use the full-height workspace for the home, conversations, public samples, the research library, the report reader and curricula. Pages beside the sidebar that own one task use `.ws-page` with a `.ws-page-top` bar. The classic search route retains its existing navigation. Direct sample links open at the question. Preserve the written question across navigation and login cancellation. Local PDF previews do not upload a file. On small screens use a drawer, keep the sample sign-in action compact and reserve space for analytics consent.
 
-The research library uses the existing /mypage route with library=history, saved or reviews. A saved conversation reopens by id. Starting a new search from previous text requires an explicit send. A review link carries its session id and opens the matching bookmark or review. Pins are local to the account on this device. Tab-scoped reading positions apply only when the last question still matches.
+The research library uses the existing /mypage route with library=history, saved or reviews. It is the only list of saved papers: moving topics and deleting happen there in a selection mode. /mypage with a bookmark or review is the reader; without either it goes to the saved list. A saved conversation reopens by id. Starting a new search from previous text requires an explicit send. A review link carries its session id and opens the matching bookmark or review. Pins are local to the account on this device. Tab-scoped reading positions apply only when the last question still matches.
+
+The address decides what is open in /curriculum. Without a course it is a catalogue; with one it shows the outline and papers, plus the paper detail once one is chosen. Below 1240px the detail replaces the papers, and below 860px the outline is a native module picker.
+
+Call these places 내 연구, 저장한 논문, 커리큘럼 and 블로그 everywhere. Open modal dialogs with `useModalDialog` so focus returns to the control that opened them, and never let the second click of a double-click confirm a permanent deletion.
 
 ## Admin operations
 

@@ -1,86 +1,23 @@
-/* ===== MyPage Layout ===== */
+/* ===== Reader: one saved report inside the shared research shell ===== */
 .mypage {
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
-  background: var(--bg);
-  /* --text-faint colours most 11–14px text on this page and reads 3.7:1 on the
-     dark ground, 2.5:1 on white. These reach 5.5:1 / 4.8:1 without changing
-     the rest of the site. */
-  --text-faint: #8a9099;
-  --text-dim: #8a9099;
+  --text-faint: var(--ws-muted);
+  --text-dim: var(--ws-muted);
+  --reader-pad: max(var(--ws-pad), calc((100% - 860px) / 2));
 }
 
-:root[data-theme='light'] .mypage {
-  --text-faint: #6b7280;
-  --text-dim: #6b7280;
+.mypage-reader-message {
+  padding: 28px var(--reader-pad);
+  color: var(--ws-body);
+  font-size: 15px;
+  line-height: 1.7;
+}
+.mypage-reader-message h1 { margin: 0 0 8px; color: var(--ws-ink); font-size: 20px; }
+.mypage-reader-message p { margin: 0; }
+.mypage-reader-message a, .mypage-reader-message button {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0;
+  border: none; background: none; color: var(--ws-accent); font: inherit; font-weight: 600; cursor: pointer;
 }
 
-/* Announcements for screen readers that must not take space on screen. */
-.mypage-sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-/* Hide scrollbars globally within MyPage */
-.mypage *::-webkit-scrollbar {
-  display: none;
-}
-
-.mypage * {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-
-/* ===== MyPage Header ===== */
-.mypage-app-header {
-  background: transparent;
-  padding: 16px 24px;
-}
-
-.mypage-header-nav {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  width: 100%;
-}
-
-.mypage-logo {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.mypage-logo-icon {
-  width: 36px;
-  height: 36px;
-  object-fit: cover;
-  display: block;
-  border-radius: 50%;
-  background: #fff;
-  padding: 2px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
-}
-
-.mypage-brand-name {
-  font-size: 24px;
-  font-weight: 600;
-  color: var(--text-hi);
-  letter-spacing: -0.5px;
-  font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
-}
-
-.mypage-header-actions {
-  display: flex;
-  gap: 12px;
-}
 
 .mypage-nav-btn {
   background: transparent;
@@ -99,689 +36,16 @@
   gap: 6px;
 }
 
-/* The curriculum lives on its own route; its entry in the bar is a link that
-   dresses like the tabs beside it. */
-.mypage-nav-link {
-  text-decoration: none;
-}
-
-.mypage-library-return {
-  color: var(--indigo);
-  font-weight: 600;
-}
-
 .mypage-nav-btn:hover {
   background: var(--wov-05);
   color: var(--text);
 }
 
-@media (max-width: 560px) {
-  .mypage-app-header {
-    padding-inline: 16px;
-  }
-
-  .mypage-brand-name {
-    display: none;
-  }
-
-  .mypage-header-actions {
-    gap: 4px;
-  }
-
-  .mypage-library-return {
-    padding-inline: 9px;
-  }
-
-  .mypage-header-actions > .mypage-nav-link:not(.mypage-library-return) {
-    width: 44px;
-    padding-inline: 0;
-    justify-content: center;
-  }
-
-  .mypage-agent-key {
-    font-size: 13px;
-    padding-inline: 6px;
-  }
-
-  .mypage-agent-key svg {
-    margin-right: 0 !important;
-  }
-
-  .mypage-nav-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-}
-
-/* ===== 3-Panel Content ===== */
-.mypage-content {
-  display: flex;
-  flex: 1;
-  gap: 12px;
-  padding: 0 24px 16px;
-  overflow: hidden;
-}
-
-/* ===== Panel 1: Bookmarks ===== */
-.mypage-bookmarks-panel {
-  width: 320px;
-  min-width: 320px;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-input);
-  border-radius: 12px;
-  border: 1px solid var(--wov-08);
-  overflow: hidden;
-}
-
-.mypage-bookmarks-scroll {
-  flex: 1;
-  overflow-y: auto;
-  padding: 4px 6px;
-}
-
-/* Search bar */
-.mypage-search-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--wov-08);
-}
-
-.mypage-search-icon {
-  flex-shrink: 0;
-  color: var(--text-faint);
-}
-
-.mypage-search-input {
-  flex: 1;
-  background: transparent;
-  border: none;
-  outline: none;
-  font-size: 13px;
-  color: var(--text);
-  font-family: inherit;
-  min-width: 0;
-}
-
-.mypage-search-input::placeholder {
-  color: var(--text-faint);
-}
-
-.mypage-search-clear {
-  background: transparent;
-  border: none;
-  color: var(--text-faint);
-  cursor: pointer;
-  font-size: 12px;
-  padding: 2px 4px;
-  border-radius: 4px;
-  flex-shrink: 0;
-  transition: color 0.15s ease;
-}
-
-.mypage-search-clear:hover {
-  color: var(--text-soft);
-}
-
-/* ===== M-6: Bulk Action Bar ===== */
-.mypage-bulk-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 12px;
-  background: rgba(99, 102, 241, 0.06);
-  border-bottom: 1px solid rgba(99, 102, 241, 0.15);
-  gap: 8px;
-}
-
-.mypage-bulk-info {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.mypage-bulk-count {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--indigo);
-}
-
-.mypage-bulk-text-btn {
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  font-size: 11px;
-  cursor: pointer;
-  padding: 2px 6px;
-  border-radius: 4px;
-  font-family: inherit;
-  transition: all 0.15s ease;
-}
-
-.mypage-bulk-text-btn:hover {
-  background: var(--wov-08);
-  color: var(--text-soft);
-}
-
-.mypage-bulk-actions {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-
-.mypage-bulk-move-select {
-  background: var(--wov-05);
-  border: 1px solid var(--wov-10);
-  border-radius: 4px;
-  color: var(--text-soft);
-  font-size: 11px;
-  padding: 4px 6px;
-  cursor: pointer;
-  font-family: inherit;
-  outline: none;
-}
-
-.mypage-bulk-move-select option {
-  background: var(--bg-elev);
-  color: var(--text-soft);
-}
-
-.mypage-bulk-delete-btn {
-  background: rgba(239, 68, 68, 0.12);
-  border: 1px solid rgba(239, 68, 68, 0.25);
-  color: var(--danger-strong);
-  font-size: 11px;
-  font-weight: 500;
-  padding: 4px 10px;
-  border-radius: 4px;
-  cursor: pointer;
-  font-family: inherit;
-  transition: all 0.15s ease;
-}
-
-.mypage-bulk-delete-btn:hover {
-  background: rgba(239, 68, 68, 0.25);
-}
-
-/* ===== Directory Tree ===== */
-.mypage-tree-folder {
-  position: relative;
-  transition: background 0.15s ease;
-}
-
-.mypage-tree-folder.drag-over {
-  background: rgba(99, 102, 241, 0.06);
-}
-
-.mypage-tree-folder.drag-over>.mypage-tree-folder-row {
-  color: var(--indigo);
-}
-
-.mypage-tree-folder-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-soft);
-  cursor: pointer;
-  user-select: none;
-  border-radius: 4px;
-  transition: background 0.1s ease;
-}
-
-.mypage-tree-folder-row:hover {
-  background: var(--wov-05);
-}
-
-/* Tree chevron (triangle) */
-.mypage-tree-chevron {
-  flex-shrink: 0;
-  color: var(--text-faint);
-  transition: transform 0.15s ease;
-}
-
-.mypage-tree-folder-row.open .mypage-tree-chevron {
-  transform: rotate(90deg);
-}
-
-/* Folder icon */
-.mypage-tree-folder-icon {
-  flex-shrink: 0;
-  margin-right: 2px;
-}
-
-/* Folder name */
-.mypage-tree-folder-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* File count badge */
-.mypage-tree-folder-badge {
-  flex-shrink: 0;
-  font-size: 10px;
-  font-weight: 400;
-  color: var(--text-faint);
-  margin-left: auto;
-}
-
-/* Children container — indented with tree guide */
-.mypage-tree-children {
-  position: relative;
-  margin-left: 11px;
-  padding-left: 12px;
-  border-left: 1px solid var(--wov-08);
-}
-
-.mypage-tree-folder.last>.mypage-tree-children {
-  border-left-color: transparent;
-}
-
-/* Empty topic hint */
-.mypage-tree-empty-hint {
-  position: relative;
-  padding: 6px 8px 6px 4px;
-  font-size: 11px;
-  color: var(--text-dim);
-  font-style: italic;
-}
-
-.mypage-panel-header {
-  padding: 12px 16px;
-  font-size: 11px;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-muted);
-  border-bottom: 1px solid var(--wov-08);
-  font-family: inherit;
-}
-
-.mypage-bookmarks-list {
-  overflow-y: auto;
-  padding: 0;
-}
-
-.mypage-loading,
-.mypage-empty {
+.mypage-loading {
   padding: 32px 16px;
   text-align: center;
   color: var(--text-faint);
   font-size: 14px;
-}
-
-/* An empty list is a dead end unless it says where the first bookmark comes from. */
-.mypage-empty--start {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-}
-
-.mypage-empty--start p {
-  margin: 0;
-}
-
-.mypage-empty-hint {
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-muted);
-}
-
-.mypage-empty-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-}
-
-.mypage-empty-btn {
-  min-height: 36px;
-  padding: 6px 12px;
-  border: 1px solid var(--wov-10);
-  border-radius: 6px;
-  background: var(--wov-04);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.mypage-empty-btn:hover {
-  background: var(--wov-06);
-}
-
-.mypage-empty-btn:focus-visible {
-  outline: 2px solid var(--indigo);
-  outline-offset: 2px;
-}
-
-/* States the notes-only filter in words; a tinted icon alone said nothing. */
-.mypage-filter-chip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 6px 12px 0;
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: rgba(99, 102, 241, 0.08);
-  color: var(--indigo);
-  font-size: 12px;
-}
-
-.mypage-filter-chip button {
-  padding: 2px 4px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.mypage-filter-chip button:focus-visible {
-  outline: 2px solid var(--indigo);
-  outline-offset: 2px;
-}
-
-/* ===== Drag Handle ===== */
-.mypage-drag-handle {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
-  height: 18px;
-  position: relative;
-  background: transparent;
-  border: none;
-  color: transparent;
-  cursor: grab;
-  flex-shrink: 0;
-  padding: 0;
-  border-radius: 3px;
-  transition: all 0.15s ease;
-  touch-action: none;
-}
-
-.mypage-tree-file:hover .mypage-drag-handle {
-  color: var(--text-faint);
-}
-
-.mypage-drag-handle:hover {
-  color: var(--text-muted) !important;
-  background: var(--wov-06);
-}
-
-.mypage-drag-handle:active {
-  cursor: grabbing;
-  color: var(--indigo) !important;
-}
-
-/* ===== Drag Overlay ===== */
-.mypage-drag-overlay {
-  background: var(--bg-elev);
-  border: 1px solid rgba(99, 102, 241, 0.4);
-  border-radius: 6px;
-  padding: 6px 10px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
-  max-width: 260px;
-  opacity: 0.95;
-}
-
-.mypage-drag-overlay .mypage-bookmark-title {
-  padding-right: 0;
-}
-
-/* ===== Tree File (Bookmark Item) ===== */
-.mypage-tree-file {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
-  padding: 3px 6px;
-  margin: 1px 0;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: background 0.1s ease;
-  border: 1px solid transparent;
-}
-
-.mypage-tree-file.dragging {
-  opacity: 0.3;
-  border-style: dashed;
-  border-color: rgba(99, 102, 241, 0.3);
-}
-
-.mypage-tree-file:hover {
-  background: var(--wov-05);
-}
-
-.mypage-tree-file.active {
-  background: rgba(99, 102, 241, 0.12);
-  border-color: rgba(99, 102, 241, 0.2);
-}
-
-.mypage-tree-file.checked {
-  background: rgba(99, 102, 241, 0.06);
-}
-
-/* Tree guide line from parent border to item */
-.mypage-tree-guide-line {
-  position: absolute;
-  left: -12px;
-  top: 50%;
-  width: 12px;
-  height: 0;
-  border-top: 1px solid var(--wov-08);
-}
-
-/* File icon */
-.mypage-tree-file-icon {
-  flex-shrink: 0;
-  color: var(--text-faint);
-  margin-top: 2px;
-}
-
-.mypage-bookmark-checkbox {
-  width: 16px;
-  height: 16px;
-  cursor: pointer;
-  accent-color: rgba(99, 102, 241, 0.8);
-  flex-shrink: 0;
-  margin-top: 3px;
-}
-
-.mypage-bookmark-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.mypage-bookmark-title {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--text-soft);
-  line-height: 1.4;
-  padding-right: 30px;
-  /* Two lines, not one: these are paper titles, and a single line at 12px in a
-     240px rail cuts most of them mid-phrase. Untruncated they ran 3-4 lines,
-     which is why one bookmark filled the stacked panel. The full text stays
-     available through the element's `title`. */
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.mypage-bookmark-meta {
-  display: flex;
-  /* Three flags plus date and count outgrow the 240px rail; let it wrap. */
-  flex-wrap: wrap;
-  gap: 2px 8px;
-  font-size: 11px;
-  color: var(--text-faint);
-  margin-top: 2px;
-}
-
-.mypage-bookmark-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 4px;
-}
-
-.mypage-tag-chip {
-  font-size: 10px;
-  padding: 1px 8px;
-  border-radius: 10px;
-  background: rgba(99, 102, 241, 0.1);
-  color: var(--indigo);
-  cursor: pointer;
-  transition: background 0.15s ease;
-}
-
-.mypage-tag-chip:hover {
-  background: rgba(99, 102, 241, 0.25);
-}
-
-/* Bookmark action buttons */
-.mypage-bookmark-actions {
-  position: absolute;
-  top: 3px;
-  right: 4px;
-  display: flex;
-  gap: 2px;
-  /* Was hover-gated, which put delete out of reach on touch — the same widths
-     where the layout stacks. The title reserves 30px on the right for it. */
-  opacity: 1;
-  transition: all 0.15s ease;
-}
-
-.mypage-tree-file:hover .mypage-bookmark-actions {
-  opacity: 1;
-}
-
-.mypage-bookmark-delete {
-  background: transparent;
-  border: none;
-  color: var(--text-faint);
-  cursor: pointer;
-  font-size: 11px;
-  padding: 7px 9px;
-  border-radius: 4px;
-  transition: all 0.15s ease;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.mypage-bookmark-delete:hover {
-  color: var(--danger-strong);
-  background: rgba(239, 68, 68, 0.1);
-}
-
-/* Add new topic section */
-.mypage-add-topic-section {
-  padding: 8px 12px;
-  border-top: 1px solid var(--wov-08);
-}
-
-.mypage-add-topic-btn {
-  display: block;
-  width: 100%;
-  background: transparent;
-  border: 1px dashed var(--wov-12);
-  border-radius: 6px;
-  color: var(--text-faint);
-  font-size: 12px;
-  padding: 8px;
-  cursor: pointer;
-  font-family: inherit;
-  transition: all 0.15s ease;
-  text-align: center;
-}
-
-.mypage-add-topic-btn:hover {
-  border-color: rgba(99, 102, 241, 0.3);
-  color: var(--indigo);
-  background: rgba(99, 102, 241, 0.05);
-}
-
-.mypage-add-topic-form {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-
-.mypage-add-topic-input {
-  flex: 1;
-  background: var(--wov-05);
-  border: 1px solid var(--wov-10);
-  border-radius: 6px;
-  padding: 6px 10px;
-  font-size: 12px;
-  color: var(--text);
-  font-family: inherit;
-  outline: none;
-  min-width: 0;
-}
-
-.mypage-add-topic-input:focus {
-  border-color: rgba(99, 102, 241, 0.5);
-}
-
-.mypage-add-topic-input::placeholder {
-  color: var(--text-faint);
-}
-
-.mypage-add-topic-confirm {
-  background: rgba(99, 102, 241, 0.7);
-  border: none;
-  border-radius: 6px;
-  color: white;
-  font-size: 11px;
-  font-weight: 500;
-  padding: 6px 12px;
-  cursor: pointer;
-  flex-shrink: 0;
-  font-family: inherit;
-  transition: background 0.15s ease;
-}
-
-.mypage-add-topic-confirm:hover:not(:disabled) {
-  background: rgba(99, 102, 241, 1);
-}
-
-.mypage-add-topic-confirm:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.mypage-add-topic-cancel {
-  background: transparent;
-  border: none;
-  color: var(--text-faint);
-  font-size: 14px;
-  cursor: pointer;
-  padding: 2px 6px;
-  border-radius: 4px;
-  flex-shrink: 0;
-  transition: color 0.15s ease;
-}
-
-.mypage-add-topic-cancel:hover {
-  color: var(--danger-strong);
 }
 
 /* ===== Panel 2: Report / Detail ===== */
@@ -789,9 +53,7 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  background: var(--bg-input);
-  border-radius: 12px;
-  border: 1px solid var(--wov-08);
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -811,25 +73,12 @@
   padding: 40px 20px;
 }
 
-.mypage-report-empty-title {
-  font-size: 16px;
-  font-weight: 500;
-  color: var(--text-faint);
-  margin: 0 0 6px 0;
-}
-
-.mypage-report-empty-subtitle {
-  font-size: 13px;
-  color: var(--text-dim);
-  margin: 0;
-}
-
 .mypage-report-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 20px 12px;
+  padding: 18px var(--reader-pad) 14px;
   border-bottom: 1px solid var(--wov-06);
 }
 
@@ -846,15 +95,15 @@
   margin: 2px 0 0;
   overflow: hidden;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: 14px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .mypage-report-title {
-  font-size: 15px;
+  font-size: 20px;
   font-weight: 600;
-  color: var(--text-soft);
+  color: var(--text-hi);
   margin: 0;
   line-height: 1.4;
   flex: 1;
@@ -870,7 +119,7 @@
 }
 
 .mypage-report-title-input {
-  font-size: 15px;
+  font-size: 20px;
   font-weight: 600;
   color: var(--text-soft);
   margin: 0;
@@ -891,7 +140,7 @@
 }
 
 .mypage-report-section {
-  padding: 12px 20px;
+  padding: 16px var(--reader-pad);
   border-bottom: 1px solid var(--wov-06);
 }
 
@@ -900,7 +149,7 @@
 }
 
 .mypage-report-section-title {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -921,11 +170,12 @@
 .mypage-export-btn {
   background: var(--wov-06);
   border: 1px solid var(--wov-10);
-  border-radius: 4px;
-  color: var(--text-muted);
-  font-size: 10px;
+  border-radius: 9px;
+  color: var(--text-soft);
+  font-size: 13px;
   font-weight: 500;
-  padding: 3px 8px;
+  min-height: 40px;
+  padding: 4px 12px;
   cursor: pointer;
   font-family: inherit;
   transition: all 0.15s ease;
@@ -958,14 +208,14 @@
 }
 
 .mypage-detail-paper-title {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text-soft);
   line-height: 1.4;
 }
 
 .mypage-detail-paper-pdf {
   align-self: flex-start;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--indigo);
   text-decoration: none;
 }
@@ -976,7 +226,7 @@
 }
 
 .mypage-detail-paper-meta {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-faint);
   margin-top: 2px;
 }
@@ -1113,8 +363,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 10px 20px;
-  font-size: 11px;
+  padding: 10px var(--reader-pad);
+  font-size: 13px;
   font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -1139,47 +389,7 @@
 }
 
 .mypage-papers-section .mypage-detail-papers {
-  padding: 0 20px 12px;
-}
-
-/* ===== Notes Filter Button ===== */
-.mypage-notes-view-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: 1px solid var(--wov-10);
-  border-radius: 4px;
-  color: var(--text-faint);
-  cursor: pointer;
-  padding: 3px 5px;
-  flex-shrink: 0;
-  transition: all 0.15s ease;
-}
-
-.mypage-notes-view-btn:hover {
-  color: var(--text-muted);
-  border-color: var(--wov-20);
-  background: var(--wov-04);
-}
-
-.mypage-notes-view-btn.active {
-  color: var(--indigo);
-  border-color: rgba(99, 102, 241, 0.4);
-  background: rgba(99, 102, 241, 0.08);
-}
-
-.mypage-bookmark-flags {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-/* ===== Note Indicator Icon ===== */
-.mypage-note-indicator {
-  color: var(--indigo);
-  opacity: 0.6;
-  flex-shrink: 0;
+  padding: 0 var(--reader-pad) 12px;
 }
 
 /* ===== Notes & Highlights Section ===== */
@@ -1191,8 +401,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 10px 20px;
-  font-size: 11px;
+  padding: 10px var(--reader-pad);
+  font-size: 13px;
   font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -1218,7 +428,7 @@
 
 .mypage-notes-saving,
 .mypage-notes-unsaved {
-  font-size: 10px;
+  font-size: 13px;
   color: var(--indigo);
   font-weight: 400;
   text-transform: none;
@@ -1233,7 +443,7 @@
 }
 
 .mypage-notes-saved {
-  font-size: 10px;
+  font-size: 13px;
   color: var(--indigo);
   font-weight: 400;
   text-transform: none;
@@ -1246,7 +456,7 @@
   border: 0;
   background: transparent;
   cursor: pointer;
-  font-size: 10px;
+  font-size: 13px;
   color: var(--danger);
   font-weight: 500;
   text-transform: none;
@@ -1260,7 +470,7 @@
 .mypage-notes-conflict {
   margin-left: auto;
   color: var(--amber);
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 500;
   text-transform: none;
   letter-spacing: 0;
@@ -1296,7 +506,7 @@
   border: 1px solid var(--wov-12);
   border-radius: 4px;
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 500;
   padding: 2px 8px;
   cursor: pointer;
@@ -1311,38 +521,6 @@
   background: rgba(99, 102, 241, 0.1);
   border-color: rgba(99, 102, 241, 0.3);
   color: var(--indigo);
-}
-
-/* Auto Highlight Button */
-.mypage-auto-highlight-btn {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  background: rgba(99, 102, 241, 0.12);
-  border: 1px solid rgba(99, 102, 241, 0.3);
-  border-radius: 4px;
-  color: var(--indigo);
-  font-size: 10px;
-  font-weight: 500;
-  padding: 2px 8px;
-  cursor: pointer;
-  font-family: inherit;
-  margin-left: auto;
-  transition: all 0.15s ease;
-  white-space: nowrap;
-  text-transform: none;
-  letter-spacing: 0;
-}
-
-.mypage-auto-highlight-btn:hover:not(:disabled) {
-  background: rgba(99, 102, 241, 0.25);
-  border-color: rgba(99, 102, 241, 0.5);
-  color: var(--indigo-strong);
-}
-
-.mypage-auto-highlight-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
 }
 
 .mypage-auto-highlight-spinner {
@@ -1360,7 +538,7 @@
 }
 
 .mypage-notes-badge {
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--indigo);
   background: rgba(99, 102, 241, 0.15);
@@ -1371,7 +549,7 @@
 }
 
 .mypage-notes-body {
-  padding: 0 20px 16px;
+  padding: 0 var(--reader-pad) 16px;
 }
 
 .mypage-notes-textarea {
@@ -1382,7 +560,7 @@
   border: 1px solid var(--wov-08);
   border-radius: 8px;
   padding: 10px 12px;
-  font-size: 13px;
+  font-size: 16px;
   color: var(--text);
   font-family: inherit;
   line-height: 1.6;
@@ -1406,7 +584,7 @@
 }
 
 .mypage-highlights-title {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--text-muted);
   margin-bottom: 8px;
@@ -1433,7 +611,7 @@
 
 .mypage-highlight-item-text {
   flex: 1;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5;
   color: var(--text-soft);
   background: var(--ibd-30);
@@ -1448,7 +626,7 @@
   border: none;
   color: var(--text-faint);
   cursor: pointer;
-  font-size: 11px;
+  font-size: 13px;
   padding: 2px 4px;
   border-radius: 4px;
   flex-shrink: 0;
@@ -1525,7 +703,7 @@
 }
 
 .mypage-hl-popover-memo {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text-soft);
   line-height: 1.5;
   overflow-wrap: break-word;
@@ -1533,7 +711,7 @@
 }
 
 .mypage-hl-popover-implication {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-soft);
   line-height: 1.4;
   padding: 6px 10px;
@@ -1547,7 +725,7 @@
 
 .mypage-hl-popover-implication-label {
   display: block;
-  font-size: 9px;
+  font-size: 13px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -1565,7 +743,7 @@
 
 .mypage-hl-badge {
   display: inline-block;
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 10px;
@@ -1592,7 +770,7 @@
 
 /* Popover question block */
 .mypage-hl-popover-question {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-soft);
   line-height: 1.4;
   padding: 6px 10px;
@@ -1605,7 +783,7 @@
 
 .mypage-hl-popover-question-label {
   display: block;
-  font-size: 9px;
+  font-size: 13px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -1624,7 +802,7 @@
 
 .mypage-hl-badge-inline {
   display: inline-block;
-  font-size: 9px;
+  font-size: 13px;
   font-weight: 700;
   width: 18px;
   height: 18px;
@@ -1653,7 +831,7 @@
 
 /* Highlight list question block */
 .mypage-highlight-question {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-soft);
   line-height: 1.4;
   padding: 5px 8px;
@@ -1706,7 +884,7 @@
   background: transparent;
   border: none;
   color: var(--indigo);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   padding: 4px 8px;
   border-radius: 4px;
@@ -1749,7 +927,7 @@
 }
 
 .mypage-memo-preview {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-muted);
   line-height: 1.4;
   padding: 6px 8px;
@@ -1767,7 +945,7 @@
   border: 1px solid var(--wov-12);
   border-radius: 6px;
   padding: 7px 10px;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text);
   font-family: inherit;
   outline: none;
@@ -1794,7 +972,7 @@
   border: none;
   border-radius: 4px;
   color: white;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 500;
   padding: 4px 12px;
   cursor: pointer;
@@ -1811,7 +989,7 @@
   border: 1px solid var(--wov-10);
   border-radius: 4px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 13px;
   padding: 4px 10px;
   cursor: pointer;
   font-family: inherit;
@@ -1858,7 +1036,7 @@
 }
 
 .mypage-highlight-item-memo {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-soft);
   line-height: 1.4;
   padding: 5px 10px;
@@ -1882,7 +1060,7 @@
 
 /* ===== Implication block ===== */
 .mypage-highlight-implication {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-soft);
   line-height: 1.4;
   padding: 5px 10px;
@@ -1896,7 +1074,7 @@
 
 .mypage-highlight-implication-label {
   display: block;
-  font-size: 9px;
+  font-size: 13px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -1907,7 +1085,7 @@
 
 /* ===== Section Badge ===== */
 .mypage-highlight-section-badge {
-  font-size: 9px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--text-faint);
   background: var(--wov-06);
@@ -1938,7 +1116,7 @@
   display: flex;
   gap: 0;
   border-bottom: 1px solid var(--wov-08);
-  padding: 0 20px;
+  padding: 0 var(--reader-pad);
   flex-shrink: 0;
 }
 
@@ -1947,7 +1125,7 @@
   border: none;
   border-bottom: 2px solid transparent;
   color: var(--text-faint);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
   padding: 10px 16px;
   min-height: 44px;
@@ -1969,7 +1147,7 @@
 }
 
 .mypage-report-tab-badge {
-  font-size: 10px;
+  font-size: 13px;
   background: rgba(99, 102, 241, 0.15);
   color: var(--indigo);
   padding: 1px 6px;
@@ -1978,12 +1156,12 @@
 
 /* ===== Further Reading ===== */
 .mypage-citation-table-container {
-  padding: 0 20px 16px;
+  padding: 0 var(--reader-pad) 16px;
 }
 
 .mypage-citation-table-loading {
   padding: 32px 0;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--indigo);
   text-align: center;
   animation: notes-saving-pulse 1.5s ease-in-out infinite;
@@ -1991,7 +1169,7 @@
 
 .mypage-citation-table-error {
   padding: 10px 12px;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--danger);
   background: rgba(239, 68, 68, 0.08);
   border-radius: 6px;
@@ -2005,7 +1183,7 @@
   gap: 12px;
   padding: 48px 20px;
   color: var(--text-faint);
-  font-size: 12px;
+  font-size: 14px;
   text-align: center;
 }
 
@@ -2014,7 +1192,7 @@
   border: 1px solid rgba(99, 102, 241, 0.3);
   border-radius: 6px;
   color: var(--indigo);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
   padding: 8px 20px;
   cursor: pointer;
@@ -2036,7 +1214,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-faint);
   padding: 8px 0;
   margin-bottom: 4px;
@@ -2058,7 +1236,7 @@
   background: transparent;
   border: none;
   color: var(--text-faint);
-  font-size: 10px;
+  font-size: 13px;
   padding: 2px 4px;
   cursor: pointer;
   font-family: inherit;
@@ -2077,7 +1255,7 @@
 .mypage-citation-table th,
 .mypage-citation-table td {
   padding: 7px 10px;
-  font-size: 12px;
+  font-size: 14px;
   text-align: left;
   color: var(--text-soft);
   border: none;
@@ -2086,7 +1264,7 @@
 .mypage-citation-table th {
   color: var(--text-faint);
   font-weight: 500;
-  font-size: 10px;
+  font-size: 13px;
   text-transform: uppercase;
   letter-spacing: 0.4px;
   padding-bottom: 6px;
@@ -2133,7 +1311,7 @@
 
 .mypage-citation-meta-cell {
   color: var(--text-faint);
-  font-size: 11px;
+  font-size: 13px;
 }
 
 /* ===== Responsive Breakpoints ===== */
@@ -2151,116 +1329,9 @@
    viewport with no outer scrolling at all (report 927x385 here, wider than the
    828px it gets today). Each panel keeps its own scroll, so heights must be
    definite — `flex: 1` in a non-row context collapses them. */
-@media (max-width: 1200px) {
-  .mypage-content {
-    display: grid;
-    grid-template-columns: 240px 1fr;
-    grid-template-rows: 1fr;
-    overflow-y: auto;
-    padding: 0 12px 12px;
-    gap: 8px;
-  }
+.mypage-narrow-action { display: none; }
 
-  .mypage-bookmarks-panel {
-    width: auto;
-    min-width: 0;
-  }
-
-  .mypage-report-panel {
-    flex: none;
-    min-height: 0;
-  }
-
-  .mypage-brand-name {
-    font-size: 18px;
-  }
-}
-
-.mypage-list-toggle, .mypage-narrow-action { display: none; }
-
-/* Small tablet and below: one column, the rail no longer earns its width. */
-@media (max-width: 900px) {
-  .mypage-content.library-reader {
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-
-  .library-reader:has(.mypage-list-toggle[aria-expanded=true]) {
-    grid-template-rows: auto minmax(155px, 24vh) minmax(320px, 1fr);
-  }
-
-  .mypage-list-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 0 14px;
-    min-height: 44px;
-    font: inherit;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--indigo);
-    border: 1px solid var(--wov-08);
-    border-radius: 9px;
-    background: var(--bg-elev);
-    cursor: pointer;
-  }
-
-  .mypage-list-toggle[aria-expanded=false] ~ .mypage-bookmarks-panel { display: none; }
-
-  .mypage-content {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 24vh 1fr;
-    padding: 0 8px 8px;
-  }
-
-  .mypage-bookmarks-panel {
-    border-radius: 8px;
-  }
-
-  .mypage-report-panel {
-    min-height: 45vh;
-    border-radius: 8px;
-  }
-
-  .mypage-app-header {
-    padding: 8px 12px;
-  }
-
-  .mypage-header-actions {
-    gap: 4px;
-  }
-}
-
-/* Mobile: single column, compact */
 @media (max-width: 600px) {
-  .mypage-content {
-    padding: 0 8px 8px;
-    gap: 6px;
-    grid-template-rows: 20vh 1fr;
-  }
-
-  .mypage-report-panel {
-    min-height: 40vh;
-  }
-
-  .mypage-panel-header {
-    font-size: 11px;
-    padding: 6px 10px;
-  }
-
-  .mypage-brand-name {
-    font-size: 16px;
-  }
-
-  .mypage-logo-icon {
-    width: 28px;
-    height: 28px;
-  }
-
-  .mypage-header-nav {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
 
   .mypage-selection-toolbar {
     flex-wrap: wrap;
@@ -2271,14 +1342,15 @@
     flex-direction: column;
     align-items: stretch;
     gap: 10px;
-    padding: 14px 14px 10px;
+    padding-block: 12px 10px;
   }
 
+  .mypage-toc-link { min-height: 44px; }
   .mypage-report-heading { flex: auto; max-height: 6.2rem; }
 
   .mypage-report-title,
   .mypage-report-title-input {
-    font-size: 16px;
+    font-size: 17px;
     line-height: 1.55;
     overflow-wrap: anywhere;
   }
@@ -2301,12 +1373,12 @@
     min-width: 44px;
     min-height: 44px;
     padding: 6px;
-    font-size: 12px;
+    font-size: 14px;
     justify-content: center;
     border-radius: 8px;
   }
 
-  .mypage-report-panel { min-height: 370px; overflow-y: auto; }
+  .mypage-report-panel { overflow-y: auto; }
   .mypage-report-header, .mypage-report-tabs { flex-shrink: 0; }
   .mypage-report-scroll { min-height: 152px; }
 
@@ -2323,16 +1395,12 @@
   .mypage-papers-header,
   .mypage-notes-header {
     min-height: 44px;
-    padding-inline: 14px;
   }
 
   .mypage-notes-header {
     flex-wrap: wrap;
   }
 
-  .mypage-notes-body {
-    padding-inline: 14px;
-  }
 }
 
 @media (max-width: 379px) {
@@ -2351,7 +1419,7 @@
   border: 1px solid var(--wov-06);
   border-radius: 8px;
   padding: 10px 14px;
-  margin: 0 16px 8px;
+  margin: 12px var(--reader-pad) 0;
 }
 
 .mypage-share-panel-row {
@@ -2362,12 +1430,14 @@
 
 .mypage-share-url-input {
   flex: 1;
+  min-width: 0;
+  min-height: 40px;
   background: var(--bg-elev2);
   border: 1px solid var(--wov-10);
   border-radius: 6px;
   padding: 6px 10px;
   color: var(--text);
-  font-size: 12px;
+  font-size: 14px;
   font-family: monospace;
   outline: none;
   transition: border-color 0.2s;
@@ -2382,8 +1452,9 @@
   color: var(--indigo);
   border: 1px solid rgba(99, 102, 241, 0.2);
   border-radius: 6px;
-  padding: 6px 12px;
-  font-size: 12px;
+  min-height: 40px;
+  padding: 6px 14px;
+  font-size: 14px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
@@ -2400,8 +1471,9 @@
   color: var(--danger);
   border: 1px solid rgba(248, 113, 113, 0.3);
   border-radius: 6px;
-  padding: 6px 12px;
-  font-size: 12px;
+  min-height: 40px;
+  padding: 6px 14px;
+  font-size: 14px;
   cursor: pointer;
   white-space: nowrap;
   font-family: inherit;
@@ -2413,7 +1485,7 @@
 }
 
 .mypage-share-panel-meta {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-faint);
   margin-top: 6px;
 }
@@ -2650,8 +1722,10 @@
 .shared-view-paper-action:hover { text-decoration: underline; }
 .shared-view-paper-action:focus-visible { outline: 2px solid var(--indigo); outline-offset: 3px; border-radius: 4px; }
 .mypage-direct-review {
-  width: min(920px, calc(100% - 32px));
-  margin: 28px auto 60px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px max(var(--ws-pad), calc((100% - 920px) / 2)) 60px;
 }
 .shared-view-paper-title {
   font-size: 0.84rem;
@@ -2803,7 +1877,7 @@
 }
 
 .mypage-consensus-title {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text-muted);
   text-transform: uppercase;
@@ -2835,7 +1909,7 @@
   display: flex;
   justify-content: space-between;
   margin-top: 4px;
-  font-size: 10px;
+  font-size: 13px;
 }
 
 .mypage-consensus-label-strength {
@@ -2860,7 +1934,7 @@
 }
 
 .mypage-consensus-group-label {
-  font-size: 10px;
+  font-size: 13px;
   color: var(--text-faint);
   width: 52px;
   flex-shrink: 0;
@@ -2893,7 +1967,7 @@
 }
 
 .mypage-consensus-group-count {
-  font-size: 9px;
+  font-size: 13px;
   color: var(--text-faint);
   width: 42px;
   flex-shrink: 0;
@@ -2915,7 +1989,7 @@
 }
 
 .mypage-citation-expand-icon {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-faint);
   transition: color 0.15s ease;
 }
@@ -2947,7 +2021,7 @@
 }
 
 .mypage-citation-context-text {
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.6;
   color: var(--text-soft);
   font-style: italic;
@@ -2955,7 +2029,7 @@
 }
 
 .mypage-citation-context-abstract {
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.6;
   color: var(--text-muted);
   margin: 4px 0;
@@ -2964,7 +2038,7 @@
 .mypage-citation-context-label {
   font-weight: 600;
   color: var(--text-faint);
-  font-size: 10px;
+  font-size: 13px;
   text-transform: uppercase;
   letter-spacing: 0.3px;
 }
@@ -2977,7 +2051,7 @@
 }
 
 .mypage-citation-intent-badge {
-  font-size: 9px;
+  font-size: 13px;
   padding: 2px 6px;
   border-radius: 8px;
   background: var(--ibd-10);
@@ -2987,7 +2061,7 @@
 }
 
 .mypage-citation-influential-badge {
-  font-size: 9px;
+  font-size: 13px;
   padding: 2px 6px;
   border-radius: 8px;
   background: rgba(99, 102, 241, 0.12);
@@ -3004,7 +2078,7 @@
   gap: 10px;
   padding: 48px 20px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: 14px;
   text-align: center;
 }
 
@@ -3013,14 +2087,14 @@
 }
 
 .mypage-citation-empty-hint {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-faint);
 }
 
 /* Citation Tree: partial result warning */
 .mypage-citation-warning {
   padding: 8px 12px;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-muted);
   background: rgba(99, 102, 241, 0.06);
   border: 1px solid rgba(99, 102, 241, 0.12);
@@ -3040,46 +2114,15 @@
   min-height: 120px;
 }
 
-/* ===== Keyboard focus =====
-   Eleven controls set `outline: none` with only a border-color change on
-   :focus, which is not a visible focus indicator for a keyboard user.
-   Restoring the ring under :focus-visible keeps the pointer appearance the
-   designers chose while making the page traversable. The selector is one
-   class heavier than the rules it overrides, so it wins without !important.
-   Same ring as the blog's .theme-toggle:focus-visible. */
-.mypage-drag-handle::after {
-  content: '';
-  position: absolute;
-  /* Reaches a 44px target without taking column width from the title. */
-  inset: -13px -15px;
-}
-
-.mypage-search-input:focus-visible,
-.mypage-bulk-move-select:focus-visible,
-.mypage-add-topic-input:focus-visible,
 .mypage-report-title-input:focus-visible,
 .mypage-notes-textarea:focus-visible,
 .mypage-memo-input:focus-visible,
 .mypage-share-url-input:focus-visible,
-.mypage-bookmark-info:focus-visible,
-.mypage-tree-folder-row:focus-visible,
-.mypage-drag-handle:focus-visible,
 .mypage-papers-header:focus-visible,
 .mypage-notes-header:focus-visible,
 .mypage-user-highlight:focus-visible {
   outline: 2px solid var(--indigo);
   outline-offset: 2px;
-}
-
-/* The row is the mouse target; its text block is the keyboard one. */
-.mypage-bookmark-info:focus-visible {
-  outline-offset: 0;
-  border-radius: 4px;
-}
-
-/* The handle is transparent until hover; a keyboard user landing on it must see the glyph. */
-.mypage-drag-handle:focus-visible {
-  color: var(--text-faint);
 }
 
 /* ===== Report table of contents =====
@@ -3099,7 +2142,7 @@
 }
 
 .mypage-toc-label {
-  font-size: 10px;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -3114,9 +2157,10 @@
 }
 
 .mypage-toc-link {
-  display: block;
-  padding: 3px 0;
-  font-size: 12px;
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  font-size: 14px;
   line-height: 1.4;
   color: var(--text-muted);
   text-decoration: none;
@@ -3127,7 +2171,7 @@
 
 .mypage-toc-link[data-level='3'] {
   padding-left: 14px;
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--text-faint);
 }
 
@@ -3153,7 +2197,7 @@
 
 .mypage-share-expired-note {
   flex: 1;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text-muted);
 }
 
@@ -3177,11 +2221,19 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 0 24px 12px;
+  margin: 12px var(--reader-pad) 0;
   padding: 4px 8px 4px 16px;
-  border: 1px solid #b42318;
+  border: 1px solid var(--ws-danger);
   border-radius: 10px;
   color: var(--text-hi);
   font-size: 14px;
 }
 .mypage-action-error button { min-height: 44px; padding: 0 12px; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+
+/* The report is the page now, so it reads at body size. The base rules above
+   stay as they are for the public share page. */
+.mypage .mypage-report-content { font-size: 16px; line-height: 1.8; }
+.mypage .mypage-report-content :is(h1, h2) { font-size: 20px; }
+.mypage .mypage-report-content h3 { font-size: 17px; }
+.mypage .mypage-report-content :is(code, td, th) { font-size: 14px; }
+.mypage .mypage-report-content table { display: block; overflow-x: auto; }

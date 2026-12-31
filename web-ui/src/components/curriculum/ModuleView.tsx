@@ -10,6 +10,7 @@ interface ModuleViewProps {
   getModuleProgress: (moduleId: string) => { read: number; total: number };
   onDeepReviewModule?: (moduleId: string) => void;
   reviewStatus?: 'idle' | 'processing' | 'completed' | 'failed';
+  reviewProgress?: string;
   reviewingModuleId?: string | null;
 }
 
@@ -85,37 +86,26 @@ export default function ModuleView({
   getModuleProgress,
   onDeepReviewModule,
   reviewStatus = 'idle',
+  reviewProgress = '',
   reviewingModuleId = null,
 }: ModuleViewProps) {
   if (!module) {
     return (
       <div className="curriculum-main">
-        <div className="curriculum-empty">코스와 모듈을 고르면 논문이 나타납니다</div>
+        <p className="curriculum-message">이 코스에는 아직 읽을 논문이 없습니다.</p>
       </div>
     );
   }
 
   const mp = getModuleProgress(module.id);
-  const percent = mp.total > 0 ? Math.round((mp.read / mp.total) * 100) : 0;
 
   return (
     <div className="curriculum-main">
       <div className="curriculum-module-header">
-        <div className="curriculum-module-header-title">
+        <h2 className="curriculum-module-header-title">
           {module.week}주차: {module.title}
-        </div>
+        </h2>
         <div className="curriculum-module-header-desc">{module.description}</div>
-        <div className="curriculum-module-header-progress">
-          <div className="curriculum-progress-bar">
-            <div
-              className="curriculum-progress-fill"
-              style={{ width: `${percent}%` }}
-            />
-          </div>
-          <span className="curriculum-progress-text">
-            {mp.read} / {mp.total} ({percent}%)
-          </span>
-        </div>
         {onDeepReviewModule && (
           <div className="curriculum-module-header-actions">
             <button
@@ -133,6 +123,9 @@ export default function ModuleView({
                     ? '실패'
                     : `논문 전체 분석 (${mp.total}편)`}
             </button>
+            {reviewingModuleId === module.id && reviewStatus === 'processing' && reviewProgress && (
+              <span role="status">{reviewProgress}</span>
+            )}
           </div>
         )}
       </div>
@@ -140,7 +133,7 @@ export default function ModuleView({
       <div className="curriculum-papers-scroll">
         {module.topics.map((topic) => (
           <div key={topic.id} className="curriculum-topic-section">
-            <div className="curriculum-topic-title">{topic.title}</div>
+            <h3 className="curriculum-topic-title">{topic.title}</h3>
             {topic.papers.map((paper) => (
               <PaperCard
                 key={paper.id}

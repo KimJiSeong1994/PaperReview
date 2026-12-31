@@ -5,7 +5,7 @@ import ResearchLibrary from '../components/home/ResearchLibrary';
 import { exportSources } from '../components/conversation/exportSources';
 import { paperOverview } from '../components/conversation/paperOverview';
 import SavePaperButton, { SavePaperProvider } from '../components/conversation/SavePaperButton';
-import { getBookmarks, getBookmarkDetail, saveBookmarkFromPaper, setBookmarkConversation } from '../api/bookmarks';
+import { bulkDeleteBookmarks, bulkMoveBookmarks, getBookmarks, getBookmarkDetail, saveBookmarkFromPaper, setBookmarkConversation } from '../api/bookmarks';
 import { fetchMyConversations } from '../api/conversations';
 import { fetchMyReviewSessions } from '../api/me';
 import { listProjects, saveProject } from '../api/researchProjects';
@@ -15,6 +15,7 @@ const auth = vi.hoisted(() => ({ isAuthenticated: true, setShowLoginModal: vi.fn
 vi.mock('../api/researchProjects', () => ({ listProjects: vi.fn(), saveProject: vi.fn(), deleteProject: vi.fn() }));
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => auth }));
 vi.mock('../api/bookmarks', () => ({
+  bulkDeleteBookmarks: vi.fn(), bulkMoveBookmarks: vi.fn(),
   getBookmarks: vi.fn(), getBookmarkDetail: vi.fn(), saveBookmarkFromPaper: vi.fn(), setBookmarkConversation: vi.fn(),
 }));
 vi.mock('../api/conversations', () => ({ fetchMyConversations: vi.fn().mockResolvedValue([
@@ -123,6 +124,40 @@ describe('research workspace', () => {
     expect(path).toBe('/c/c%201');
     expect(state).toMatchObject({ openReview: 'rev-a', libraryDraft: expect.stringContaining('첫 리뷰') });
     expect(state.run).toBeUndefined();
+  });
+
+  it('moves and deletes the chosen saved items, and never ones a filter has hidden', async () => {
+    const item = (id: string, topic: string) => ({ id, title: id.toUpperCase(), num_papers: 1, session_id: '', created_at: '', topic });
+    vi.mocked(getBookmarks).mockResolvedValue({ bookmarks: [item('one', 'RAG'), item('two', 'RAG'), item('three', '비전')] });
+    render(<MemoryRouter initialEntries={['/mypage?library=saved']}><ResearchLibrary /></MemoryRouter>);
+    const main = within(screen.getByRole('main'));
+    await main.findByRole('link', { name: /ONE/ });
+    expect(main.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(main.getByRole('button', { name: '선택' }));
+    fireEvent.click(main.getByRole('button', { name: '모두 선택' }));
+    fireEvent.change(main.getByRole('combobox', { name: '주제 선택' }), { target: { value: 'RAG' } });
+    expect(main.getByText('2건 선택')).toBeInTheDocument();
+    fireEvent.click(main.getByRole('checkbox', { name: '선택 · TWO' }));
+
+    vi.mocked(bulkMoveBookmarks).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({});
+    fireEvent.click(main.getByRole('button', { name: '주제 이동·삭제' }));
+    fireEvent.click(screen.getByRole('button', { name: '비전' }));
+    fireEvent.click(screen.getByRole('button', { name: '옮기기' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('옮기지 못했어요');
+    fireEvent.click(screen.getByRole('button', { name: '옮기기' }));
+    await waitFor(() => expect(main.queryByRole('link', { name: /ONE/ })).toBeNull());
+    expect(bulkMoveBookmarks).toHaveBeenLastCalledWith(['one'], '비전');
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    vi.mocked(bulkDeleteBookmarks).mockResolvedValueOnce({});
+    fireEvent.click(main.getByRole('button', { name: '선택' }));
+    fireEvent.click(main.getByRole('checkbox', { name: '선택 · TWO' }));
+    fireEvent.click(main.getByRole('button', { name: '주제 이동·삭제' }));
+    fireEvent.click(screen.getByRole('button', { name: '자료 삭제' }));
+    expect(bulkDeleteBookmarks).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '영구 삭제' }));
+    await waitFor(() => expect(bulkDeleteBookmarks).toHaveBeenCalledWith(['two']));
+    expect(await main.findByText('자료 1건을 삭제했습니다.')).toBeInTheDocument();
   });
 
   it('changes tabs without clearing the search and only updates manual links after a successful save', async () => {
