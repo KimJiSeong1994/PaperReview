@@ -175,7 +175,8 @@ function ReviewDetails({ reviews }: { reviews: AdminConversationStats['reviews']
   );
   const methods = Object.entries(v.verification_methods ?? {});
   const methodLabels: Record<string, string> = {
-    model: '모델 판정', exact_match: '원문 일치', similarity_exact: '수치 포함 유사 일치',
+    model: '모델 판정', verbatim: '원문 문장 일치', table_cell: '표의 행·열 대조',
+    exact_match: '이전 수치 매칭', similarity_exact: '이전 유사도 매칭',
     similarity_fallback: '유사도 보조', legacy_unknown: '이전 기록',
   };
   return <Details id="review-quality" title="딥리뷰 상태·검증" aside={`대화에서 시작 ${fmt(reviews.started)}건`}>

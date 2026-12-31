@@ -51,12 +51,12 @@ async def test_verification_method_distinguishes_exact_and_similarity_fallback(m
     claim = _claim("method")
     linker = EvidenceLinker(api_key="")
     exact = linker._exact_match(
-        Claim(id="n", text="정확도 93%", claim_type=ClaimType.STATISTICAL, source_paper_id="p1", report_section="결과"),
+        Claim(id="n", text="정확도 93%를 달성했다", claim_type=ClaimType.STATISTICAL, source_paper_id="p1", report_section="결과"),
         [{"text": "정확도 93%를 달성했다", "paper_id": "p1", "chunk_index": 4},
          {"text": "정확도 39%를 달성했다", "paper_id": "p1", "chunk_index": 5}],
         {"id": "p1"},
     )
-    assert len(exact) == 1 and exact[0].verification_method == "exact_match"
+    assert len(exact) == 1 and exact[0].verification_method == "verbatim"
     assert exact[0].chunk_index == 4
 
     candidate = _evidence("method", 0.8, VerificationStatus.UNVERIFIED)
@@ -69,7 +69,8 @@ async def test_verification_method_distinguishes_exact_and_similarity_fallback(m
     monkeypatch.setattr(linker, "_semantic_search", semantic)
     monkeypatch.setattr(linker, "_exact_match", lambda *args: [])
     found = await linker.find_evidence(claim, {"id": "p1", "abstract": "text"}, None)
-    assert found[0].verification_method == "similarity_exact"
+    assert found[0].verification_method == "similarity_fallback"
+    assert found[0].verification_status != VerificationStatus.VERIFIED
 
 
 def test_statistics_separate_complete_from_partial_confirmation():

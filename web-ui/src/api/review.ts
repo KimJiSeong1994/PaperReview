@@ -74,11 +74,16 @@ export interface VerificationClaim {
   text: string;
   claim_type?: string;
   report_section?: string;
+  source_paper_id?: string;
   verification_status?: 'verified' | 'partially_verified' | 'unverified' | 'contradicted' | string;
   verification_method?: 'model' | 'exact_match' | 'similarity_exact' | 'similarity_fallback' | 'legacy_unknown' | string;
   match_type?: string;
   evidence?: string;
-  evidence_source?: { paper_id?: string; section?: string | null; chunk_index?: number } | null;
+  evidence_source?: {
+    paper_id?: string; section?: string | null; chunk_index?: number; page?: number;
+    scope?: string; table?: string; row?: string; column?: string; value?: string;
+    conditions?: Partial<Record<'dataset' | 'split' | 'model' | 'budget' | 'protocol', string>>;
+  } | null;
   confidence?: number | null;
   evidences?: { text?: string; verification_status?: string }[];
 }

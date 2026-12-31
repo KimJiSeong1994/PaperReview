@@ -428,6 +428,7 @@ _API_CAPABILITIES: list[str] = [
     "autofigure",
     "blog",
     "recommendations",
+    "research_projects",
 ]
 
 
