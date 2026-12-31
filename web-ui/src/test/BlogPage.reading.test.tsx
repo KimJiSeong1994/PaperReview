@@ -3,6 +3,12 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import BlogPage from '../components/BlogPage';
+import { trackBlogEvent } from '../analytics/events';
+
+vi.mock('../analytics/events', async importOriginal => ({
+  ...await importOriginal<typeof import('../analytics/events')>(),
+  trackBlogEvent: vi.fn(),
+}));
 import { fetchBlogPost, fetchBlogPosts, updateBlogPost } from '../api/client';
 
 vi.mock('../api/client', async () => ({
@@ -29,6 +35,7 @@ function LocationAndBack() {
   const location = useLocation();
   const navigate = useNavigate();
   return <>
+    <output data-testid="draft">{location.state?.researchDraft}</output>
     <output data-testid="location">{location.pathname}{location.search}</output>
     <button onClick={() => navigate(-1)}>Browser back</button>
   </>;
@@ -39,6 +46,7 @@ function mount(url = '/blog/example-paper', admin = false) {
     <LocationAndBack />
     <Routes>
       <Route path="/blog/:slug" element={<RoutePage admin={admin} />} />
+      <Route path="/" element={<p>HOME</p>} />
       <Route path="/previous" element={<p>PREVIOUS_PAGE</p>} />
       <Route path="/blog" element={<BlogPage isAdmin={admin} />} />
     </Routes>
@@ -59,7 +67,64 @@ describe('blog reading levels', () => {
     mockPost();
     vi.mocked(fetchBlogPosts).mockResolvedValue({ data: { posts: [], page: 1, pages: 1 } } as never);
   });
-  afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+  it.each(['true', 'false'])('keeps the evidence prompt experiment optional (%s)', async enabled => {
+    vi.stubEnv('VITE_BLOG_EVIDENCE_QUESTIONS', enabled);
+    const slug = 'rag-vs-graphrag-systematic-evaluation';
+    mockPost({ slug });
+    mount('/blog/' + slug);
+    await userEvent.click(await screen.findByRole('button', { name: '이 논문으로 질문 작성' }));
+    await screen.findByText('HOME');
+    expect(screen.getByTestId('draft')).toHaveTextContent(enabled === 'true' ? '표 32' : '연구 방법과 한계');
+    expect(screen.getByTestId('draft')).toHaveTextContent('2404.19737v1');
+  });
+
+  it('tracks the rendered modes and public question action without the query, title or DOI', async () => {
+    const user = userEvent.setup();
+    mount('/blog/example-paper?view=deep&q=private');
+    await screen.findByText('DEEP_ONLY');
+    await user.click(screen.getByRole('link', { name: /쉬운 읽기/ }));
+    await screen.findByText('EASY_ONLY');
+    await user.click(screen.getByRole('button', { name: '이 논문으로 질문 작성' }));
+    await screen.findByText('HOME');
+    expect(vi.mocked(trackBlogEvent).mock.calls).toEqual([
+      ['blog_read', { blog_slug: 'example-paper', reading_mode: 'deep' }],
+      ['blog_read', { blog_slug: 'example-paper', reading_mode: 'easy' }],
+      ['blog_question_click', { blog_slug: 'example-paper', reading_mode: 'easy' }],
+    ]);
+  });
+
+  it('does not count a missing deep body as a deep read', async () => {
+    mockPost({ deep_content: '' });
+    mount('/blog/example-paper?view=deep');
+    await screen.findByText('EASY_ONLY');
+    expect(trackBlogEvent).toHaveBeenCalledExactlyOnceWith('blog_read', {
+      blog_slug: 'example-paper', reading_mode: 'easy',
+    });
+  });
+
+  it('counts only the current article once when consent is granted after arrival', async () => {
+    vi.mocked(trackBlogEvent).mockReturnValueOnce(false).mockReturnValue(true);
+    mount('/blog/example-paper?view=deep');
+    await screen.findByText('DEEP_ONLY');
+    const grant = () => window.dispatchEvent(new CustomEvent('analytics-consent-changed', {
+      detail: { consent: 'granted' },
+    }));
+    grant();
+    grant();
+    expect(trackBlogEvent).toHaveBeenCalledTimes(2); // initial denied attempt, then one accepted view
+    expect(trackBlogEvent).toHaveBeenLastCalledWith('blog_read', {
+      blog_slug: 'example-paper', reading_mode: 'deep',
+    });
+  });
+
+  it('keeps unpublished reviews out of the public funnel', async () => {
+    mockPost({ published: false });
+    mount('/blog/example-paper', true);
+    await screen.findByText('EASY_ONLY');
+    expect(trackBlogEvent).not.toHaveBeenCalled();
+  });
 
   it.each(['browser', 'article'])('returns from a result with query, filter, both pages and scroll via %s', async method => {
     const results = Array.from({ length: 12 }, (_, i) => ({

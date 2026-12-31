@@ -174,3 +174,11 @@ def test_conversation_path_is_normalized():
     assert sanitize_page_path('/c/abc123?x=1') == '/c/:id'
     assert sanitize_page_path('/c/abc123/') == '/c/:id/'
     assert sanitize_page_path('/catalog') == '/catalog'
+
+
+def test_blog_analytics_keep_only_valid_slug_and_rendered_mode():
+    assert sanitize_payload({"blog_slug": "a-mem", "reading_mode": "deep", "query": "secret"}) == {
+        "blog_slug": "a-mem", "reading_mode": "deep"
+    }
+    assert sanitize_payload({"blog_slug": "gqa?token=abc", "reading_mode": "private text"}) == {}
+    assert sanitize_payload({"blog_slug": 42, "reading_mode": False}) == {}

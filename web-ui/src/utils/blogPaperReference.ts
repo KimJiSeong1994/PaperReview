@@ -162,8 +162,22 @@ export function viewerHrefForPaper(
   return source === 'bookmark' && bookmarkId ? href + '&bookmarkId=' + encodeURIComponent(bookmarkId) : href;
 }
 
+// An explicit opt-in keeps the question experiment independent of the evidence-table pilot.
+const evidenceQuestions = new Map([
+  ['hipporag-neurobiologically-inspired-long-term-memory', '표 2에서 HippoRAG와 ColBERTv2의 Recall@5를 2Wiki와 HotpotQA로 나눠 비교해 줘.'],
+  ['hipporag2-from-rag-to-memory', '표 2에서 2Wiki와 전체 평균의 F1 개선 폭을 비교하고, 검색 회수율과 구분해서 설명해 줘.'],
+  ['causalrag-causal-graph-retrieval', '그림 3에서 CausalRAG와 HippoRAG2의 문맥 정밀도와 재현율을 비교해 줘. 검색 조건은 어떻게 달라?'],
+  ['causalrag2-hugrag-hierarchical-causal-gating', '부록 표 6에서 게이트 수를 맞춘 세 방식의 F1과 문맥 재현율을 비교해 줘.'],
+  ['rag-vs-graphrag-systematic-evaluation', '표 32에서 입력 토큰 수를 맞춘 RAG와 GraphRAG의 전체 정확도와 시간 관계 질문 정확도를 비교해 줘.'],
+]);
+
 /** Identifiers travel in the editable text even for a paper that has not yet been saved. */
-export function paperQuestion(paper: { title: string; doi?: string | null; arxiv_id?: string | null }) {
+export function paperQuestion(
+  paper: { title: string; doi?: string | null; arxiv_id?: string | null },
+  evidenceSlug?: string,
+) {
   const identity = paper.doi ? 'DOI ' + paper.doi : paper.arxiv_id ? 'arXiv ' + paper.arxiv_id : '';
-  return `「${paper.title}」${identity ? ' (' + identity + ')' : ''}의 연구 방법과 한계를 정리해 줘.`;
+  const name = `「${paper.title}」${identity ? ' (' + identity + ')' : ''}`;
+  const question = evidenceSlug && evidenceQuestions.get(evidenceSlug);
+  return question ? `${name}의 ${question}` : `${name}의 연구 방법과 한계를 정리해 줘.`;
 }

@@ -29,6 +29,7 @@ import { generateApaCitation } from '../utils/citation';
 import { copyToClipboard } from '../utils/clipboard';
 import { openPaperViewer, viewerHrefForPaper } from '../utils/blogPaperReference';
 import {
+  type BlogOrigin,
   trackBookmarkSave,
   trackConversationStart,
   trackDeepReviewComplete,
@@ -203,7 +204,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
   // Trade-off: an expired token therefore also discards the report, and logging
   // back in as the same user does not bring it back. That is deliberate; a
   // server-derived report should not outlive the session it came from.
-  const pendingSearchRef = useRef<{ query: string; source: 'home' | 'fixed_bar' | 'url_prefill' } | null>(null);
+  const pendingSearchRef = useRef<{ query: string; blog?: BlogOrigin; source: 'home' | 'fixed_bar' | 'url_prefill' } | null>(null);
   const [prevAuthenticated, setPrevAuthenticated] = useState(isAuthenticated);
   if (prevAuthenticated !== isAuthenticated) {
     setPrevAuthenticated(isAuthenticated);
@@ -527,12 +528,12 @@ function SearchPage({ header }: { header?: ReactNode }) {
     }
   };
 
-  const handleSearch = async (searchQuery: string, source: 'home' | 'fixed_bar' | 'url_prefill' = papers.length > 0 || query ? 'fixed_bar' : 'home') => {
+  const handleSearch = async (searchQuery: string, source: 'home' | 'fixed_bar' | 'url_prefill' = papers.length > 0 || query ? 'fixed_bar' : 'home', blog?: BlogOrigin) => {
     if (!searchQuery.trim()) return;
 
     // Search is a signed-in feature. Keep the query so it runs right after login.
     if (!isAuthenticated) {
-      pendingSearchRef.current = { query: searchQuery.trim(), source };
+      pendingSearchRef.current = { query: searchQuery.trim(), source, blog };
       setAttemptedQuery(searchQuery);
       setGuidanceMessage('로그인하면 이 검색을 바로 이어서 실행합니다.');
       setShowLoginModal(true);
@@ -728,11 +729,11 @@ function SearchPage({ header }: { header?: ReactNode }) {
   };
 
   // The home composer starts a conversation; /?q= and the results bar keep the direct search.
-  const startConversation = async (searchQuery: string, reference?: ResearchSource) => {
+  const startConversation = async (searchQuery: string, reference?: ResearchSource, blog?: BlogOrigin) => {
     const trimmed = searchQuery.trim();
     // Guests go through handleSearch's sign-in gate, which replays here after login.
     if (!trimmed || !isAuthenticated) {
-      handleSearch(searchQuery, 'home');
+      handleSearch(searchQuery, 'home', blog);
       return;
     }
     if (openingRef.current) return;
@@ -744,7 +745,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
     try {
       const created = reference ? await createConversation(trimmed, reference) : await createConversation(trimmed);
       if (openingRef.current !== attempt) return;
-      trackConversationStart('home');
+      trackConversationStart(blog ?? 'home');
       navigate(`/c/${created.id}`, { state: { run: true } });
     } catch (error) {
       if ((error as { response?: { status: number } }).response?.status === 401) {
@@ -773,7 +774,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
     const pending = pendingSearchRef.current;
     if (!isAuthenticated || !pending) return;
     pendingSearchRef.current = null;
-    if (pending.source === 'home') startConversation(pending.query);
+    if (pending.source === 'home') startConversation(pending.query, undefined, pending.blog);
     else handleSearch(pending.query, pending.source);
   // handleSearch is recreated every render; the ref gates the replay.
   // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -11,6 +11,7 @@ import rehypeKoreanStrong from '../utils/rehypeKoreanStrong';
 import rehypeFigureSizes from '../utils/rehypeFigureSizes';
 import './BlogPage.css';
 import SEOHead from './SEOHead';
+import { blogOrigin, onAnalyticsGrant, trackBlogEvent } from '../analytics/events';
 import BlogTableOfContents from './BlogTableOfContents';
 import { BODY_TOC_HEADINGS } from './blogToc';
 import ThemeToggle from './ThemeToggle';
@@ -407,6 +408,27 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   const editorRequestRef = useRef(0);
   const hasDeepContent = Boolean(selectedPost?.deep_content?.trim());
   const isDeepReading = searchParams.get('view') === 'deep' && hasDeepContent;
+  const articleSlug = view === 'detail' && selectedPost?.category === 'paper-review'
+    && selectedPost.published !== false ? selectedPost.slug : undefined;
+  const readingOrigin = useMemo(() => articleSlug
+    ? blogOrigin(articleSlug, isDeepReading ? 'deep' : 'easy') : undefined, [articleSlug, isDeepReading]);
+  const lastReading = useRef<string | null>(null);
+  useEffect(() => {
+    // One exposure per displayed mode, including direct deep entries and mode switches.
+    // Revalidation of the same bootstrap post must not generate a second event.
+    if (!readingOrigin) {
+      lastReading.current = null;
+      return;
+    }
+    const key = readingOrigin.blog_slug + '/' + readingOrigin.reading_mode;
+    const expose = () => {
+      if (lastReading.current !== key && trackBlogEvent('blog_read', readingOrigin)) {
+        lastReading.current = key;
+      }
+    };
+    expose();
+    return onAnalyticsGrant(expose);
+  }, [readingOrigin]);
   // Keep selectedPost as the stored/default document for editing. Only the
   // reader-facing projection changes when the URL selects the detailed view.
   const readingPost = useMemo(() => (
@@ -1822,9 +1844,14 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
                   <button
                     type="button"
                     className="blog-detail-pdf-link blog-detail-question-link"
-                    onClick={() => navigate('/', { state: {
-                      researchDraft: paperQuestion(paperReference),
-                    } })}
+                    onClick={() => {
+                      if (readingOrigin) trackBlogEvent('blog_question_click', readingOrigin);
+                      navigate('/', { state: {
+                        researchDraft: paperQuestion(paperReference,
+                          import.meta.env.VITE_BLOG_EVIDENCE_QUESTIONS === 'true' ? articleSlug : undefined),
+                        blogOrigin: readingOrigin,
+                      } });
+                    }}
                   >
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14" aria-hidden="true">
                       <path d="M4 19.5V4.5A2.5 2.5 0 0 1 6.5 2h11A2.5 2.5 0 0 1 20 4.5v10a2.5 2.5 0 0 1-2.5 2.5H9l-5 4z" />

@@ -67,6 +67,8 @@ const GA4_EVENT_NAMES = [
   'poster_generate_start',
   'poster_generate_complete',
   'poster_generate_fail',
+  'blog_read',
+  'blog_question_click',
   'sample_view',
   'sample_cta_click',
   'conversation_start',

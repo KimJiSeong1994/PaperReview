@@ -27,6 +27,8 @@ ALLOWED_FIRST_PARTY_EVENTS = frozenset(
         "poster_generate_start",
         "poster_generate_complete",
         "poster_generate_fail",
+        "blog_read",
+        "blog_question_click",
         "sample_view",
         "sample_cta_click",
         "conversation_start",
@@ -128,7 +130,13 @@ def sanitize_payload(payload: Mapping[str, Any] | None) -> dict[str, str | int |
             continue
         if safe_key not in _ALLOWED_PAYLOAD_KEYS and _SENSITIVE_KEY_RE.search(safe_key):
             continue
-        if safe_key == "sample_slug":
+        if safe_key == "blog_slug":
+            if isinstance(value, str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,127}", value):
+                sanitized[safe_key] = value
+        elif safe_key == "reading_mode":
+            if value in ("easy", "deep"):
+                sanitized[safe_key] = value
+        elif safe_key == "sample_slug":
             if isinstance(value, str) and _SAMPLE_SLUG_RE.fullmatch(value):
                 sanitized[safe_key] = value
         elif isinstance(value, str) and safe_key in _ATTRIBUTION_PAYLOAD_KEYS:

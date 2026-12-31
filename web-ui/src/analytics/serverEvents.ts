@@ -87,6 +87,8 @@ function safePayload(params: AnalyticsEventParams): AnalyticsEventParams {
     if (Object.keys(next).length >= 20) break;
     if (!ALLOWED_PAYLOAD_KEYS.has(key)
       && /(query|q|token|jwt|auth|password|email|title|user|paper|doi|arxiv|bookmark|curriculum)/i.test(key)) continue;
+    if (key === 'blog_slug' && (typeof value !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,127}$/.test(value))) continue;
+    if (key === 'reading_mode' && value !== 'easy' && value !== 'deep') continue;
     if (typeof value === 'string' && ATTRIBUTION_PAYLOAD_KEYS.has(key)) {
       const safeValue = safeAttributionValue(value);
       if (safeValue) next[key] = safeValue;

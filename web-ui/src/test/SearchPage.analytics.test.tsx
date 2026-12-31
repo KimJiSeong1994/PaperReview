@@ -54,7 +54,8 @@ vi.mock('../contexts/AuthContext', () => ({
   useAuth: () => authState,
 }));
 
-vi.mock('../analytics/events', () => ({
+vi.mock('../analytics/events', async importOriginal => ({
+  ...await importOriginal<typeof import('../analytics/events')>(),
   trackBookmarkSave: vi.fn(),
   trackConversationStart: vi.fn(),
   trackDeepReviewComplete: vi.fn(),
@@ -200,6 +201,33 @@ describe('SearchPage analytics instrumentation', () => {
     // The suite's default create fails and falls back to the results page: no start.
     await waitFor(() => expect(searchPapers).toHaveBeenCalled());
     expect(trackConversationStart).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('attributes an imported question after successful creation (signed in: %s)', async signedIn => {
+    authState.isAuthenticated = signedIn;
+    vi.mocked(createConversation).mockResolvedValueOnce({ id: 'conv-blog' } as never);
+    const origin = { blog_slug: 'gqa', reading_mode: 'deep' };
+    const element = () => <MemoryRouter initialEntries={[{ pathname: '/', state: {
+      researchDraft: 'Imported question', blogOrigin: { ...origin, title: 'never send' },
+    } }]}><SearchPage /></MemoryRouter>;
+    const view = render(element());
+    await submitSearch('Imported question');
+    if (!signedIn) {
+      expect(createConversation).not.toHaveBeenCalled();
+      expect(trackConversationStart).not.toHaveBeenCalled();
+      authState.isAuthenticated = true;
+      view.rerender(element());
+    }
+    await waitFor(() => expect(trackConversationStart).toHaveBeenCalledExactlyOnceWith(origin));
+  });
+
+  it('does not credit a replaced question to the article', async () => {
+    vi.mocked(createConversation).mockResolvedValueOnce({ id: 'conv-other' } as never);
+    render(<MemoryRouter initialEntries={[{ pathname: '/', state: {
+      researchDraft: 'Imported question', blogOrigin: { blog_slug: 'gqa', reading_mode: 'deep' },
+    } }]}><SearchPage /></MemoryRouter>);
+    await submitSearch('different question');
+    await waitFor(() => expect(trackConversationStart).toHaveBeenCalledExactlyOnceWith('home'));
   });
 
   it('records conversation_start with source home after a home conversation is created', async () => {
