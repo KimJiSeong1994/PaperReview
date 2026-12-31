@@ -1,10 +1,11 @@
-import type { CurriculumPaper, CurriculumCourse } from './types';
+import type { CurriculumPaper } from './types';
 import ReviewAction, { type ReviewState } from './ReviewAction';
-import { CATEGORY_LABEL, DIFFICULTY_LABEL } from './labels';
+import { CATEGORY_LABEL } from './labels';
+import { PAPER_PANEL_ID } from './params';
 
 interface CurriculumDetailPanelProps {
-  paper: CurriculumPaper | null;
-  courseDetail: CurriculumCourse | null;
+  paper: CurriculumPaper;
+  onClose: () => void;
   onSearchPaper: (paper: CurriculumPaper) => void;
   onViewPaper?: (paper: CurriculumPaper) => void;
   onDeepReview?: (paper: CurriculumPaper, rerun: boolean) => void;
@@ -42,7 +43,7 @@ function DoiIcon() {
 
 export default function CurriculumDetailPanel({
   paper,
-  courseDetail,
+  onClose,
   onSearchPaper,
   onViewPaper,
   onDeepReview,
@@ -50,60 +51,12 @@ export default function CurriculumDetailPanel({
   read,
   onToggleRead,
 }: CurriculumDetailPanelProps) {
-  // No paper selected — show course overview
-  if (!paper) {
-    if (!courseDetail) {
-      return (
-        <div className="curriculum-detail">
-          <div className="curriculum-detail-placeholder">
-            왼쪽에서 코스를 고르면 내용이 열립니다
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div className="curriculum-detail">
-        <div className="curriculum-detail-overview">
-          <div className="curriculum-eyebrow">강의 소개</div>
-          <h2>{courseDetail.name}</h2>
-          <p>{courseDetail.description}</p>
-          <div className="curriculum-course-meta" style={{ marginBottom: 12 }}>
-            <span>{courseDetail.instructor}</span>
-            <span className={`curriculum-badge ${courseDetail.difficulty}`}>
-              {DIFFICULTY_LABEL[courseDetail.difficulty] ?? courseDetail.difficulty}
-            </span>
-          </div>
-          {courseDetail.url && (
-            <a
-              href={courseDetail.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="curriculum-detail-action-btn"
-              style={{ marginBottom: 16 }}
-            >
-              강의 웹사이트 열기
-            </a>
-          )}
-          {courseDetail.prerequisites?.length > 0 && (
-            <div className="curriculum-detail-prereqs">
-              <h4>선수 지식</h4>
-              <ul>
-                {courseDetail.prerequisites.map((p, i) => (
-                  <li key={i}>{p}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  // Paper selected — show detail
   return (
-    <div className="curriculum-detail">
-      <div className="curriculum-eyebrow">선택한 논문</div>
+    <aside className="curriculum-detail" id={PAPER_PANEL_ID} tabIndex={-1} aria-label="논문 정보">
+      <button type="button" className="curriculum-detail-close" onClick={onClose}>
+        <span className="is-narrow"><span aria-hidden="true">←</span> 논문 목록으로</span>
+        <span className="is-wide">닫기 <span aria-hidden="true">×</span></span>
+      </button>
       <h2 className="curriculum-detail-title">{paper.title}</h2>
       <div className="curriculum-detail-authors">
         {paper.authors.join(', ')}
@@ -113,7 +66,7 @@ export default function CurriculumDetailPanel({
         {paper.arxiv_id && ` · arXiv: ${paper.arxiv_id}`}
       </div>
 
-      <span className={`curriculum-category-badge ${paper.category}`} style={{ marginBottom: 16, display: 'inline-block' }}>
+      <span className={`curriculum-category-badge ${paper.category}`}>
         {CATEGORY_LABEL[paper.category] ?? paper.category}
       </span>
 
@@ -158,6 +111,6 @@ export default function CurriculumDetailPanel({
           <ReviewAction review={review} label="심층 분석 후 저장" onStart={rerun => onDeepReview(paper, rerun)} />
         )}
       </div>
-    </div>
+    </aside>
   );
 }

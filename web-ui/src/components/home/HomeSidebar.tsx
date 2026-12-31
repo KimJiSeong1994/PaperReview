@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import AgentKeyButton from '../AgentKeyButton';
 import ThemeToggle from '../ThemeToggle';
 import { useAuth } from '../../contexts/AuthContext';
 import { fetchMyConversations } from '../../api/conversations';
@@ -11,6 +12,7 @@ import { Icon, Row, type IconName } from './HomeRow';
 import { groupOf, HISTORY_GROUPS, relativeLabel, type HistoryGroup } from './homeTime';
 import { readRecentSearches } from './recentSearches';
 import { userInitials } from './userInitials';
+import './HomeWorkspace.css';
 import './Workspace.css';
 
 interface HomeSidebarProps {
@@ -27,6 +29,8 @@ interface HomeSidebarProps {
   conversationList?: ConversationSummary[];
   homeHistory?: 'loading' | 'error' | 'ready';
   sampleLinks?: ReactNode;
+  /** The curriculum page changes these itself; given here, the list follows a copy or a deletion. */
+  ownCourses?: CurriculumSummary[];
 }
 
 interface HistoryItem {
@@ -72,15 +76,20 @@ function HomeSidebar({
   conversationList,
   homeHistory,
   sampleLinks,
+  ownCourses,
 }: HomeSidebarProps) {
   const { isAuthenticated, userRole, setShowLoginModal, logout } = useAuth();
+  const { pathname, search } = useLocation();
+  const library = pathname.replace(/\/$/, '') === '/mypage' ? new URLSearchParams(search).get('library') : null;
   const username = readUsername();
   const [fetchedThreads, setConversations] = useState<ConversationSummary[]>([]);
   const conversations = conversationList ?? fetchedThreads;
   const [fetchedSessions, setFetchedSessions] = useState<ReviewSessionSummary[]>([]);
   const reviewSessions = givenSessions ?? fetchedSessions;
   const fetchSessions = givenSessions === undefined;
-  const [curricula, setCurricula] = useState<CurriculumSummary[]>([]);
+  const [fetchedCourses, setCurricula] = useState<CurriculumSummary[]>([]);
+  const curricula = ownCourses ?? fetchedCourses;
+  const fetchCourses = ownCourses === undefined;
   const [recentSearches] = useState(readRecentSearches);
   const [folded, setFolded] = useState(false);
   const sidebarRef = useRef<HTMLElement>(null);
@@ -101,12 +110,12 @@ function HomeSidebar({
         .then(response => { if (!controller.signal.aborted) setFetchedSessions(response.sessions ?? []); })
         .catch(() => { /* empty state */ });
     }
-    fetchCurricula()
+    if (fetchCourses) fetchCurricula()
       // Preset courses belong to everyone; the sidebar lists only the user's own.
       .then(response => { if (!controller.signal.aborted) setCurricula((response.curricula ?? []).filter(course => !course.is_preset)); })
       .catch(() => { /* empty state */ });
     return () => controller.abort();
-  }, [isAuthenticated, fetchSessions, fetchThreads]);
+  }, [isAuthenticated, fetchSessions, fetchCourses, fetchThreads]);
 
   const closeDrawer = () => {
     setDrawerOpen(false);
@@ -218,8 +227,9 @@ function HomeSidebar({
         <div className="home-sidebar-scroll">
           <div className="ws-links">
             {isAuthenticated && <>
-              <Link to="/mypage?library=history" onClick={() => setDrawerOpen(false)}><Icon name="library" />내 연구</Link>
-              <Link to="/mypage?library=saved" onClick={() => setDrawerOpen(false)}><Icon name="bookmark" />저장한 논문</Link>
+              <Link to="/mypage?library=history" aria-current={library && library !== 'saved' ? 'page' : undefined} onClick={() => setDrawerOpen(false)}><Icon name="library" />내 연구</Link>
+              <Link to="/mypage?library=saved" aria-current={library === 'saved' ? 'page' : undefined} onClick={() => setDrawerOpen(false)}><Icon name="bookmark" />저장한 논문</Link>
+              <Link to="/curriculum" aria-current={pathname.startsWith('/curriculum') ? 'page' : undefined} onClick={() => setDrawerOpen(false)}><Icon name="course" />커리큘럼</Link>
             </>}
             <Link to="/blog"><Icon name="book" />블로그</Link>
             {(activeConversationId || (conversationList && !homeHistory)) && <Link to="/ko/introduce/"><Icon name="info" />서비스 소개</Link>}
@@ -282,12 +292,7 @@ function HomeSidebar({
               </span>
             </div>
             <div className="home-account-actions">
-              <Link to="/mypage">
-                <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14">
-                  <path d="M8 5.75a2.25 2.25 0 1 0 0 4.5 2.25 2.25 0 0 0 0-4.5zM8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M3.6 12.4l1.05-1.05M11.35 4.65l1.05-1.05" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-                </svg>
-                내 연구 보관함
-              </Link>
+              <AgentKeyButton className="home-agent-key" />
               <button type="button" onClick={logout}>
                 <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14">
                   <path d="M6.5 2.75H3.75v10.5H6.5M10.5 5.25 13.25 8l-2.75 2.75M13 8H6.25" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />

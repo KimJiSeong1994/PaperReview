@@ -1,6 +1,8 @@
+import { useLayoutEffect, useRef } from 'react';
 import type { CurriculumModule, CurriculumPaper } from './types';
 import ReviewAction, { type ReviewState } from './ReviewAction';
 import { CATEGORY_LABEL } from './labels';
+import { paperCardId } from './params';
 
 interface ModuleViewProps {
   module: CurriculumModule | null;
@@ -55,6 +57,7 @@ function PaperCard({
       </button>
       <div
         className="curriculum-paper-info"
+        id={paperCardId(paper.id)}
         role="button"
         tabIndex={0}
         aria-label={`${paper.title} 열기`}
@@ -88,28 +91,27 @@ export default function ModuleView({
   review,
   nextModule,
 }: ModuleViewProps) {
+  // Another week starts at its top. Not a `key`: the pressed button must keep the keyboard.
+  const main = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { if (main.current) main.current.scrollTop = 0; }, [module?.id]);
   if (!module) {
     return (
       <div className="curriculum-main">
-        <div className="curriculum-empty">코스와 모듈을 고르면 논문이 나타납니다</div>
+        <p className="curriculum-message">이 코스에는 아직 읽을 논문이 없습니다.</p>
       </div>
     );
   }
 
   const mp = getModuleProgress(module.id);
-  const percent = mp.total > 0 ? Math.round((mp.read / mp.total) * 100) : 0;
-
   const nextPaper = module.topics.flatMap(topic => topic.papers).find(paper => !readPapers.has(paper.id));
   return (
-    <div className="curriculum-main">
+    <div className="curriculum-main" ref={main}>
       <div className="curriculum-module-header">
         <div className="curriculum-eyebrow">{module.week}주차</div>
         <h2 className="curriculum-module-header-title">{module.title}</h2>
         {module.description && <p className="curriculum-module-header-desc">{module.description}</p>}
         <div className="curriculum-module-header-progress">
-          <div className="curriculum-progress-bar" aria-hidden="true">
-            <div className="curriculum-progress-fill" style={{ width: `${percent}%` }} />
-          </div>
+          <progress max={mp.total || 1} value={mp.read} aria-hidden="true" />
           <span className="curriculum-progress-text">{mp.total}편 중 {mp.read}편 읽음</span>
         </div>
         <div className="curriculum-module-header-actions">
@@ -128,7 +130,7 @@ export default function ModuleView({
         </div>
       </div>
 
-      {!mp.total && <p className="curriculum-empty">이 주차에는 등록된 논문이 없습니다.</p>}
+      {!mp.total && <p className="curriculum-message">이 주차에는 등록된 논문이 없습니다.</p>}
       <div className="curriculum-papers-scroll">
         {module.topics.map((topic) => (
           <div key={topic.id} className="curriculum-topic-section">

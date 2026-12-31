@@ -1,15 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import MyPage from '../components/MyPage';
 import { createConversation } from '../api/conversations';
 
 // MyPage is wiring; every panel and hook is replaced so the test sees only the
 // wiring: which tab renders, what the URL says, what the report is handed.
 const bm = {
-  bookmarks: [], filteredBookmarks: [], topicGroups: {}, allTopics: [],
-  selectedBookmark: null, bookmarkDetail: null, loadingBookmarks: false, loadingDetail: false,
-  selectedIds: new Set<string>(), searchQuery: '', allNotesMode: false, topicAccordionOpen: {},
+  bookmarks: [] as unknown[],
+  selectedBookmark: null, bookmarkDetail: null, loadingBookmarks: false, loadError: false, loadingDetail: false,
+  actionError: '', setActionError: vi.fn(),
   loadBookmarks: vi.fn(), setBookmarks: vi.fn(), setBookmarkDetail: vi.fn(), handleSelectBookmark: vi.fn(),
 };
 const hl = { initFromDetail: vi.fn(), setHighlightPopover: vi.fn(), userHighlights: [], sortedHighlights: [] };
@@ -18,14 +18,14 @@ const reportSpy = vi.hoisted(() => vi.fn());
 vi.mock('../hooks/useBookmarks', () => ({ useBookmarks: () => bm }));
 vi.mock('../hooks/useHighlights', () => ({ useHighlights: () => hl }));
 vi.mock('../hooks/useExploration', () => ({ useExploration: () => ({}) }));
-vi.mock('../components/mypage/BookmarkSidebar', () => ({ default: () => <div data-testid="sidebar" /> }));
+vi.mock('../components/home/HomeSidebar', () => ({ default: () => <nav data-testid="sidebar" /> }));
+vi.mock('../components/SEOHead', () => ({ default: () => null }));
 vi.mock('../components/mypage/ReportViewer', () => ({
   default: (props: Record<string, unknown>) => { reportSpy(props); return <div data-testid="report" />; },
 }));
 vi.mock('../components/conversation/ReviewTab', () => ({
   default: ({ sessionId }: { sessionId: string }) => <div data-testid="direct-review">{sessionId}</div>,
 }));
-vi.mock('../components/AgentKeyButton', () => ({ default: () => null }));
 vi.mock('../api/conversations', () => ({ createConversation: vi.fn() }));
 
 function Probe() {
@@ -40,7 +40,7 @@ function StateProbe() {
 
 const renderAt = (entry: string | { pathname: string; search?: string; state: unknown }) => render(
   <MemoryRouter initialEntries={[entry]}>
-    <MyPage onBack={() => {}} />
+    <MyPage />
     <Probe />
   </MemoryRouter>,
 );
@@ -56,9 +56,9 @@ describe('MyPage 대화에서 열기', () => {
     vi.mocked(createConversation).mockResolvedValue({ id: 'conv-9', title: 't', turn_id: 'u' });
     try {
       render(
-        <MemoryRouter initialEntries={['/mypage']}>
+        <MemoryRouter initialEntries={['/mypage?bookmark=bm_1']}>
           <Routes>
-            <Route path="/mypage" element={<MyPage onBack={() => {}} />} />
+            <Route path="/mypage" element={<MyPage />} />
             <Route path="/c/:id" element={<StateProbe />} />
           </Routes>
         </MemoryRouter>,
@@ -81,7 +81,7 @@ describe('MyPage 대화에서 열기', () => {
     });
     vi.mocked(createConversation).mockRejectedValue(new Error('503'));
     try {
-      renderAt('/mypage');
+      renderAt('/mypage?bookmark=bm_1');
       await screen.findByTestId('report');
       const props = reportSpy.mock.calls.at(-1)![0] as { onOpenInConversation: () => Promise<void> };
       await act(async () => { await props.onOpenInConversation(); });
@@ -102,7 +102,7 @@ describe('MyPage view wiring', () => {
     render(
       <MemoryRouter initialEntries={['/mypage?tab=curriculum']}>
         <Routes>
-          <Route path="/mypage" element={<MyPage onBack={() => {}} />} />
+          <Route path="/mypage" element={<MyPage />} />
           <Route path="/curriculum" element={<div data-testid="curriculum-route" />} />
         </Routes>
         <Probe />
@@ -113,25 +113,43 @@ describe('MyPage view wiring', () => {
     expect(bm.loadBookmarks).not.toHaveBeenCalled();
   });
 
-  it('shows the bookmark view without a tablist, keeping the 커리큘럼 link', async () => {
-    renderAt('/mypage');
-    await screen.findByTestId('report');
-    expect(screen.queryByRole('tablist')).toBeNull();
-    expect(screen.queryByRole('tab')).toBeNull();
-    expect(screen.queryByText('기억')).toBeNull();
-    expect(screen.getByRole('link', { name: '커리큘럼' })).toHaveAttribute('href', '/curriculum');
-    expect(screen.getByRole('link', { name: '내 연구로' })).toHaveAttribute('href', '/mypage?library=history');
-    const view = screen.getByRole('region', { name: '북마크' });
-    expect(view).toContainElement(screen.getByTestId('sidebar'));
-    expect(view).toContainElement(screen.getByTestId('report'));
-    expect(bm.loadBookmarks).toHaveBeenCalledTimes(1);
+  it.each(['/mypage', '/mypage?tab=memory', '/mypage?tab=papers'])('sends %s, which names nothing to read, to the saved list', async (entry) => {
+    render(
+      <MemoryRouter initialEntries={[entry]}>
+        <Routes><Route path="/mypage" element={<><MyPage /><Probe /></>} /></Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId('probe')).toHaveTextContent('/mypage?library=saved');
+    expect(bm.loadBookmarks).not.toHaveBeenCalled();
   });
 
-  it.each(['/mypage?tab=memory', '/mypage?tab=papers'])('opens the bookmark view for an old %s link', async (entry) => {
-    renderAt(entry);
-    expect(await screen.findByTestId('report')).toBeVisible();
-    expect(screen.getByTestId('sidebar')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: '집현전이 기억하는 것' })).toBeNull();
+  it('opens another report when only the address changes', async () => {
+    Object.assign(bm, { bookmarks: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }] });
+    bm.handleSelectBookmark.mockResolvedValue(null);
+    try {
+      render(<MemoryRouter initialEntries={['/mypage?bookmark=a']}><MyPage /><Link to="/mypage?bookmark=b">다음</Link></MemoryRouter>);
+      expect(bm.handleSelectBookmark).toHaveBeenLastCalledWith({ id: 'a', title: 'A' });
+      fireEvent.click(screen.getByRole('link', { name: '다음' }));
+      expect(bm.handleSelectBookmark).toHaveBeenLastCalledWith({ id: 'b', title: 'B' });
+      expect(bm.handleSelectBookmark).toHaveBeenCalledTimes(2);
+    } finally {
+      Object.assign(bm, { bookmarks: [] });
+    }
+  });
+
+  it('says so when the saved item is gone, and offers a retry when the list cannot load', () => {
+    const { unmount } = renderAt('/mypage?bookmark=gone');
+    expect(screen.getByRole('heading', { name: '자료를 찾을 수 없어요' })).toBeInTheDocument();
+    unmount();
+    bm.loadError = true;
+    try {
+      renderAt('/mypage?bookmark=gone');
+      bm.loadBookmarks.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+      expect(bm.loadBookmarks).toHaveBeenCalledOnce();
+    } finally {
+      bm.loadError = false;
+    }
   });
 
   it('resolves an exact review session to its bookmark and canonical bookmark URL', async () => {
@@ -152,24 +170,7 @@ describe('MyPage view wiring', () => {
     Object.assign(bm, { bookmarks: [], loadingBookmarks: false });
     renderAt('/mypage?review=review-only');
     expect(await screen.findByTestId('direct-review')).toHaveTextContent('review-only');
-    expect(screen.queryByTestId('sidebar')).toBeNull();
     expect(screen.getByRole('link', { name: '딥리뷰로' })).toHaveAttribute('href', '/mypage?library=reviews');
-  });
-
-  it('offers the same collapsed list on a direct link to a saved paper', async () => {
-    const paper = { id: 'direct', title: '논문' };
-    Object.assign(bm, { bookmarks: [paper], selectedBookmark: paper });
-    bm.handleSelectBookmark.mockResolvedValue({ detail: {}, notes: '', highlights: [] });
-    try {
-      renderAt('/mypage?bookmark=direct');
-      // CSS reveals this control only at mobile widths. jsdom uses desktop media rules.
-      const toggle = await screen.findByText('저장 목록 펼치기');
-      expect(toggle).toHaveAttribute('aria-expanded', 'false');
-      fireEvent.click(toggle);
-      expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    } finally {
-      Object.assign(bm, { bookmarks: [], selectedBookmark: null });
-    }
   });
 
   it('returns a library bookmark to saved materials without storing the search query', async () => {
@@ -178,7 +179,7 @@ describe('MyPage view wiring', () => {
       search: '?bookmark=bm-1',
       state: { fromLibrary: 'saved' },
     });
-    expect(await screen.findByRole('link', { name: '저장 자료로' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: '저장한 논문으로' })).toHaveAttribute(
       'href',
       '/mypage?library=saved',
     );
@@ -201,16 +202,32 @@ describe('MyPage view wiring', () => {
       expect(props.openNotes).toBe(true);
       act(() => props.onOpenNotesConsumed());
       await waitFor(() => expect(screen.getByTestId('probe')).toHaveTextContent('/mypage?bookmark=bm-1|state'));
-      expect(screen.getByRole('link', { name: '저장 자료로' })).toHaveAttribute('href', '/mypage?library=saved');
+      expect(screen.getByRole('link', { name: '저장한 논문으로' })).toHaveAttribute('href', '/mypage?library=saved');
       expect(reportSpy.mock.calls.at(-1)![0]).toMatchObject({ openNotes: false });
     } finally {
       Object.assign(bm, { selectedBookmark: null, bookmarkDetail: null });
     }
   });
 
+
   it('hands the report the real popover setter instead of a no-op', async () => {
-    renderAt('/mypage');
-    await screen.findByTestId('report');
-    expect(reportSpy.mock.lastCall![0].setHighlightPopover).toBe(hl.setHighlightPopover);
+    Object.assign(bm, { selectedBookmark: { id: 'bm_1', title: '논문' } });
+    try {
+      renderAt('/mypage?bookmark=bm_1');
+      await screen.findByTestId('report');
+      expect(reportSpy.mock.lastCall![0].setHighlightPopover).toBe(hl.setHighlightPopover);
+    } finally {
+      Object.assign(bm, { selectedBookmark: null });
+    }
+  });
+
+  it('opens a review by its session even when the saved list cannot be loaded', () => {
+    bm.loadError = true;
+    try {
+      renderAt('/mypage?review=rev-1');
+      expect(screen.getByTestId('direct-review')).toHaveTextContent('rev-1');
+    } finally {
+      bm.loadError = false;
+    }
   });
 });

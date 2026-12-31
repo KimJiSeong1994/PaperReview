@@ -101,7 +101,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
   const location = useLocation();
   const { isAuthenticated, userRole, showLoginModal, setShowLoginModal, login, logout,
     verificationError, retryVerification, sessionExpired } = useAuth();
-  const isLibrary = location.pathname === '/mypage' && new URLSearchParams(location.search).has('library');
+  const isLibrary = location.pathname.replace(/\/$/, '') === '/mypage' && new URLSearchParams(location.search).has('library');
   const isKoreanIntroduce = location.pathname === '/ko/introduce' || location.pathname === '/ko/introduce/';
   const isIntroduceRoute = isKoreanIntroduce || location.pathname === '/introduce' || location.pathname === '/introduce/';
   // The site is Korean-first everywhere except the separately-indexed English
@@ -117,7 +117,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
 
   const handleMyPageClick = () => {
     if (isAuthenticated) {
-      navigate('/mypage');
+      navigate('/mypage?library=history');
     } else {
       setShowLoginModal(true);
     }
@@ -191,7 +191,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
             </svg>
             {/* Guests get the login dialog from this button, so it says so. */}
             {isAuthenticated
-              ? (englishChrome ? 'My Page' : '마이페이지')
+              ? (englishChrome ? 'My research' : '내 연구')
               : (englishChrome ? 'Log in' : '로그인')}
           </button>
           {isAuthenticated && (
@@ -285,9 +285,9 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
           element={
             isAuthenticated ? (
               <>
-                <PrivateHead title={isLibrary ? '내 연구' : '저장한 논문'} />
+                {isLibrary && <PrivateHead title="내 연구" />}
                 <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
-                  {isLibrary ? <ResearchLibrary /> : <MyPage onBack={() => navigate('/')} />}
+                  {isLibrary ? <ResearchLibrary /> : <MyPage />}
                 </Suspense>
               </>
             ) : (
@@ -300,7 +300,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
           element={
             isAuthenticated ? (
               <>
-                <PrivateHead title="학습 커리큘럼" />
+                <PrivateHead title="커리큘럼" />
                 <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
                   <CurriculumPage />
                 </Suspense>
@@ -474,8 +474,8 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
         <Route path="/index.html" element={<Navigate to="/" replace />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
-      {/* The home/search workspace and conversations are app surfaces; the site footer lives on the introduce, blog and other reading pages. */}
-      {location.pathname !== '/' && location.pathname !== '/admin' && !isLibrary && !location.pathname.startsWith('/c/') && !location.pathname.startsWith('/samples/') && (
+      {/* The home/search workspace, conversations, the library and curricula are app surfaces; the site footer lives on the introduce, blog and other reading pages. */}
+      {!['/', '/admin', '/mypage', '/curriculum'].includes(location.pathname.replace(/(.)\/$/, '$1')) && !location.pathname.startsWith('/c/') && !location.pathname.startsWith('/samples/') && (
         <SiteFooter locale={englishChrome ? 'en' : 'ko'} />
       )}
     </div>

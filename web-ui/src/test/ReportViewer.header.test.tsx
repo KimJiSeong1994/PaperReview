@@ -18,7 +18,7 @@ const detail = {
 const share = { token: 'tok123', share_url: '/share/tok123', created_at: '2026-09-01T00:00:00Z', expires_at: '2099-01-01T00:00:00Z' };
 
 const base: ComponentProps<typeof ReportViewer> = {
-  bookmarkDetail: detail, loadingDetail: false, hasSelectedBookmark: true,
+  bookmarkDetail: detail, loadingDetail: false,
   reportScrollRef: createRef<HTMLDivElement>(),
   userHighlights: [], sortedHighlights: [], applyUserHighlights: (children: ReactNode) => children,
   expandedHighlightId: null, setExpandedHighlightId: vi.fn(),
@@ -44,11 +44,6 @@ beforeEach(() => vi.clearAllMocks());
 afterEach(() => setClipboard(undefined));
 
 describe('ReportViewer without a chat panel or PDF tab', () => {
-  it('points the empty state at conversations for questions about bookmarks', () => {
-    render(<ReportViewer {...base} hasSelectedBookmark={false} />);
-    expect(screen.getByText(/북마크에 대해 묻고 싶으면 ‘이 리포트로 새 대화’를 누르거나 홈에서 ‘내 북마크에서 …’라고 물어보세요/)).toBeTruthy();
-  });
-
   it('allows retrying an unavailable selection without opening the previous memo', () => {
     const retry = vi.fn();
     render(<ReportViewer {...base} bookmarkDetail={null} openNotes onRetryDetail={retry} />);

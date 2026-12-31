@@ -271,13 +271,14 @@ describe('HomeWorkspace', () => {
     expect(getComputedStyle(scroll).overflowY).toBe('auto');
   });
 
-  it('shows a user card with initials, name and role, then 설정 and 로그아웃', () => {
+  it('shows a user card with initials, name and role, then Agent Key and 로그아웃', () => {
     renderHome();
     const account = document.querySelector('.home-account') as HTMLElement;
     expect(account.querySelector('.home-account-avatar')!.textContent).toBe('JI');
     expect(within(account).getByText('jiseong')).toBeTruthy();
     expect(within(account).getByText('연구자')).toBeTruthy();
-    expect(within(account).getByRole('link', { name: '내 연구 보관함' }).getAttribute('href')).toBe('/mypage');
+    expect(within(account).getByRole('button', { name: /Agent Key/ })).toBeTruthy();
+    expect(document.querySelector('.ws-links a[href="/curriculum"]')).toHaveTextContent('커리큘럼');
     fireEvent.click(within(account).getByRole('button', { name: '로그아웃' }));
     expect(authState.logout).toHaveBeenCalled();
   });

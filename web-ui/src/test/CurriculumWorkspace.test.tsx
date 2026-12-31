@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,6 +21,7 @@ const course: CurriculumCourse = {
   })),
 };
 
+vi.mock('../components/home/HomeSidebar', () => ({ default: () => null }));
 vi.mock('../api/bookmarks', () => ({ getBookmarks: vi.fn() }));
 vi.mock('../api/client', () => ({
   fetchCurricula: vi.fn(),
@@ -75,12 +76,13 @@ afterEach(() => {
 describe('curriculum workspace', () => {
   it('restores a lesson and paper per account and respects a more specific lesson link', async () => {
     const first = workspace('/curriculum?course=course-ID');
-    fireEvent.click(await screen.findByRole('button', { name: '2주차 수업 2 모듈 열기' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^2주차 수업 2/ }));
     fireEvent.click(await screen.findByRole('button', { name: '연구 2 열기' }));
     expect(screen.getByRole('main')).toHaveAttribute('id', 'main');
-    expect(screen.getByRole('heading', { name: '연구 2' }).closest('.curriculum-content')).toHaveAttribute('data-panel', 'paper');
+    expect(screen.getByRole('heading', { name: '연구 2' }).closest('.curriculum-course')).toHaveAttribute('data-paper', 'open');
     first.unmount();
     const again = workspace();
+    fireEvent.click(await screen.findByRole('link', { name: '이어서 학습 · 그래프 연구' }));
     await screen.findByRole('heading', { name: '연구 2' });
     await waitFor(() => expect(screen.getByTestId('position')).toHaveTextContent('/curriculum?course=course-ID&module=m2&paper=p2'));
     again.unmount();
@@ -91,7 +93,8 @@ describe('curriculum workspace', () => {
     explicit.unmount();
     localStorage.setItem('username', 'other');
     workspace();
-    await screen.findByRole('button', { name: '그래프 연구 코스 열기' });
+    await screen.findByRole('link', { name: /그래프 연구/ });
+    expect(screen.queryByRole('link', { name: /이어서 학습/ })).toBeNull();
     expect(screen.getByTestId('position').textContent).toBe('/curriculum');
   });
 
@@ -146,7 +149,7 @@ describe('curriculum workspace', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
     vi.useRealTimers();
     expect(saveBookmark).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole('button', { name: '닫기' }));
+    fireEvent.click(within(screen.getByRole('link', { name: '저장한 리뷰 열기 →' }).parentElement!).getByRole('button', { name: '닫기' }));
     fireEvent.click(screen.getByRole('link', { name: /분석 완료/ }));
     expect(screen.getByTestId('position').textContent).toBe('/mypage?bookmark=saved%2Fone');
     expect(startDeepReview).toHaveBeenCalledOnce();

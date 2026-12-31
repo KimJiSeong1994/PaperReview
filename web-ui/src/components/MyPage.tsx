@@ -7,16 +7,11 @@ import { useExploration } from '../hooks/useExploration';
 import { createShareLink, revokeShareLink, type ConfirmedShare } from '../api/client';
 import { createConversation } from '../api/conversations';
 import type { Bookmark } from './mypage/types';
-import BookmarkSidebar from './mypage/BookmarkSidebar';
+import HomeSidebar from './home/HomeSidebar';
+import SEOHead from './SEOHead';
 import ReportViewer from './mypage/ReportViewer';
-import { paramsWithBookmark } from './mypage/urlState';
-import AgentKeyButton from './AgentKeyButton';
 import ReviewTab from './conversation/ReviewTab';
 import './conversation/ConversationPage.css';
-
-interface MyPageProps {
-  onBack: () => void;
-}
 
 type LibraryView = 'history' | 'saved' | 'reviews';
 
@@ -33,11 +28,9 @@ function withoutOpenNotes(state: unknown): unknown {
   return next;
 }
 
-const CURRICULUM_ICON = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></svg>;
-
-function MyPage({ onBack }: MyPageProps) {
+/** Reads one saved item or deep review. The lists live in ResearchLibrary, on ?library=. */
+function MyPage() {
   const reportScrollRef = useRef<HTMLDivElement>(null);
-  const [showLibraryList, setShowLibraryList] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -62,15 +55,6 @@ function MyPage({ onBack }: MyPageProps) {
     return result;
   }, [bm.handleSelectBookmark, hl.initFromDetail]);
 
-  // Direct bookmark selection
-  const handleSelectBookmarkDirect = useCallback(async (bookmark: Bookmark) => {
-    setSearchParams((prev) => paramsWithBookmark(prev, bookmark.id), {
-      replace: true,
-      state: withoutOpenNotes(location.state),
-    });
-    if (await selectBookmarkAndInitHighlights(bookmark)) setShowLibraryList(false);
-  }, [location.state, selectBookmarkAndInitHighlights, setSearchParams]);
-
   // Research-library links identify a completed review by session. Once the
   // bookmark list arrives, resolve it to the existing canonical bookmark URL.
   const wantedReview = searchParams.get('review');
@@ -79,11 +63,10 @@ function MyPage({ onBack }: MyPageProps) {
   const returnView: LibraryView = fromLibrary ?? (wantedReview ? 'reviews' : wantedBookmark ? 'saved' : 'history');
   const returnCopy = ({
     history: '내 연구로',
-    saved: '저장 자료로',
+    saved: '저장한 논문으로',
     reviews: '딥리뷰로',
   } satisfies Record<LibraryView, string>)[returnView];
   const returnTo = `/mypage?library=${returnView}`;
-  const libraryReader = Boolean(wantedBookmark && bm.selectedBookmark?.id === wantedBookmark);
   const openNotes = Boolean(
     location.state && typeof location.state === 'object' && 'openNotes' in location.state && location.state.openNotes &&
     wantedBookmark && bm.selectedBookmark?.id === wantedBookmark && bm.bookmarkDetail?.id === wantedBookmark
@@ -98,11 +81,8 @@ function MyPage({ onBack }: MyPageProps) {
     ? bm.bookmarks.find((bookmark: Bookmark) => bookmark.session_id === wantedReview)
     : null;
   const unbookmarkedReview = !bm.loadingBookmarks && wantedReview && !reviewBookmark ? wantedReview : null;
-  const restoredReviewFromUrl = useRef(false);
   useEffect(() => {
-    if (restoredReviewFromUrl.current || searchParams.get('bookmark')) return;
-    if (!wantedReview || bm.loadingBookmarks || !reviewBookmark) return;
-    restoredReviewFromUrl.current = true;
+    if (wantedBookmark || !wantedReview || bm.loadingBookmarks || !reviewBookmark) return;
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       next.delete('review');
@@ -112,22 +92,17 @@ function MyPage({ onBack }: MyPageProps) {
       replace: true,
       state: fromLibrary ? location.state : { fromLibrary: 'reviews' },
     });
-  }, [bm.loadingBookmarks, fromLibrary, location.state, reviewBookmark, searchParams, setSearchParams, wantedReview]);
+  }, [bm.loadingBookmarks, fromLibrary, location.state, reviewBookmark, setSearchParams, wantedBookmark, wantedReview]);
 
-  /**
-   * Reopen whatever the URL names, once the list it has to be found in has
-   * arrived. Guarded so it runs a single time: this reads the params and must
-   * never react to its own writes, which is how a sync effect turns into a loop.
-   */
-  const restoredFromUrl = useRef(false);
+  // The URL alone decides what is open, so a sidebar link works while another
+  // report is on screen. The ref keeps one address from being requested twice.
+  const openedFromUrl = useRef<string | null>(null);
+  const target = wantedBookmark ? bm.bookmarks.find((b: Bookmark) => b.id === wantedBookmark) : undefined;
   useEffect(() => {
-    if (restoredFromUrl.current) return;
-    const wanted = searchParams.get('bookmark');
-    if (!wanted || bm.bookmarks.length === 0) return;
-    restoredFromUrl.current = true;
-    const found = bm.bookmarks.find((b: Bookmark) => b.id === wanted);
-    if (found) selectBookmarkAndInitHighlights(found);
-  }, [bm.bookmarks, searchParams, selectBookmarkAndInitHighlights]);
+    if (!target || openedFromUrl.current === target.id) return;
+    openedFromUrl.current = target.id;
+    void selectBookmarkAndInitHighlights(target);
+  }, [target, selectBookmarkAndInitHighlights]);
 
   // Share mutations update bookmarkDetail, so the displayed value can stay a
   // direct projection of the selected bookmark instead of synchronized state.
@@ -185,184 +160,132 @@ function MyPage({ onBack }: MyPageProps) {
     }
   }, [bm.selectedBookmark, shareLoading, bm.setBookmarkDetail, bm.setBookmarks]);
 
-  // Old links still say ?tab=curriculum, which has its own route now; that
-  // render only redirects, so it must not fetch on the way out.
-  const redirectingToCurriculum = searchParams.get('tab') === 'curriculum';
-
-  // Load bookmarks on arrival, unless this render only redirects to /curriculum.
+  // Old links still say ?tab=curriculum or name nothing to read; those renders
+  // only redirect, so they must not fetch on the way out.
+  const redirect = searchParams.get('tab') === 'curriculum' ? '/curriculum'
+    : wantedBookmark || wantedReview ? null : '/mypage?library=saved';
   useEffect(() => {
-    if (!redirectingToCurriculum) bm.loadBookmarks();
-  }, [redirectingToCurriculum]);
+    if (!redirect) bm.loadBookmarks();
+  }, [redirect]);
 
-  // One element, rendered once at the top of the shared container. Written
-  // twice it was 33 props of copy-paste that had to be kept in step by hand.
-  const bookmarkSidebar = (
-    <BookmarkSidebar
-    bookmarks={bm.bookmarks}
-    filteredBookmarks={bm.filteredBookmarks}
-    topicGroups={bm.topicGroups}
-    allTopics={bm.allTopics}
-    selectedBookmark={bm.selectedBookmark}
-    selectedIds={bm.selectedIds}
-    loadingBookmarks={bm.loadingBookmarks}
-    searchQuery={bm.searchQuery}
-    setSearchQuery={bm.setSearchQuery}
-    allNotesMode={bm.allNotesMode}
-    setAllNotesMode={bm.setAllNotesMode}
-    topicAccordionOpen={bm.topicAccordionOpen}
-    toggleTopicAccordion={bm.toggleTopicAccordion}
-    showNewTopicInput={bm.showNewTopicInput}
-    setShowNewTopicInput={bm.setShowNewTopicInput}
-    newTopicInput={bm.newTopicInput}
-    setNewTopicInput={bm.setNewTopicInput}
-    overTopicId={bm.overTopicId}
-    activeDragBookmark={bm.activeDragBookmark}
-    sensors={bm.sensors}
-    onDragStart={bm.handleDragStart}
-    onDragOver={bm.handleDragOver}
-    onDragEnd={bm.handleDragEnd}
-    onSelect={handleSelectBookmarkDirect}
-    onDelete={bm.handleDeleteBookmark}
-    onToggleSelection={bm.handleToggleSelection}
-    onSelectAll={bm.handleSelectAll}
-    onDeselectAll={bm.handleDeselectAll}
-    onBulkDelete={bm.handleBulkDelete}
-    onBulkMove={bm.handleBulkMove}
-    onAddTopic={bm.handleAddTopic}
-    onStartSearch={onBack}
-    onStartCurriculum={() => navigate('/curriculum')}
-    />
-  );
+  if (redirect) return <Navigate to={redirect} replace />;
 
-  if (redirectingToCurriculum) return <Navigate to="/curriculum" replace />;
+  const open = wantedBookmark !== null && bm.selectedBookmark?.id === wantedBookmark;
+  const title = open ? bm.bookmarkDetail?.title ?? bm.selectedBookmark?.title : wantedReview ? '딥리뷰' : '저장한 논문';
 
   return (
-    <main className="mypage" id="main" tabIndex={-1}>
-      {/* Header */}
-      <div className="mypage-app-header">
-        <div className="mypage-header-nav">
-          <button type="button" className="mypage-logo" onClick={onBack} aria-label="집현전 홈으로">
-            <picture>
-              <source srcSet="/Jiphyeonjeon_llama.webp" type="image/webp" />
-              <img src="/Jiphyeonjeon_llama.png" alt="Jiphyeonjeon" className="mypage-logo-icon"
-                width={128} height={128} loading="eager" fetchPriority="high"
-                onError={(e) => { e.currentTarget.style.display = 'none'; }} />
-            </picture>
-            <span className="mypage-brand-name">집현전</span>
-          </button>
-          <div className="mypage-header-actions">
-            <Link className="mypage-nav-btn mypage-nav-link mypage-library-return" to={returnTo}
-              state={location.state?.libraryContext}>
-              <span aria-hidden="true">←</span>
-              {returnCopy}
-            </Link>
-            <AgentKeyButton className="mypage-nav-btn mypage-agent-key" />
-            <Link className="mypage-nav-btn mypage-nav-link" to="/curriculum">
-              {CURRICULUM_ICON}
-              <span className="mypage-nav-label">커리큘럼</span>
-            </Link>
+    <div className="home-shell">
+      <SEOHead title={`${title} | 집현전`} description="집현전 저장 자료" locale="ko_KR" robots="noindex,follow" />
+      <HomeSidebar onNew={() => navigate('/')} onAsk={researchDraft => navigate('/', { state: { researchDraft } })} />
+      <main id="main" tabIndex={-1} className="ws-page mypage" aria-label={wantedBookmark ? '저장한 논문' : '딥리뷰'}>
+        <div className="ws-page-top">
+          <Link className="ws-page-back" to={returnTo} state={location.state?.libraryContext}>
+            <span aria-hidden="true">←</span> {returnCopy}
+          </Link>
+        </div>
+
+        {bm.actionError && (
+          <div className="mypage-action-error" role="alert">
+            {bm.actionError}
+            <button type="button" onClick={() => bm.setActionError('')}>닫기</button>
           </div>
-        </div>
-      </div>
+        )}
 
-      {bm.actionError && (
-        <div className="mypage-action-error" role="alert">
-          {bm.actionError}
-          <button type="button" onClick={() => bm.setActionError('')}>닫기</button>
-        </div>
-      )}
-
-      {/* Bookmarks: the sidebar and the selected bookmark's report. */}
         {unbookmarkedReview ? (
-          <section className="mypage-direct-review" aria-label="딥리뷰">
+          <div className="mypage-direct-review">
             <ReviewTab standalone key={unbookmarkedReview} sessionId={unbookmarkedReview} title="딥리뷰"
               onReplacement={sessionId => navigate('/mypage?review=' + encodeURIComponent(sessionId),
                 { replace: true, state: location.state })} />
-          </section>
-        ) : (
-          <div className={`mypage-content${libraryReader ? ' library-reader' : ''}`} role="region" aria-label="북마크">
-            {libraryReader && (
-              <button type="button" className="mypage-list-toggle" aria-expanded={showLibraryList}
-                onClick={() => setShowLibraryList(open => !open)}>
-                저장 목록 {showLibraryList ? '접기' : '펼치기'}
-                <span aria-hidden="true">{showLibraryList ? '↑' : '↓'}</span>
-              </button>
-            )}
-            {bookmarkSidebar}
-            <ReportViewer
-            key={bm.selectedBookmark?.id}
-            reviewSessionId={bm.selectedBookmark?.session_id}
-            reviewTitle={bm.selectedBookmark?.title}
-            onReviewReplacement={sessionId => navigate('/mypage?review=' + encodeURIComponent(sessionId),
-              { replace: true, state: location.state })}
-            bookmarkDetail={bm.bookmarkDetail}
-            loadingDetail={bm.loadingDetail}
-            hasSelectedBookmark={!!bm.selectedBookmark}
-            reportScrollRef={reportScrollRef}
-            userHighlights={hl.userHighlights}
-            sortedHighlights={hl.sortedHighlights}
-            applyUserHighlights={hl.applyUserHighlights}
-            expandedHighlightId={hl.expandedHighlightId}
-            setExpandedHighlightId={hl.setExpandedHighlightId}
-            highlightPopover={hl.highlightPopover}
-            popoverPos={hl.popoverPos}
-            setHighlightPopover={hl.setHighlightPopover}
-            notesText={hl.notesText}
-            setNotesText={hl.setNotesText}
-            notesSaving={hl.notesSaving}
-            recoveredBase={hl.recoveredBase}
-            notesCollapsed={hl.notesCollapsed}
-            setNotesCollapsed={hl.setNotesCollapsed}
-            saveStatus={hl.saveStatus}
-            highlightStatus={hl.highlightStatus}
-            onRetryHighlights={hl.retryHighlights}
-            autoHighlighting={hl.autoHighlighting}
-            onSaveNotes={hl.handleSaveNotes}
-            onAutoHighlight={hl.handleAutoHighlight}
-            onClearAllHighlights={hl.handleClearAllHighlights}
-            onRemoveHighlight={hl.handleRemoveHighlight}
-            papersCollapsed={hl.papersCollapsed}
-            setPapersCollapsed={hl.setPapersCollapsed}
-            onExportReport={bm.handleExportReport}
-            selectionToolbar={hl.selectionToolbar}
-            memoMode={hl.memoMode}
-            memoInput={hl.memoInput}
-            setMemoInput={hl.setMemoInput}
-            onAddHighlight={hl.handleAddHighlight}
-            onStartMemo={hl.handleStartMemo}
-            onSaveMemo={hl.handleSaveMemo}
-            onCancelMemo={hl.handleCancelMemo}
-            citationTreeData={exploration.citationTreeData}
-            citationTreeLoading={exploration.citationTreeLoading}
-            citationTreeError={exploration.citationTreeError}
-            citationTreeWarning={exploration.citationTreeWarning}
-            onGenerateCitationTree={() => {
-              if (bm.selectedBookmark) {
-                exploration.handleGenerateCitationTree(bm.selectedBookmark.id);
-              }
-            }}
-            onDeleteCitationTree={exploration.handleDeleteCitationTree}
-            onRenameBookmark={(title: string) => {
-              if (bm.selectedBookmark) {
-                bm.handleRenameBookmark(bm.selectedBookmark.id, title);
-              }
-            }}
-            shareInfo={shareInfo}
-            shareLoading={shareLoading}
-            onCreateShare={handleCreateShare}
-            onRevokeShare={handleRevokeShare}
-            onOpenInConversation={handleOpenInConversation}
-            openingConversation={attemptForSelected?.error === null}
-            conversationError={attemptForSelected?.error ?? null}
-            openNotes={openNotes}
-            onOpenNotesConsumed={consumeOpenNotes}
-            onRetryDetail={() => {
-              if (bm.selectedBookmark) void selectBookmarkAndInitHighlights(bm.selectedBookmark);
-            }}
-            />
           </div>
+        ) : bm.loadError && !open ? (
+          <div className="mypage-reader-message" role="alert">
+            <p>저장한 자료를 불러오지 못했습니다.</p>
+            <button type="button" onClick={bm.loadBookmarks}>다시 시도</button>
+          </div>
+        ) : !open ? (
+          <div className="mypage-reader-message" role="status">
+            {bm.loadingBookmarks || target || !wantedBookmark ? <p>불러오는 중...</p> : (
+              <>
+                <h1>자료를 찾을 수 없어요</h1>
+                <p>삭제했거나 다른 계정에 저장한 자료일 수 있습니다.</p>
+                <Link to="/mypage?library=saved">저장한 논문 보기</Link>
+              </>
+            )}
+          </div>
+        ) : (
+          <ReportViewer
+          key={bm.selectedBookmark?.id}
+          reviewSessionId={bm.selectedBookmark?.session_id}
+          reviewTitle={bm.selectedBookmark?.title}
+          onReviewReplacement={sessionId => navigate('/mypage?review=' + encodeURIComponent(sessionId),
+            { replace: true, state: location.state })}
+          bookmarkDetail={bm.bookmarkDetail}
+          loadingDetail={bm.loadingDetail}
+          reportScrollRef={reportScrollRef}
+          userHighlights={hl.userHighlights}
+          sortedHighlights={hl.sortedHighlights}
+          applyUserHighlights={hl.applyUserHighlights}
+          expandedHighlightId={hl.expandedHighlightId}
+          setExpandedHighlightId={hl.setExpandedHighlightId}
+          highlightPopover={hl.highlightPopover}
+          popoverPos={hl.popoverPos}
+          setHighlightPopover={hl.setHighlightPopover}
+          notesText={hl.notesText}
+          setNotesText={hl.setNotesText}
+          notesSaving={hl.notesSaving}
+          recoveredBase={hl.recoveredBase}
+          notesCollapsed={hl.notesCollapsed}
+          setNotesCollapsed={hl.setNotesCollapsed}
+          saveStatus={hl.saveStatus}
+          highlightStatus={hl.highlightStatus}
+          onRetryHighlights={hl.retryHighlights}
+          autoHighlighting={hl.autoHighlighting}
+          onSaveNotes={hl.handleSaveNotes}
+          onAutoHighlight={hl.handleAutoHighlight}
+          onClearAllHighlights={hl.handleClearAllHighlights}
+          onRemoveHighlight={hl.handleRemoveHighlight}
+          papersCollapsed={hl.papersCollapsed}
+          setPapersCollapsed={hl.setPapersCollapsed}
+          onExportReport={bm.handleExportReport}
+          selectionToolbar={hl.selectionToolbar}
+          memoMode={hl.memoMode}
+          memoInput={hl.memoInput}
+          setMemoInput={hl.setMemoInput}
+          onAddHighlight={hl.handleAddHighlight}
+          onStartMemo={hl.handleStartMemo}
+          onSaveMemo={hl.handleSaveMemo}
+          onCancelMemo={hl.handleCancelMemo}
+          citationTreeData={exploration.citationTreeData}
+          citationTreeLoading={exploration.citationTreeLoading}
+          citationTreeError={exploration.citationTreeError}
+          citationTreeWarning={exploration.citationTreeWarning}
+          onGenerateCitationTree={() => {
+            if (bm.selectedBookmark) {
+              exploration.handleGenerateCitationTree(bm.selectedBookmark.id);
+            }
+          }}
+          onDeleteCitationTree={exploration.handleDeleteCitationTree}
+          onRenameBookmark={(title: string) => {
+            if (bm.selectedBookmark) {
+              bm.handleRenameBookmark(bm.selectedBookmark.id, title);
+            }
+          }}
+          shareInfo={shareInfo}
+          shareLoading={shareLoading}
+          onCreateShare={handleCreateShare}
+          onRevokeShare={handleRevokeShare}
+          onOpenInConversation={handleOpenInConversation}
+          openingConversation={attemptForSelected?.error === null}
+          conversationError={attemptForSelected?.error ?? null}
+          openNotes={openNotes}
+          onOpenNotesConsumed={consumeOpenNotes}
+          onRetryDetail={() => {
+            if (bm.selectedBookmark) void selectBookmarkAndInitHighlights(bm.selectedBookmark);
+          }}
+          />
         )}
-    </main>
+      </main>
+    </div>
   );
 }
 

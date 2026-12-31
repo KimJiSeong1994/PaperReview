@@ -11,6 +11,7 @@ vi.mock('../api/client', async () => ({
   verifyToken: vi.fn(),
 }));
 vi.mock('../components/CurriculumPage', () => ({ default: () => <h1>커리큘럼 본문</h1> }));
+vi.mock('../components/home/ResearchLibrary', () => ({ default: () => <h1>내 연구 본문</h1> }));
 vi.mock('../components/SearchPage', () => ({ default: () => <h1>홈 화면</h1> }));
 
 const rejection = (status?: number) => new AxiosError('x', undefined, undefined, undefined,
@@ -72,6 +73,12 @@ describe('session and routing', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('opens the library at the address with a trailing slash too', async () => {
+    localStorage.setItem('access_token', 't');
+    open('/mypage/?library=history');
+    expect(await screen.findByText('내 연구 본문')).toBeInTheDocument();
+  });
+
   it('says an unknown address does not exist and titles each page', async () => {
     const page = open('/no-such-page');
     expect(await screen.findByRole('heading', { name: '페이지를 찾을 수 없어요' })).toBeInTheDocument();
@@ -79,6 +86,6 @@ describe('session and routing', () => {
     page.unmount();
     localStorage.setItem('access_token', 't');
     open('/curriculum');
-    await waitFor(() => expect(document.title).toBe('학습 커리큘럼 | 집현전'));
+    await waitFor(() => expect(document.title).toBe('커리큘럼 | 집현전'));
   });
 });

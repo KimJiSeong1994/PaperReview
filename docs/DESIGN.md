@@ -49,9 +49,9 @@ File paths in this document are relative to the repository root.
 - Key contexts of use: desktop deep research, mobile evaluation/skimming, dark-mode default, Korean/English mixed content.
 
 ## Information architecture
-- Primary navigation: Home/search, 소개, Blog, My Page; admin tools appear only for authorized users.
+- Primary navigation: Home/search, 소개, 블로그, 내 연구; admin tools appear only for authorized users.
 - Home (`/`) and research conversations share a sidebar and adaptive workspace. Guests see a question box and direct links to public conversations. Members also have recent threads, saved items, curricula, review status and recommendations. Use the research library at `/mypage?library=history` for returning work. Follow [the workspace contract](../DESIGN.md) for the home, answers, cited papers and relationship map. Blog controls distinguish article search from finding papers and keep sign-in on the current page.
-- Core routes/screens: `/`, `/introduce`, `/blog`, `/blog/category/:category`, `/blog/series/:seriesId`, `/blog/:slug`, `/mypage`, `/paper-viewer`.
+- Core routes/screens: `/`, `/introduce`, `/blog`, `/blog/category/:category`, `/blog/series/:seriesId`, `/blog/:slug`, `/mypage`, `/curriculum`, `/paper-viewer`.
 - `/introduce/` is the canonical public product explanation. Its build artifact must keep
   meaningful Korean fallback content, crawlable internal links, and route-specific
   `AboutPage` JSON-LD so search and answer engines do not depend on client rendering.
