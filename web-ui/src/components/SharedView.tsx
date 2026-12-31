@@ -1,9 +1,9 @@
 import { useState, useEffect, useMemo } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { getSharedBookmark } from '../api/client';
-import type { SharedBookmarkData, HighlightItem } from '../api/client';
+import type { SharedBookmarkData } from '../api/client';
 import './MyPage.css';
 import SEOHead from './SEOHead';
 import { copyToClipboard } from '../utils/clipboard';
@@ -13,7 +13,7 @@ const SITE_URL = 'https://jiphyeonjeon.kr';
 interface SharedPaperSummary {
   title?: string;
   authors?: string[];
-  year?: number;
+  year?: number | string;
   url?: string;
   pdf_url?: string;
   doi?: string;
@@ -33,12 +33,14 @@ function publicPaperUrl(paper: SharedPaperSummary): string | null {
 
 export default function SharedView() {
   const { token } = useParams<{ token: string }>();
-  const navigate = useNavigate();
-  const [data, setData] = useState<SharedBookmarkData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<SharedError>(null);
-  const [copiedPaper, setCopiedPaper] = useState<number | null>(null);
+  return <SharedReport key={token} token={token} />;
+}
 
+function SharedReport({ token }: { token?: string }) {
+  const [attempt, setAttempt] = useState(0);
+  const [data, setData] = useState<SharedBookmarkData | null>(null);
+  const [loading, setLoading] = useState(!!token);
+  const [error, setError] = useState<SharedError>(token ? null : 'not_found');
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
@@ -64,7 +66,106 @@ export default function SharedView() {
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, attempt]);
+
+  const seo = (
+    <SEOHead
+      title={data?.title ? `${data.title} | 집현전 공유 리포트` : '공유 리포트 | 집현전'}
+      description="공유받은 논문 리뷰와 출처를 읽어보세요."
+      canonical={token ? `${SITE_URL}/share/${token}` : undefined}
+      robots="noindex,nofollow"
+    />
+  );
+
+  if (loading) {
+    return (
+      <main className="shared-view" id="main" tabIndex={-1}>
+        {seo}
+        <div className="shared-view-loading" role="status">
+          <div className="shared-view-spinner" />
+          공유 리포트를 불러오는 중…
+        </div>
+      </main>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <main className="shared-view" id="main" tabIndex={-1}>
+        {seo}
+        <div className="shared-view-error" role="alert">
+          <div className="shared-view-error-icon" aria-hidden="true">
+            {error === 'expired' ? (
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" width="48" height="48">
+                <circle cx="12" cy="12" r="10" />
+                <polyline points="12 6 12 12 16 14" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" width="48" height="48">
+                <circle cx="12" cy="12" r="10" />
+                <line x1="15" y1="9" x2="9" y2="15" />
+                <line x1="9" y1="9" x2="15" y2="15" />
+              </svg>
+            )}
+          </div>
+          <h1>{error === 'expired' ? '공유 기간이 끝났습니다' : error === 'not_found'
+            ? '공유 링크를 찾을 수 없습니다' : '리포트를 불러오지 못했습니다'}</h1>
+          <p>{error === 'expired' ? '공유한 사람에게 새 링크를 요청해 주세요.' : error === 'not_found'
+            ? '링크가 잘못되었거나 공유가 중단되었습니다. 주소를 다시 확인해 주세요.'
+            : '잠시 후 다시 불러오거나 네트워크 연결을 확인해 주세요.'}</p>
+          <div className="shared-view-recovery">
+            {error !== 'expired' && error !== 'not_found' && (
+              <button type="button" className="shared-view-home-btn" onClick={() => setAttempt(value => value + 1)}>
+                다시 불러오기
+              </button>
+            )}
+            <Link className="shared-view-home-btn" to="/">집현전 홈으로</Link>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main className="shared-view" id="main" tabIndex={-1}>
+      {seo}
+      {/* ── Header ── */}
+      <header className="shared-view-header">
+        <div className="shared-view-header-inner">
+          <Link className="shared-view-brand" to="/" aria-label="집현전 홈으로">
+            <picture>
+              <source srcSet="/Jiphyeonjeon_llama.webp" type="image/webp" />
+              <img
+                src="/Jiphyeonjeon_llama.png"
+                alt=""
+                className="shared-view-logo"
+                width={128}
+                height={128}
+                loading="eager"
+                fetchPriority="high"
+                onError={(e) => { e.currentTarget.style.display = 'none'; }}
+              />
+            </picture>
+            <span className="shared-view-brand-name">집현전</span>
+          </Link>
+          <span className="shared-view-badge">공유 리포트 · 읽기 전용</span>
+        </div>
+      </header>
+
+      <SharedReportContent data={data} />
+
+      {/* ── Footer ── */}
+      <footer className="shared-view-footer">
+        <a href="#main">맨 위로 ↑</a>
+      </footer>
+    </main>
+  );
+}
+
+
+/** The owner sees the same public projection that a link recipient will read. */
+export function SharedReportContent({ data, preview = false }: { data: SharedBookmarkData; preview?: boolean }) {
+  const [copy, setCopy] = useState<{ index: number; failed: boolean } | null>(null);
 
   const highlights = useMemo(() => data?.highlights ?? [], [data]);
 
@@ -108,74 +209,13 @@ export default function SharedView() {
     [highlights],
   );
 
-  const seo = (
-    <SEOHead
-      title={data?.title ? `${data.title} | Shared Report` : 'Shared Report | Jiphyeonjeon'}
-      description="Private shared paper review report."
-      canonical={token ? `${SITE_URL}/share/${token}` : undefined}
-      robots="noindex,nofollow"
-    />
-  );
-
-  if (loading) {
-    return (
-      <div className="shared-view">
-        {seo}
-        <div className="shared-view-loading">
-          <div className="shared-view-spinner" />
-          Loading shared report...
-        </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="shared-view">
-        {seo}
-        <div className="shared-view-error">
-          <div className="shared-view-error-icon">
-            {error === 'expired' ? (
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" width="48" height="48">
-                <circle cx="12" cy="12" r="10" />
-                <polyline points="12 6 12 12 16 14" />
-              </svg>
-            ) : (
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" width="48" height="48">
-                <circle cx="12" cy="12" r="10" />
-                <line x1="15" y1="9" x2="9" y2="15" />
-                <line x1="9" y1="9" x2="15" y2="15" />
-              </svg>
-            )}
-          </div>
-          {error === 'expired' && (
-            <>
-              <h2>Link Expired</h2>
-              <p>This share link has expired and is no longer available.</p>
-            </>
-          )}
-          {error === 'not_found' && (
-            <>
-              <h2>Not Found</h2>
-              <p>This share link is invalid or has been revoked.</p>
-            </>
-          )}
-          {error === 'unknown' && (
-            <>
-              <h2>Something went wrong</h2>
-              <p>Failed to load this shared report. Please try again later.</p>
-            </>
-          )}
-          <button className="shared-view-home-btn" onClick={() => navigate('/')}>
-            Go to Home
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  if (!data) return <div className="shared-view">{seo}</div>;
-
+  const hasReport = Boolean(data.report_markdown?.trim());
+  const sections = [
+    ...(hasReport ? [{ id: 'shared-report', label: '리포트' }] : []),
+    ...(data.papers?.length ? [{ id: 'shared-papers', label: `논문 ${data.papers.length}편` }] : []),
+    ...(data.notes ? [{ id: 'shared-notes', label: '연구 메모' }] : []),
+    ...(highlights.length ? [{ id: 'shared-highlights', label: `하이라이트 ${highlights.length}개` }] : []),
+  ];
   const markdownComponents = highlights.length > 0 ? {
     p: ({ children }: { children?: React.ReactNode }) => <p>{applyHighlights(children)}</p>,
     li: ({ children }: { children?: React.ReactNode }) => <li>{applyHighlights(children)}</li>,
@@ -183,50 +223,18 @@ export default function SharedView() {
   } : undefined;
 
   return (
-    <div className="shared-view">
-      {seo}
-      {/* ── Header ── */}
-      <header className="shared-view-header">
-        <div className="shared-view-header-inner">
-          <div className="shared-view-brand" onClick={() => navigate('/')} style={{ cursor: 'pointer' }}>
-            <picture>
-              <source srcSet="/Jiphyeonjeon_llama.webp" type="image/webp" />
-              <img
-                src="/Jiphyeonjeon_llama.png"
-                alt="Jiphyeonjeon"
-                className="shared-view-logo"
-                width={128}
-                height={128}
-                loading="eager"
-                fetchPriority="high"
-                onError={(e) => { e.currentTarget.style.display = 'none'; }}
-              />
-            </picture>
-            <span className="shared-view-brand-name">Jiphyeonjeon</span>
-          </div>
-          <span className="shared-view-badge">Shared Report</span>
-        </div>
-      </header>
-
+    <>
       {/* ── Hero section ── */}
       <div className="shared-view-hero">
         <div className="shared-view-hero-inner">
-          <h1 className="shared-view-title">{data.title}</h1>
+          <h1 className="shared-view-title">{data.title || '제목 없는 리포트'}</h1>
           <div className="shared-view-meta">
-            {data.query && (
-              <span className="shared-view-meta-item">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="13" height="13">
-                  <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
-                </svg>
-                {data.query}
-              </span>
-            )}
             <span className="shared-view-meta-item">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="13" height="13">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
                 <polyline points="14 2 14 8 20 8" />
               </svg>
-              {data.num_papers} papers
+              논문 {data.num_papers}편
             </span>
             <span className="shared-view-meta-item">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="13" height="13">
@@ -234,7 +242,7 @@ export default function SharedView() {
                 <line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" />
                 <line x1="3" y1="10" x2="21" y2="10" />
               </svg>
-              {new Date(data.created_at).toLocaleDateString()}
+              {new Date(data.created_at).toLocaleDateString('ko-KR')}
             </span>
           </div>
         </div>
@@ -242,16 +250,43 @@ export default function SharedView() {
 
       <div className="shared-view-body">
         <div className="shared-view-body-inner">
+          {!preview && sections.length > 1 && (
+            <nav className="shared-view-toc" aria-label="공유 리포트 목차">
+              {sections.map(({ id, label }) => <a key={id} href={`#${id}`}>{label}</a>)}
+            </nav>
+          )}
+          {sections.length === 0 && <p role="status">이 링크에 공유된 내용이 없습니다.</p>}
+
+          {/* ── Report section ── */}
+          {hasReport && (
+            <section className="shared-view-report" id="shared-report" tabIndex={-1}>
+              <h2 className="shared-view-section-title">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <polyline points="14 2 14 8 20 8" />
+                  <line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" />
+                  <polyline points="10 9 9 9 8 9" />
+                </svg>
+                리포트 본문
+              </h2>
+              <div className="shared-view-report-content mypage-report-content prose-base">
+                <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+                  {data.report_markdown}
+                </ReactMarkdown>
+              </div>
+            </section>
+          )}
+
           {/* ── Papers section ── */}
           {data.papers && data.papers.length > 0 && (
-            <div className="shared-view-papers">
-              <h3 className="shared-view-section-title">
+            <section className="shared-view-papers" id="shared-papers" tabIndex={-1}>
+              <h2 className="shared-view-section-title">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14">
                   <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
                   <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
                 </svg>
-                Papers ({data.papers.length})
-              </h3>
+                관련 논문 {data.papers.length}편
+              </h2>
               <div className="shared-view-papers-list">
                 {data.papers.map((p: SharedPaperSummary, i: number) => {
                   const authors = p.authors ?? [];
@@ -272,81 +307,70 @@ export default function SharedView() {
                       ) : p.title ? (
                         <button type="button" className="shared-view-paper-action" onClick={() => {
                           copyToClipboard(p.title!).then(() => {
-                            setCopiedPaper(i);
-                            window.setTimeout(() => setCopiedPaper(current => current === i ? null : current), 1500);
-                          }).catch(() => setCopiedPaper(null));
+                            setCopy({ index: i, failed: false });
+                            window.setTimeout(() => setCopy(current => current?.index === i ? null : current), 1800);
+                          }).catch(() => setCopy({ index: i, failed: true }));
                         }}>
-                          {copiedPaper === i ? '제목 복사됨' : '제목 복사'}
+                          <span aria-live="polite">
+                            {copy?.index === i ? copy.failed ? '복사 실패 · 재시도' : '제목 복사됨' : '제목 복사'}
+                          </span>
                         </button>
                       ) : null}
                     </div>
                   );
                 })}
               </div>
-            </div>
+            </section>
           )}
 
-          {/* ── Report section ── */}
-          {data.report_markdown && (
-            <div className="shared-view-report">
-              <h3 className="shared-view-section-title">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14">
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                  <polyline points="14 2 14 8 20 8" />
-                  <line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" />
-                  <polyline points="10 9 9 9 8 9" />
-                </svg>
-                Report
-              </h3>
-              <div className="shared-view-report-content mypage-report-content prose-base">
-                <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-                  {data.report_markdown}
-                </ReactMarkdown>
-              </div>
-            </div>
+          {data.notes && (
+            <section className="shared-view-notes" id="shared-notes" tabIndex={-1}>
+              <h2 className="shared-view-section-title">연구 메모</h2>
+              <p>{data.notes}</p>
+            </section>
           )}
 
           {/* ── Highlights section ── */}
           {sortedHighlights.length > 0 && (
-            <div className="shared-view-highlights">
-              <h3 className="shared-view-section-title">
+            <section className="shared-view-highlights" id="shared-highlights" tabIndex={-1}>
+              <h2 className="shared-view-section-title">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14">
                   <path d="M12 2L2 7l10 5 10-5-10-5z" />
                   <path d="M2 17l10 5 10-5" /><path d="M2 12l10 5 10-5" />
                 </svg>
-                Highlights ({sortedHighlights.length})
-              </h3>
+                하이라이트 {sortedHighlights.length}개
+              </h2>
               <div className="shared-view-highlights-list">
-                {sortedHighlights.map((hl: HighlightItem) => (
+                {sortedHighlights.map((hl) => (
                   <div key={hl.id} className="shared-view-hl-item">
                     <div className="shared-view-hl-bar" style={hl.color && hl.color !== '#a5b4fc' ? { background: hl.color } : undefined} />
                     <div className="shared-view-hl-body">
                       <div className="shared-view-hl-text">
-                        {hl.text.length > 200 ? hl.text.slice(0, 200) + '...' : hl.text}
+                        {hl.text}
                       </div>
                       <div className="shared-view-hl-tags">
                         {hl.section && <span className="shared-view-hl-tag section">{hl.section}</span>}
                         {hl.strength_or_weakness && (
                           <span className={`shared-view-hl-tag ${hl.strength_or_weakness}`}>
-                            {hl.strength_or_weakness === 'strength' ? 'Strength' : 'Weakness'}
+                            {hl.strength_or_weakness === 'strength' ? '강점' : '한계'}
                           </span>
                         )}
                         {hl.confidence_level && (
-                          <span className="shared-view-hl-tag confidence" title={`Confidence ${hl.confidence_level}/5`}>
-                            C{hl.confidence_level}
+                          <span className="shared-view-hl-tag confidence" title={`확신도 ${hl.confidence_level}/5`}>
+                            확신도 {hl.confidence_level}/5
                           </span>
                         )}
                       </div>
                       {hl.memo && <div className="shared-view-hl-memo">{hl.memo}</div>}
                       {hl.question_for_authors && (
                         <div className="shared-view-hl-extra">
-                          <span className="shared-view-hl-extra-label">Q.</span>
+                          <span className="shared-view-hl-extra-label">저자에게 묻고 싶은 점</span>
                           {hl.question_for_authors}
                         </div>
                       )}
                       {hl.implication && (
                         <div className="shared-view-hl-extra">
-                          <span className="shared-view-hl-extra-label">Implication</span>
+                          <span className="shared-view-hl-extra-label">시사점</span>
                           {hl.implication}
                         </div>
                       )}
@@ -354,15 +378,10 @@ export default function SharedView() {
                   </div>
                 ))}
               </div>
-            </div>
+            </section>
           )}
         </div>
       </div>
-
-      {/* ── Footer ── */}
-      <footer className="shared-view-footer">
-        <span>Shared via Jiphyeonjeon</span>
-      </footer>
-    </div>
+    </>
   );
 }

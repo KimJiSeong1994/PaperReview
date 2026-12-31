@@ -8,11 +8,10 @@ import { paramsWithSelection } from '../components/curriculum/params';
 // what a selection writes back, and where "View Paper" goes.
 const cur = {
   presetCourses: [] as unknown[], myCourses: [] as unknown[], loadingCourses: false, coursesError: false, courseError: false, loadingCourse: false,
-  courseDetail: null as null | { id: string },
-  selectedCourseId: null as string | null, selectedModuleId: null as string | null,
-  selectedModule: null, selectedPaper: null as unknown, readPapers: new Set<string>(), progressStats: { read: 0, total: 0, percent: 0 },
-  generating: false, forking: false, generateProgress: null, reviewStatus: 'idle', reviewProgress: null,
-  reviewingPaperIds: new Set<string>(), reviewingModuleId: null, notice: '',
+  courseDetail: null as null | ReturnType<typeof course>,
+  selectedCourseId: null as string | null, selectedModule: null, readPapers: new Set<string>(), progressStats: { read: 0, total: 0, percent: 0 },
+  generating: false, forking: false, generateProgress: null, reviewIndex: 'ready',
+  saveNotice: null, reviewFor: () => ({ running: false, blocked: false, onSave: vi.fn() }), notice: '',
   handleSelectCourse: vi.fn(), handleCloseCourse: vi.fn(), loadCourses: vi.fn(),
   handleToggleRead: vi.fn(), handleSearchPaper: vi.fn(), handleGenerate: vi.fn(), handleFork: vi.fn(),
   handleDelete: vi.fn(), handleShare: vi.fn(), handleRevokeShare: vi.fn(),
@@ -46,9 +45,14 @@ function Probe() {
 }
 beforeEach(() => {
   vi.clearAllMocks();
-  useCurriculum.mockImplementation(() => cur);
+  const stored = new Map<string, string>();
+  vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) });
+  // Like the hook: the address decides, and without a module the first one is open.
+  useCurriculum.mockImplementation((module: string | null, paper: string | null) => ({
+    ...cur, selectedModuleId: module ?? cur.courseDetail?.modules[0]?.id ?? null, selectedPaper: paper ? { id: paper } : null,
+  }));
   Object.assign(cur, {
-    courseDetail: null, selectedCourseId: null, selectedModuleId: null, selectedPaper: null,
+    courseDetail: null, selectedCourseId: null,
     presetCourses: [], myCourses: [], coursesError: false, courseError: false,
   });
 });
@@ -77,23 +81,20 @@ describe('CurriculumPage', () => {
 
   it('writes module and paper to the URL so a reload lands on the same paper', () => {
     Object.assign(cur, { selectedCourseId: 'c2', courseDetail: course('c2', ['m8', 'm9']) });
-    const { rerender } = render(tree('/curriculum?course=c2'));
+    render(tree('/curriculum?course=c2'));
+    expect(screen.getByTestId('probe').textContent).toBe('/curriculum?course=c2&module=m8');
     fireEvent.click(screen.getByRole('button', { name: /2주차 m9/ }));
     expect(screen.getByTestId('probe')).toHaveTextContent('/curriculum?course=c2&module=m9');
-    cur.selectedModuleId = 'm9';
-    rerender(tree('/curriculum?course=c2'));
     fireEvent.click(screen.getByRole('button', { name: 'pick paper' }));
     expect(screen.getByTestId('probe')).toHaveTextContent('/curriculum?course=c2&module=m9&paper=p7');
     expect(useCurriculum).toHaveBeenLastCalledWith('m9', 'p7');
-    cur.selectedPaper = { id: 'p7' };
-    rerender(tree('/curriculum?course=c2'));
     fireEvent.click(screen.getByRole('button', { name: 'close paper' }));
     expect(screen.getByTestId('probe').textContent).toBe('/curriculum?course=c2&module=m9');
     expect(cur.handleSelectCourse).toHaveBeenCalledTimes(1);
   });
 
   it('moves the keyboard to an opened paper and back to its card', () => {
-    Object.assign(cur, { selectedCourseId: 'c1', courseDetail: course('c1', ['m1']), selectedModuleId: 'm1', selectedPaper: { id: 'p7' } });
+    Object.assign(cur, { selectedCourseId: 'c1', courseDetail: course('c1', ['m1']) });
     render(tree('/curriculum?course=c1'));
     fireEvent.click(screen.getByRole('button', { name: 'pick paper' }));
     expect(document.activeElement?.id).toBe('curriculum-paper-panel');
@@ -153,6 +154,17 @@ describe('CurriculumPage', () => {
     await waitFor(() => expect(screen.getByTestId('probe').textContent).toBe('/curriculum'));
   });
 
+  it('offers the last course at the bare address, and resumes inside it', () => {
+    localStorage.setItem('username', 'reader');
+    cur.presetCourses = [summary('c1', { is_preset: true })];
+    Object.assign(cur, { selectedCourseId: 'c1', courseDetail: course('c1', ['m1', 'm2']) });
+    render(tree('/curriculum?course=c1&module=m2&paper=p7'));
+    fireEvent.click(screen.getByRole('link', { name: '전체 코스' }));
+    expect(screen.getByTestId('probe').textContent).toBe('/curriculum');
+    fireEvent.click(screen.getByRole('link', { name: '이어서 학습 · c1' }));
+    expect(screen.getByTestId('probe').textContent).toBe('/curriculum?course=c1&module=m2&paper=p7');
+  });
+
   it('says when the list or a course cannot be loaded', () => {
     cur.coursesError = true;
     const { unmount } = render(tree('/curriculum'));
@@ -166,8 +178,8 @@ describe('CurriculumPage', () => {
 
   it('opens a paper in the viewer route in its own tab', () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null);
-    Object.assign(cur, { selectedCourseId: 'c1', courseDetail: course('c1', ['m1']), selectedPaper: { id: 'p1' } });
-    render(tree('/curriculum?course=c1'));
+    Object.assign(cur, { selectedCourseId: 'c1', courseDetail: course('c1', ['m1']) });
+    render(tree('/curriculum?course=c1&paper=p1'));
     fireEvent.click(screen.getByRole('button', { name: 'View Paper' }));
     expect(open).toHaveBeenCalledWith('/paper-viewer?title=Attention+Is+All+You+Need&authors=Vaswani&source=curriculum', '_blank', 'noopener,noreferrer');
     open.mockRestore();

@@ -1,12 +1,14 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, startTransition, useContext, useState, useEffect } from 'react';
-import { isAxiosError } from 'axios';
 import { useNavigate } from 'react-router-dom';
 import { verifyToken } from '../api/client';
 
 interface AuthContextValue {
   isAuthenticated: boolean;
   userRole: string;
+  verificationError: boolean;
+  retryVerification: () => void;
+  sessionExpired: boolean;
   showLoginModal: boolean;
   setShowLoginModal: (show: boolean) => void;
   login: () => void;
@@ -26,33 +28,54 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
   const [showLoginModal, setShowLoginModal] = useState(false);
 
-  // Verify token on mount
+  const [verificationError, setVerificationError] = useState(false);
+  const [verificationAttempt, setVerificationAttempt] = useState(0);
+  const [sessionExpired, setSessionExpired] = useState(false);
+
+  // A timeout or 5xx cannot establish that a session is invalid. Ignore
+  // responses for an old account if the user signs in or out in the meantime.
   useEffect(() => {
     const token = localStorage.getItem('access_token');
-    if (token) {
-      verifyToken(token)
-        .then((data) => {
-          setIsAuthenticated(true);
-          setUserRole(data.role || 'user');
-          localStorage.setItem('user_role', data.role || 'user');
-        })
-        .catch((error) => {
-          // Only the server's own rejection ends the session. A restart (502),
-          // the per-IP limit (429) or a dropped connection says nothing about the
-          // token, and a really expired one still 401s on the next API call.
-          if (!isAxiosError(error) || error.response?.status !== 401) return;
-          localStorage.removeItem('access_token');
-          localStorage.removeItem('username');
-          localStorage.removeItem('user_role');
-          setIsAuthenticated(false);
-          setUserRole('user');
-        });
-    }
-  }, []);
+    if (!token) return;
+    let active = true;
+    const current = () => active && localStorage.getItem('access_token') === token;
+    const expire = () => {
+      localStorage.removeItem('access_token');
+      localStorage.removeItem('username');
+      localStorage.removeItem('user_role');
+      window.dispatchEvent(new Event('auth:logout'));
+    };
+    verifyToken(token)
+      .then(data => {
+        if (!current()) return;
+        if (data.valid === false) {
+          expire();
+          return;
+        }
+        setVerificationError(false);
+        setIsAuthenticated(true);
+        setUserRole(data.role || 'user');
+        localStorage.setItem('user_role', data.role || 'user');
+      })
+      .catch(error => {
+        if (!current()) return;
+        const status = error?.response?.status;
+        if (status === 401 || status === 403) expire();
+        else setVerificationError(true);
+      });
+    return () => { active = false; };
+  }, [verificationAttempt]);
+
+  const retryVerification = () => {
+    setVerificationError(false);
+    setVerificationAttempt(previous => previous + 1);
+  };
 
   // Listen for forced logout from API interceptor (e.g. expired/invalid token)
   useEffect(() => {
     const handleForceLogout = () => {
+      setSessionExpired(true);
+      setVerificationError(false);
       setIsAuthenticated(false);
       setUserRole('user');
       setShowLoginModal(true);
@@ -62,6 +85,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = () => {
+    setSessionExpired(false);
+    setVerificationError(false);
     setIsAuthenticated(true);
     const role = localStorage.getItem('user_role') || 'user';
     setUserRole(role);
@@ -70,6 +95,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = () => {
+    setSessionExpired(false);
+    setVerificationError(false);
     localStorage.removeItem('access_token');
     localStorage.removeItem('username');
     localStorage.removeItem('user_role');
@@ -84,7 +111,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ isAuthenticated, userRole, showLoginModal, setShowLoginModal, login, logout }}
+      value={{ isAuthenticated, userRole, showLoginModal, setShowLoginModal, login, logout,
+        verificationError, retryVerification, sessionExpired }}
     >
       {children}
     </AuthContext.Provider>

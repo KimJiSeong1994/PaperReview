@@ -1,11 +1,12 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { updateBookmarkNotes } from '../api/client';
+import { autoHighlightBookmark, getBookmarkDetail, updateBookmarkNotes } from '../api/client';
 import { useHighlights } from '../hooks/useHighlights';
 import type { Bookmark } from '../components/mypage/types';
 
 vi.mock('../api/client', () => ({
   updateBookmarkNotes: vi.fn(),
+  getBookmarkDetail: vi.fn(),
   autoHighlightBookmark: vi.fn(),
 }));
 
@@ -36,6 +37,119 @@ beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
   localStorage.setItem('username', 'alice');
+});
+
+const mark = (id: string) => ({ id, text: id, color: '#a5b4fc', memo: '', created_at: '' });
+
+describe('highlight save safety', () => {
+  it('replays the pending deletion, independently of a successful memo save', async () => {
+    vi.mocked(updateBookmarkNotes).mockRejectedValueOnce(new Error('offline')).mockResolvedValue({});
+    const hook = setup();
+    act(() => hook.result.current.initFromDetail('note', [mark('saved')]));
+    await act(async () => { await hook.result.current.handleRemoveHighlight('saved'); });
+    expect(hook.result.current.highlightStatus).toBe('error');
+    act(() => hook.result.current.setNotesText('edit'));
+    await act(async () => { await hook.result.current.handleSaveNotes(); });
+    expect(hook.result.current.highlightStatus).toBe('error');
+    await act(async () => { await hook.result.current.retryHighlights(); });
+    expect(updateBookmarkNotes).toHaveBeenLastCalledWith(bookmark.id, undefined, [], undefined, ['saved']);
+    expect(hook.result.current.highlightStatus).toBe('idle');
+    hook.unmount();
+  });
+
+  it('recovers pending changes for the same account and leaves newer PDF marks intact', async () => {
+    vi.mocked(updateBookmarkNotes).mockRejectedValueOnce(new Error('offline')).mockResolvedValue({});
+    const first = setup();
+    act(() => first.result.current.initFromDetail('', [mark('old')]));
+    await act(async () => { await first.result.current.handleRemoveHighlight('old'); });
+    first.unmount();
+
+    localStorage.setItem('username', 'bob');
+    const other = setup();
+    act(() => other.result.current.initFromDetail('', [mark('old')]));
+    expect(other.result.current.userHighlights).toEqual([mark('old')]);
+    other.unmount();
+
+    localStorage.setItem('username', 'alice');
+    const restored = setup();
+    act(() => restored.result.current.initFromDetail('', [mark('old'), mark('pdf')]));
+    expect(restored.result.current.userHighlights).toEqual([mark('pdf')]);
+    expect(restored.result.current.highlightStatus).toBe('error');
+    expect(updateBookmarkNotes).toHaveBeenCalledTimes(1);
+    await act(async () => { await restored.result.current.retryHighlights(); });
+    expect(updateBookmarkNotes).toHaveBeenLastCalledWith(bookmark.id, undefined, [mark('pdf')], undefined, ['old', 'pdf']);
+    restored.unmount();
+  });
+
+  it('recognizes a write already committed when the response was lost', async () => {
+    vi.mocked(updateBookmarkNotes).mockRejectedValueOnce(new Error('connection reset'));
+    const hook = setup();
+    act(() => hook.result.current.initFromDetail('', [mark('old')]));
+    await act(async () => { await hook.result.current.handleRemoveHighlight('old'); });
+    expect(hook.result.current.highlightStatus).toBe('error');
+    act(() => hook.result.current.initFromDetail('', [mark('other')]));
+    expect(hook.result.current.userHighlights).toEqual([mark('other')]);
+    expect(hook.result.current.highlightStatus).toBe('idle');
+    expect(updateBookmarkNotes).toHaveBeenCalledTimes(1);
+    hook.unmount();
+  });
+
+  it('rebases a deletion on a 409 and sends only a guarded retry', async () => {
+    vi.mocked(updateBookmarkNotes).mockRejectedValueOnce({ response: { status: 409 } }).mockResolvedValue({});
+    vi.mocked(getBookmarkDetail).mockResolvedValueOnce({ highlights: [mark('old'), mark('pdf')] });
+    const hook = setup();
+    act(() => hook.result.current.initFromDetail('', [mark('old')]));
+    await act(async () => { await hook.result.current.handleRemoveHighlight('old'); });
+    expect(updateBookmarkNotes).toHaveBeenCalledTimes(2);
+    expect(updateBookmarkNotes).toHaveBeenLastCalledWith(bookmark.id, undefined, [mark('pdf')], undefined, ['old', 'pdf']);
+    expect(hook.result.current.userHighlights).toEqual([mark('pdf')]);
+    hook.unmount();
+  });
+
+  it('serializes edits and does not revive an earlier removal', async () => {
+    let finish!: () => void;
+    vi.mocked(updateBookmarkNotes).mockReturnValueOnce(new Promise(resolve => { finish = () => resolve({}); })).mockResolvedValue({});
+    const hook = setup();
+    act(() => hook.result.current.initFromDetail('', [mark('a'), mark('b')]));
+    act(() => { void hook.result.current.handleRemoveHighlight('a'); });
+    act(() => { void hook.result.current.handleRemoveHighlight('b'); });
+    expect(updateBookmarkNotes).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(); });
+    expect(updateBookmarkNotes).toHaveBeenLastCalledWith(bookmark.id, undefined, [], undefined, ['b']);
+    expect(hook.result.current.userHighlights).toEqual([]);
+    hook.unmount();
+  });
+
+  it('keeps a late extraction from changing another bookmark', async () => {
+    let finish!: () => void;
+    vi.mocked(autoHighlightBookmark).mockReturnValueOnce(new Promise(resolve => {
+      finish = () => resolve({ highlights: [mark('from-a')] });
+    }));
+    const hook = renderHook(({ selected }: { selected: Bookmark }) =>
+      useHighlights(selected, { id: selected.id }, vi.fn(), { current: null }),
+    { initialProps: { selected: bookmark } });
+    act(() => hook.result.current.initFromDetail('', [], bookmark.id));
+    act(() => { void hook.result.current.handleAutoHighlight(); });
+    hook.rerender({ selected: { ...bookmark, id: 'other' } });
+    act(() => hook.result.current.initFromDetail('', [mark('from-b')], 'other'));
+    await act(async () => { finish(); });
+    expect(hook.result.current.userHighlights).toEqual([mark('from-b')]);
+    expect(hook.result.current.highlightStatus).toBe('idle');
+    hook.unmount();
+  });
+
+  it('retries failed automatic extraction only on explicit request', async () => {
+    vi.mocked(autoHighlightBookmark).mockRejectedValueOnce(new Error()).mockResolvedValueOnce({ highlights: [mark('ai')] });
+    const hook = setup();
+    act(() => hook.result.current.initFromDetail('', []));
+    await act(async () => { await hook.result.current.handleAutoHighlight(); });
+    expect(hook.result.current.highlightStatus).toBe('auto-error');
+    await act(async () => { await hook.result.current.retryHighlights(); });
+    expect(autoHighlightBookmark).toHaveBeenCalledTimes(2);
+    expect(updateBookmarkNotes).not.toHaveBeenCalled();
+    expect(hook.result.current.userHighlights).toEqual([mark('ai')]);
+    hook.unmount();
+  });
 });
 
 describe('memo save safety', () => {

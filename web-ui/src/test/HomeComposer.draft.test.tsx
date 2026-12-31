@@ -125,3 +125,56 @@ describe('HomeComposer draft and local PDF safety', () => {
     expect(onSearch).toHaveBeenCalledWith('내가 쓰던 질문');
   });
 });
+
+describe('explicit comparisons', () => {
+  beforeEach(() => sessionStorage.clear());
+  const paper = { doc_id: 'd1', title: '비교할 연구', authors: [] };
+  const source = { kind: 'bookmark' as const, id: 'b', title: '저장한 연구' };
+
+  it('binds a picked rank to its search and forgets the selection when edited out', () => {
+    const onSearch = vi.fn();
+    render(<HomeComposer {...props} variant="reply" initialReference={source} replyPapers={[paper]}
+      replySearchSeq={4} initialQuery="비교" onSearch={onSearch} />);
+    fireEvent.click(screen.getByRole('button', { name: '논문 넣기' }));
+    fireEvent.click(screen.getByRole('button', { name: /1번.*비교할 연구/ }));
+    expect(screen.getByRole('button', { name: '1번 비교에서 제외' })).toBeVisible();
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '이전 질문' } });
+    expect(screen.queryByRole('button', { name: '1번 비교에서 제외' })).toBeNull();
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '1번과 비교해 줘' } });
+    fireEvent.click(screen.getByRole('button', { name: '1번 비교에 추가' }));
+    fireEvent.click(screen.getByRole('button', { name: '보내기' }));
+    expect(onSearch).toHaveBeenCalledWith('1번과 비교해 줘', { ...source, search_seq: 4, paper_indices: [1] });
+  });
+
+  it('keeps quoted numbers inert and never moves a comparison to a new result set', () => {
+    const onSearch = vi.fn();
+    const composer = (seq: number) => <HomeComposer {...props} variant="reply" initialReference={source}
+      replyPapers={[paper]} replySearchSeq={seq} initialQuery="인용문 ‘1번’ 번역" onSearch={onSearch} />;
+    const { rerender } = render(composer(2));
+    fireEvent.click(screen.getByRole('button', { name: '1번 비교에 추가' }));
+    rerender(composer(4));
+    expect(screen.getByRole('button', { name: '보내기' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '비교 논문 해제' }));
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+    expect(onSearch).toHaveBeenCalledWith('인용문 ‘1번’ 번역', source);
+  });
+
+  it('requires an explicit decision before answering a typed mixed comparison', () => {
+    const onSearch = vi.fn();
+    render(<HomeComposer {...props} variant="reply" initialReference={source} replyPapers={[paper]}
+      replySearchSeq={4} initialQuery="1번과 비교해 줘" onSearch={onSearch} />);
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+    expect(onSearch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '1번 비교에 추가' }));
+    fireEvent.click(screen.getByRole('button', { name: '보내기' }));
+    expect(onSearch).toHaveBeenCalledWith('1번과 비교해 줘', expect.objectContaining({ paper_indices: [1] }));
+  });
+
+  it('leaves a dialog keyboard shortcut inside the dialog', () => {
+    render(<><HomeComposer {...props} /><div role="dialog"><button>닫기</button></div></>);
+    const button = screen.getByText('닫기');
+    button.focus();
+    fireEvent.keyDown(button, { key: '/' });
+    expect(button).toHaveFocus();
+  });
+});

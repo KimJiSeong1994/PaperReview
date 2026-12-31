@@ -45,9 +45,11 @@ interface CatalogueProps extends CourseActionHandlers {
   loading: boolean;
   failed: boolean;
   onRetry: () => void;
+  /** The course this reader had open last. */
+  lastCourse?: CurriculumSummary;
 }
 
-export default function CourseCatalogue({ presetCourses, myCourses, loading, failed, onRetry, ...actions }: CatalogueProps) {
+export default function CourseCatalogue({ presetCourses, myCourses, loading, failed, onRetry, lastCourse, ...actions }: CatalogueProps) {
   const section = (title: string, courses: CurriculumSummary[], empty: ReactNode) => (
     <section aria-label={title}>
       <h2>{title} <span>{courses.length}</span></h2>
@@ -76,6 +78,11 @@ export default function CourseCatalogue({ presetCourses, myCourses, loading, fai
         </div>
       ) : (
         <>
+          {lastCourse && (
+            <Link className="curriculum-resume" to={`/curriculum?course=${encodeURIComponent(lastCourse.id)}`}>
+              이어서 학습 · {lastCourse.name} <span aria-hidden="true">→</span>
+            </Link>
+          )}
           {section('내 커리큘럼', myCourses, <p className="curriculum-message">추천 코스를 복사하거나 직접 만들면 여기에 모입니다.</p>)}
           {section('추천 코스', presetCourses, <p className="curriculum-message">추천 코스가 없습니다.</p>)}
         </>

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import BlogPage from '../components/BlogPage';
 import { chooseActiveId } from '../components/blogToc';
 import { fetchBlogPosts, fetchBlogPost } from '../api/client';
@@ -271,7 +271,7 @@ describe('BlogPage detail layout', () => {
     expect(lead.compareDocumentPosition(author) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(author.compareDocumentPosition(tag) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(article.querySelector('time')).toHaveAttribute('datetime', fixture.created_at);
-    expect(within(article).getByText('12 min read')).toBeInTheDocument();
+    expect(within(article).getByText('읽는 시간 12분')).toBeInTheDocument();
   });
 
   it('keeps the original linked figure, alt text and caption attribution', async () => {
@@ -288,34 +288,36 @@ describe('BlogPage detail layout', () => {
   it('keeps the series nav and the post title intact', async () => {
     await renderDetail(post(SERIES_SLUG, CONTENT));
 
-    const series = await screen.findByRole('navigation', { name: 'Series' });
+    const series = await screen.findByRole('navigation', { name: '시리즈 탐색' });
     expect(series.textContent).toContain('GNN 논문 리뷰 시리즈');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('DeepWalk Review');
   });
 
   it('renders the bottom series nav with the next title when a later member is loaded', async () => {
-    // The next post's title only resolves from `posts`, which this component
-    // populates from the list fetch — a direct slug mount never calls it. So
-    // this reaches the case via an in-app list → detail navigation instead of
-    // `renderDetail`'s direct-slug mount, exactly how a real reader gets there.
+    // Exercise the actual route change. The detail route resolves its next chapter separately.
     const NEXT_SLUG = 'structural-deep-network-embedding-sdne-review-2026';
     const currentFixture = post(SERIES_SLUG, CONTENT, { title: 'DeepWalk list card' });
     const nextFixture = post(NEXT_SLUG, CONTENT, { title: 'SDNE Review' });
     vi.mocked(fetchBlogPosts).mockResolvedValue({
       data: { posts: [currentFixture, nextFixture], page: 1, pages: 1 },
     } as unknown as PostsResponse);
-    vi.mocked(fetchBlogPost).mockResolvedValue({ data: currentFixture } as unknown as PostResponse);
+    vi.mocked(fetchBlogPost).mockImplementation(async slug => ({
+      data: slug === NEXT_SLUG ? nextFixture : currentFixture,
+    }) as unknown as PostResponse);
 
     render(
       <MemoryRouter initialEntries={['/blog']}>
-        <BlogPage isAdmin={false} />
+        <Routes>
+          <Route path="/blog" element={<BlogPage isAdmin={false} />} />
+          <Route path="/blog/:slug" element={<BlogPage key="detail" isAdmin={false} slug={SERIES_SLUG} />} />
+        </Routes>
       </MemoryRouter>,
     );
     const link = await screen.findByRole('link', { name: 'DeepWalk list card' });
     link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 
     const nav = await screen.findByRole('navigation', { name: '시리즈 이어 읽기' });
-    expect(nav.textContent).toContain('다음: SDNE Review\u00a0→');
+    await waitFor(() => expect(nav.textContent).toContain('다음: SDNE Review\u00a0→'));
     expect(nav.querySelector('a[rel="next"]')).toHaveAttribute('href', `/blog/${NEXT_SLUG}`);
   });
 

@@ -167,7 +167,7 @@ export const fetchAdminVisitsReport = (days: number, signal?: AbortSignal) =>
 
 export type AdminWindowDays = 7 | 28 | 90;
 export type AdminMcpWindowDays = AdminWindowDays;
-export type AssistantIntent = 'chat' | 'clarify' | 'search' | 'answer' | 'review' | 'open_pdf' | 'highlight_pdf' | 'answer_from_bookmarks' | 'answer_from_review';
+export type AssistantIntent = 'chat' | 'clarify' | 'search' | 'answer' | 'review' | 'open_pdf' | 'highlight_pdf' | 'answer_from_bookmarks' | 'answer_from_review' | 'answer_from_document';
 export interface AdminOverview {
   window: { days: number; start: string; end: string };
   totals: { visitors: number; page_views: number; returning_visitors: number };
@@ -220,6 +220,17 @@ export interface AdminConversationStats {
     requests: number; completed_answers: number; exact_matches: number; unresolved: number;
     exact_match_ratio: number | null;
     by_kind: Record<'bookmark' | 'review', { requests: number; exact_matches: number }>;
+  };
+  /** Older servers have no per-answer evidence-scope counters. */
+  comparison_evidence?: {
+    whole: {
+      answers: number; requested_papers: number; supplied_papers: number; papers_with_text: number;
+      all_supplied_answers: number; text_coverage_ratio: number | null;
+    };
+    mixed: {
+      answers: number; fully_cited: number; missing_source: number; missing_search_papers: number;
+      all_cited_ratio: number | null;
+    };
   };
   qualified_searches: {
     searches: number; selected_papers: number; selected_yes: number; selected_partial: number;

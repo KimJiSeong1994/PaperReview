@@ -5,13 +5,23 @@ import type React from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeSlug from 'rehype-slug';
-import type { HighlightItem, ShareInfo } from '../../api/client';
+import ShareDialog from './ShareDialog';
+import type { ConfirmedShare, HighlightItem, ShareInfo } from '../../api/client';
 import type { CitationTreeData } from './types';
 import ConsensusMeter from './ConsensusMeter';
 import TableOfContents from '../BlogTableOfContents';
+import ReportTabs, { type ReportTab } from './ReportTabs';
+import ReviewTab from '../conversation/ReviewTab';
+import { usePosterPreview } from '../conversation/usePosterPreview';
+import type { HighlightStatus } from '../../hooks/useHighlightChanges';
 import { isShareExpired } from './shareState';
 
 export interface ReportViewerProps {
+  reviewSessionId?: string;
+  reviewTitle?: string;
+  onReviewReplacement?: (id: string) => void;
+  highlightStatus?: HighlightStatus;
+  onRetryHighlights?: () => void;
   bookmarkDetail: any;
   loadingDetail: boolean;
   reportScrollRef: React.RefObject<HTMLDivElement | null>;
@@ -62,8 +72,8 @@ export interface ReportViewerProps {
   // Share
   shareInfo: ShareInfo | null;
   shareLoading: boolean;
-  onCreateShare: () => void;
-  onRevokeShare: () => void;
+  onCreateShare: (settings: ConfirmedShare) => Promise<void>;
+  onRevokeShare: () => Promise<void>;
   /** "이 리포트로 새 대화": start a conversation about this bookmark's report. */
   onOpenInConversation?: () => void;
   openingConversation?: boolean;
@@ -75,7 +85,8 @@ export interface ReportViewerProps {
 }
 
 export default function ReportViewer({
-  bookmarkDetail, loadingDetail,
+  bookmarkDetail, loadingDetail, reviewSessionId, reviewTitle, onReviewReplacement,
+  highlightStatus = 'idle', onRetryHighlights,
   reportScrollRef,
   userHighlights, sortedHighlights, applyUserHighlights,
   expandedHighlightId, setExpandedHighlightId,
@@ -95,9 +106,16 @@ export default function ReportViewer({
   openNotes = false, onOpenNotesConsumed, onRetryDetail,
 }: ReportViewerProps) {
   const shareExpired = isShareExpired(shareInfo);
-  const [activeTab, setActiveTab] = useState<'report' | 'further-reading'>('report');
+  const sessionId: string | undefined = reviewSessionId || bookmarkDetail?.session_id;
+  const posterPreview = usePosterPreview(sessionId);
+  const [activeTab, setActiveTab] = useState<ReportTab>('report');
+  const tabs: ReportTab[] = sessionId
+    ? ['report', 'verification', 'poster', 'further-reading'] : ['report', 'further-reading'];
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
+  const [editingShare, setEditingShare] = useState(false);
+  const [revokeError, setRevokeError] = useState(false);
+  const shareUrl = useRef<HTMLInputElement>(null);
   const [shareCopy, setShareCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
   const [expandedCitationId, setExpandedCitationId] = useState<string | null>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
@@ -205,17 +223,23 @@ export default function ReportViewer({
   if (loadingDetail) {
     return (
       <div className="mypage-report-panel" role="region" aria-label="리서치 리포트">
-        <div className="mypage-loading" style={{ padding: '40px' }}>불러오는 중...</div>
+        <div className="mypage-loading" role="status" style={{ padding: '40px' }}>리포트를 불러오는 중…</div>
       </div>
     );
   }
 
   if (!bookmarkDetail) return (
     <div className="mypage-report-panel" role="region" aria-label="리서치 리포트">
-      <div className="mypage-report-empty" role="alert">
-        <p>선택한 저장 자료를 불러오지 못했습니다.</p>
+      <div className={sessionId ? 'mypage-report-notice' : 'mypage-report-empty'} role="alert">
+        <p>선택한 저장 자료를 불러오지 못했습니다.{sessionId && ' 원본 리뷰를 표시합니다.'}</p>
         {onRetryDetail && <button type="button" className="mypage-nav-btn" onClick={onRetryDetail}>다시 시도</button>}
       </div>
+      {sessionId && (
+        <div className="mypage-report-scroll mypage-review-reader">
+          <ReviewTab standalone key={sessionId} sessionId={sessionId} title={reviewTitle || '딥리뷰'}
+            posterPreview={posterPreview} onReplacement={onReviewReplacement} />
+        </div>
+      )}
     </div>
   );
 
@@ -279,7 +303,7 @@ export default function ReportViewer({
             className="mypage-export-btn"
             onClick={onAutoHighlight}
             aria-label={autoHighlighting ? '분석 중' : '자동 하이라이트'}
-            disabled={autoHighlighting || !bookmarkDetail?.report_markdown}
+            disabled={autoHighlighting || highlightStatus === 'saving' || highlightStatus === 'error' || !bookmarkDetail?.report_markdown}
             title="핵심 문장을 자동으로 표시합니다"
           >
             {autoHighlighting ? (
@@ -301,7 +325,7 @@ export default function ReportViewer({
           </button>
           {onOpenInConversation && (
             <button
-              className="mypage-export-btn"
+              className="mypage-export-btn mypage-ask-btn"
               onClick={onOpenInConversation}
               aria-label={openingConversation ? '여는 중…' : '이 리포트로 새 대화'}
               disabled={openingConversation}
@@ -324,7 +348,12 @@ export default function ReportViewer({
           )}
           <button
             className={`mypage-export-btn mypage-share-btn${shareInfo && !shareExpired ? ' active' : ''}`}
-            onClick={shareInfo && !shareExpired ? undefined : onCreateShare}
+            onClick={() => {
+              if (shareInfo && !shareExpired) {
+                shareUrl.current?.focus();
+                shareUrl.current?.select();
+              } else setEditingShare(true);
+            }}
             disabled={shareLoading}
             title={shareInfo && !shareExpired ? '공유 링크 사용 중' : '공유 링크 만들기'}
           >
@@ -337,6 +366,8 @@ export default function ReportViewer({
         </div>
       </div>
 
+      {editingShare && <ShareDialog id={bookmarkDetail.id} title={bookmarkDetail.title}
+        onClose={() => setEditingShare(false)} publish={onCreateShare} />}
       {/* Share panel */}
       {shareInfo && (
         <div className={`mypage-share-panel${shareExpired ? ' is-expired' : ''}`}>
@@ -348,6 +379,8 @@ export default function ReportViewer({
             ) : (
               <>
                 <input
+                  ref={shareUrl}
+                  aria-label="공유 링크 주소"
                   className="mypage-share-url-input"
                   value={`${window.location.origin}/share/${shareInfo.token}`}
                   readOnly
@@ -370,7 +403,10 @@ export default function ReportViewer({
                 </button>
               </>
             )}
-            <button className="mypage-share-revoke-btn" onClick={onRevokeShare}
+            <button className="mypage-share-revoke-btn" disabled={shareLoading} onClick={async () => {
+              setRevokeError(false);
+              try { await onRevokeShare(); } catch { setRevokeError(true); }
+            }}
               title={shareExpired ? '만료된 링크 정리' : '공유 링크 해제'}>
               {shareExpired ? '정리' : '해제'}
             </button>
@@ -378,8 +414,13 @@ export default function ReportViewer({
           <div className="mypage-share-panel-meta">
             {shareExpired
               ? `${new Date(shareInfo.expires_at).toLocaleDateString()} 만료됨 · 위 "공유"로 새 링크를 만들 수 있습니다`
-              : `${new Date(shareInfo.expires_at).toLocaleDateString()}까지 유효`}
+              : `${new Date(shareInfo.expires_at).toLocaleDateString()}까지 유효 · ${shareInfo.mode === 'snapshot' ? '공유 시점 내용' : '변경 사항 자동 반영'}`}
           </div>
+          {!shareExpired && (shareInfo.include_notes || shareInfo.include_highlight_memos) && (
+            <div className="mypage-share-panel-meta">{[shareInfo.include_notes && '개인 연구 메모',
+              shareInfo.include_highlight_memos && '하이라이트 메모'].filter(Boolean).join(' · ')} 공유 중</div>
+          )}
+          {revokeError && <p role="alert" className="share-error">링크 해제를 확인하지 못했습니다. 아직 열릴 수 있으니 다시 확인해 주세요.</p>}
         </div>
       )}
 
@@ -387,28 +428,32 @@ export default function ReportViewer({
         <div className="mypage-citation-table-error" role="alert">{conversationError}</div>
       )}
 
-      {/* Tab bar */}
-      <div className="mypage-report-tabs">
-        <button
-          className={`mypage-report-tab ${activeTab === 'report' ? 'active' : ''}`}
-          onClick={() => setActiveTab('report')}
-        >
-          리포트
-        </button>
-        <button
-          className={`mypage-report-tab ${activeTab === 'further-reading' ? 'active' : ''}`}
-          onClick={() => setActiveTab('further-reading')}
-        >
-          관련 논문
-          {citationTreeData && (
-            <span className="mypage-report-tab-badge">{citationTreeData.nodes.length}</span>
-          )}
-        </button>
-      </div>
+      {(highlightStatus === 'error' || highlightStatus === 'auto-error') && (
+        <div className="mypage-report-notice" role="alert">
+          <p>{highlightStatus === 'error'
+            ? '하이라이트 변경 사항이 아직 저장되지 않았습니다.'
+            : '자동 하이라이트 분석을 완료하지 못했습니다.'}</p>
+          <button type="button" className="mypage-nav-btn" onClick={onRetryHighlights}>
+            {highlightStatus === 'error' ? '하이라이트 다시 저장' : '자동 분석 다시 시도'}
+          </button>
+        </div>
+      )}
 
-      {/* ── Report Tab ── */}
-      {activeTab === 'report' && (
-        <div className="mypage-report-scroll" ref={reportScrollRef}>
+      <ReportTabs tabs={tabs} activeTab={activeTab} setActiveTab={setActiveTab}
+        relatedCount={citationTreeData?.nodes.length} />
+
+      {sessionId && (activeTab === 'verification' || activeTab === 'poster') && (
+        <div className="mypage-report-scroll mypage-review-reader" role="tabpanel" tabIndex={0}
+          id={`report-panel-${activeTab}`} aria-labelledby={`report-tab-${activeTab}`}>
+          <ReviewTab key={sessionId + activeTab} sessionId={sessionId} section={activeTab}
+            title={bookmarkDetail.title} savedReport={bookmarkDetail} posterPreview={posterPreview}
+            onReplacement={onReviewReplacement} />
+        </div>
+      )}
+
+      {/* Keep the reading position and the selection listener on the same node. */}
+        <div className="mypage-report-scroll" ref={reportScrollRef} hidden={activeTab !== 'report'}
+          role="tabpanel" tabIndex={0} id="report-panel-report" aria-labelledby="report-tab-report">
           {/* Papers list */}
           {bookmarkDetail.papers && bookmarkDetail.papers.length > 0 && (
             <div className={`mypage-papers-section ${papersCollapsed ? 'collapsed' : ''}`}>
@@ -525,11 +570,15 @@ export default function ReportViewer({
 
           {/* Notes & Highlights */}
           <div ref={notesSectionRef} className={`mypage-notes-section ${notesCollapsed ? 'collapsed' : ''}`} role="region" aria-label="메모와 하이라이트">
-            <div className="mypage-notes-header" onClick={() => setNotesCollapsed(!notesCollapsed)} role="button" aria-expanded={!notesCollapsed} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setNotesCollapsed(!notesCollapsed); } }}>
-              <svg className="mypage-notes-chevron" viewBox="0 0 16 16" fill="currentColor" width="10" height="10">
-                <path d="M6 4l4 4-4 4z" />
-              </svg>
-              <span>메모와 하이라이트</span>
+            <div className="mypage-notes-header">
+              <button type="button" className="mypage-notes-toggle" onClick={() => setNotesCollapsed(!notesCollapsed)}
+                aria-expanded={!notesCollapsed}>
+                <svg className="mypage-notes-chevron" viewBox="0 0 16 16" fill="currentColor" width="10" height="10">
+                  <path d="M6 4l4 4-4 4z" />
+                </svg>
+                메모와 하이라이트
+              </button>
+              {highlightStatus === 'saving' && <span className="mypage-notes-saving" role="status">하이라이트 저장 중…</span>}
               {(notesSaving || saveStatus === 'saving') && <span className="mypage-notes-saving">저장 중...</span>}
               {saveStatus === 'unsaved' && recoveredBase == null && <span className="mypage-notes-unsaved">저장 대기</span>}
               {saveStatus === 'saved' && <span className="mypage-notes-saved">저장됨</span>}
@@ -539,7 +588,10 @@ export default function ReportViewer({
                   onSaveNotes();
                 }}>저장 실패 · 다시 시도</button>
               )}
-              {saveStatus === 'conflict' && <span className="mypage-notes-conflict">다른 화면의 변경 감지 · 현재 초안 보관</span>}
+              {saveStatus === 'conflict' && <>
+                <span role="alert" className="mypage-notes-conflict">다른 화면의 변경 감지 · 현재 초안 보관</span>
+                {onRetryDetail && <button type="button" className="mypage-notes-error" onClick={onRetryDetail}>서버 메모와 비교</button>}
+              </>}
               {userHighlights.length > 0 && (
                 <span className="mypage-notes-badge">{userHighlights.length}</span>
               )}
@@ -581,12 +633,17 @@ export default function ReportViewer({
                       <div
                         key={hl.id}
                         className={`mypage-highlight-item${expandedHighlightId === hl.id ? ' expanded' : ''}`}
-                        onClick={() => setExpandedHighlightId(expandedHighlightId === hl.id ? null : hl.id)}
-                        style={{ cursor: (hl.memo || hl.implication || hl.question_for_authors) ? 'pointer' : undefined }}
                       >
                         <div className="mypage-highlight-item-content">
+                          {(hl.memo || hl.implication || hl.question_for_authors || hl.text.length > 100) && (
+                            <button type="button" className="mypage-highlight-toggle"
+                              aria-expanded={expandedHighlightId === hl.id}
+                              onClick={() => setExpandedHighlightId(expandedHighlightId === hl.id ? null : hl.id)}>
+                              {expandedHighlightId === hl.id ? '접기' : '자세히 보기'}
+                            </button>
+                          )}
                           <mark className="mypage-highlight-item-text" style={hl.color && hl.color !== '#a5b4fc' ? { background: `${hl.color}44`, borderLeftColor: hl.color } : undefined}>
-                            {hl.text.length > 100 ? hl.text.slice(0, 100) + '...' : hl.text}
+                            {expandedHighlightId !== hl.id && hl.text.length > 100 ? hl.text.slice(0, 100) + '...' : hl.text}
                           </mark>
                           <div className="mypage-highlight-item-tags">
                             {hl.section && <span className="mypage-highlight-section-badge">{hl.section}</span>}
@@ -628,11 +685,11 @@ export default function ReportViewer({
             )}
           </div>
         </div>
-      )}
 
       {/* ── Further Reading Tab ── */}
       {activeTab === 'further-reading' && (
-        <div className="mypage-report-scroll">
+        <div className="mypage-report-scroll" role="tabpanel" tabIndex={0}
+          id="report-panel-further-reading" aria-labelledby="report-tab-further-reading">
           <div className="mypage-citation-table-container">
             {citationTreeLoading && (
               <div className="mypage-citation-table-loading">인용 관계 분석 중...</div>
@@ -767,7 +824,7 @@ export default function ReportViewer({
       )}
 
       {/* Selection toolbar */}
-      {selectionToolbar && (
+      {activeTab === 'report' && selectionToolbar && (
         <div
           className={`mypage-selection-toolbar ${memoMode ? 'memo-mode' : ''}`}
           style={{ left: selectionToolbar.x, top: selectionToolbar.y }}
@@ -782,7 +839,7 @@ export default function ReportViewer({
                 value={memoInput}
                 onChange={(e) => setMemoInput(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') onSaveMemo();
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) onSaveMemo();
                   if (e.key === 'Escape') onCancelMemo();
                 }}
                 placeholder="메모 입력..."

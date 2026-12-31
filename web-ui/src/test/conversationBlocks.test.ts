@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  citationSources, resultsOf, authorList, citationLabel, citationOrder, degradedLabels, linkCitations, normalizeEmphasis, reviewProgressLabel,
+  citationSources, turnSummary, resultsOf, authorList, citationLabel, citationOrder, degradedLabels, linkCitations, normalizeEmphasis, reviewProgressLabel,
 } from '../components/conversation/conversationBlocks';
 
 describe('normalizeEmphasis', () => {
@@ -126,5 +126,21 @@ describe('numbered evidence after an interrupted search', () => {
     expect(resultsOf(turns).map(entry => entry.seq)).toEqual([2]);
     expect(citationSources(turns).get('next')?.search.query).toBe('earlier');
     expect(citationSources(turns).has('partial')).toBe(false);
+  });
+});
+
+describe('answers from the reader\'s own PDF', () => {
+  it('links page citations apart from paper and bookmark numbers', () => {
+    expect(linkCitations('참가자 [P12]는 [1]')).toBe('참가자 [P12]는 [1](#cite-1)'); // no PDF in this answer
+    expect(linkCitations('하나 [P3][P120], 둘 [1] 셋 [B2]', true))
+      .toBe('하나 [P3,120](#pdf-page-3,120), 둘 [1](#cite-1) 셋 [B2](#bm-2)');
+    expect(normalizeEmphasis('**핵심 [P12]**는')).toBe('**핵심** [P12]는');
+  });
+
+  it('says how far a long PDF was read', () => {
+    const turn = (read_pages: number) => ({ id: 'a', seq: 2, role: 'assistant' as const, content: '', intent: null,
+      status: 'done' as const, created_at: '', blocks: [{ type: 'document_ref' as const, id: 'd', title: '원고', page_count: 90, read_pages }] });
+    expect(turnSummary(turn(90))).toBe('내 PDF 근거 · 원고 · 90쪽');
+    expect(turnSummary(turn(40))).toBe('내 PDF 근거 · 원고 · 90쪽 중 40쪽까지 읽음');
   });
 });

@@ -17,6 +17,15 @@ const turn = (seq: number, content: string, intent: ViewTurn['intent'] = null): 
 });
 
 describe('the conversation behind the reading graph', () => {
+  it('uses the numeric citations in a saved-source comparison without losing prior context on a pure review', () => {
+    const turns = [
+      turn(1, '논문 검색'), turn(2, '요약 [3]', 'search'),
+      turn(3, '리뷰와 비교'), turn(4, '리뷰 [R1] 와 논문 [2]', 'answer_from_review'),
+      turn(5, '저장한 내용만'), turn(6, '메모 [B1]', 'answer_from_bookmarks'),
+    ];
+    expect(readingContext(turns, citationSources(turns), 2)).toEqual({ question: '리뷰와 비교', cited: [2] });
+  });
+
   it('keeps each citation with its own question through follow-ups, failed turns and repeated searches', () => {
     const turns = [
       turn(1, '기억 논문'), turn(2, '읽기 [1][5][1][80]', 'search'),

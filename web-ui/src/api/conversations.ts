@@ -21,22 +21,33 @@ export interface TurnDoneEvent {
 }
 
 export interface TurnStreamHandlers {
+  onAccepted?: (turnId: string, seq: number) => void;
+  onStopped?: () => void;
+  onAuthExpired?: () => void;
+  onSourceRejected?: () => void;
+  /** Transport loss or a duplicate run must be reconciled against the server before retry. */
+  onInterrupted?: () => void;
   onStatus: (event: TurnStatusEvent) => void;
   onBlock: (block: TurnBlock) => void;
   onFit?: (event: Pick<SearchResultsBlock, 'query_hash' | 'summary_paper_indices' | 'fit_requirements' | 'fit_verdicts'>) => void;
   onDelta: (text: string) => void;
   onDone: (event: TurnDoneEvent) => void;
-  /**
-   * `saved` is false when the request failed before the server took the turn
-   * (network, HTTP error): a message sent with it was never stored.
-   */
+  onSourceGone?: () => void;
+  /** False when the server has not confirmed receipt. A lost response can still be saved. */
   onError: (message: string, saved: boolean) => void;
 }
 
 // Never infer a selection from the title. Only the server resolves the owned id.
 function turnBody(message: string | null, reference?: ResearchRef) {
   if (message === null) return {};
-  return reference ? { message, research_ref: { kind: reference.kind, id: reference.id } } : { message };
+  if (!reference) return { message };
+  const { kind, id, search_seq, paper_indices } = reference;
+  return { message, research_ref: {
+    kind, id,
+    ...(reference.search && { search: true }),
+    ...(search_seq !== undefined && { search_seq }),
+    ...(paper_indices !== undefined && { paper_indices }),
+  } };
 }
 
 export const createConversation = async (message: string, reference?: ResearchRef): Promise<CreatedConversation> => {
@@ -73,16 +84,25 @@ export const archiveConversation = async (id: string): Promise<{ ok: boolean }> 
   return response.data;
 };
 
+export const stopTurn = async (id: string, turnId: string): Promise<{ ok: boolean }> => {
+  const response = await api.post<{ ok: boolean }>(
+    `/api/conversations/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/stop`,
+  );
+  return response.data;
+};
+
 const HTTP_ERROR: Record<number, string> = {
   400: '지금은 이 요청을 처리할 수 없어요. 잠시 후 다시 시도해 주세요.',
   401: '로그인이 만료됐어요. 다시 로그인해 주세요.',
   404: '대화를 찾을 수 없어요.',
+  409: '자료 상태가 변경됐어요. 근거를 다시 확인해 주세요.',
+  422: '질문과 선택한 자료를 다시 확인해 주세요.',
   429: '요청이 너무 잦아요. 잠시 후 다시 시도해 주세요.',
 };
 
 /**
  * Runs (or continues) the assistant turn and streams its events.
- * Exactly one of onDone/onError fires, unless the caller aborts — then none.
+ * Exactly one of onDone/onError/onStopped fires, unless the caller aborts — then none.
  * `message: null` runs the pending user turn (the one createConversation saved),
  * or re-runs the last turn whose answer ended in `error`.
  */
@@ -99,7 +119,10 @@ export const streamTurn = async (
     finished = true;
     fire();
   };
-  const fail = (text: string, saved = true) => finish(() => handlers.onError(text, saved));
+  const fail = (text: string, saved = true, interrupted = false) => finish(() => {
+    if (interrupted) handlers.onInterrupted?.();
+    handlers.onError(text, saved);
+  });
 
   const token = localStorage.getItem('access_token');
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -114,37 +137,49 @@ export const streamTurn = async (
       signal,
     });
   } catch {
-    fail('서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.', false);
+    fail('서버에 연결하지 못했어요. 질문이 저장됐는지 확인해 주세요.', false, true);
     return;
   }
 
+  if (signal?.aborted) return;
   if (!response.ok) {
-    if (response.status === 401) {
+    if (response.status === 401 && localStorage.getItem('access_token') === token) {
+      handlers.onAuthExpired?.();
       localStorage.removeItem('access_token');
       localStorage.removeItem('username');
       localStorage.removeItem('user_role');
       window.dispatchEvent(new Event('auth:logout'));
     }
-    // FastAPI explains 400s (already answered, turn still running) in `detail`; prefer it.
-    const detail = response.status === 400 || (reference && [403, 404, 409, 410].includes(response.status))
+    // FastAPI explains 400s (already answered, turn still running) and lost sources in `detail`;
+    // a bare retry runs with the source its question was saved with, so it can lose one too.
+    const detail = [400, 403, 404, 409, 410, 422].includes(response.status)
       ? await response.json().then(
         (body: { detail?: unknown }) => (typeof body?.detail === 'string' ? body.detail : null),
         () => null,
       )
       : null;
-    fail(detail || HTTP_ERROR[response.status] || `응답을 받지 못했어요 (HTTP ${response.status}).`, false);
+    if (response.status === 404) handlers.onSourceGone?.();
+    if (reference && [403, 404, 409, 410, 422].includes(response.status)) handlers.onSourceRejected?.();
+    const interrupted = (response.status === 400 && message === null) || response.status >= 500;
+    fail(detail || HTTP_ERROR[response.status] || `응답을 받지 못했어요 (HTTP ${response.status}).`, false, interrupted);
     return;
   }
 
   const reader = response.body?.getReader();
   if (!reader) {
-    fail('응답 본문이 비어 있어요.', false);
+    fail('응답 본문이 비어 있어요. 저장된 답변을 확인해 주세요.', true, true);
     return;
   }
 
   const decoder = new TextDecoder();
   let buffer = '';
   const handleLine = (line: string) => {
+    if (finished || signal?.aborted) return;
+    if (line.startsWith(': turn ')) {
+      const [, , seq, turnId] = line.trim().split(/\s+/);
+      if (turnId && Number.isSafeInteger(Number(seq)) && Number(seq) > 0) handlers.onAccepted?.(turnId, Number(seq));
+      return;
+    }
     // ": keepalive" comments and blank separators carry nothing.
     if (!line.startsWith('data:')) return;
     let data: Record<string, unknown>;
@@ -153,7 +188,8 @@ export const streamTurn = async (
     } catch {
       return;
     }
-    if (typeof data.error === 'string') fail(data.error);
+    if (data.stopped === true && handlers.onStopped) finish(handlers.onStopped);
+    else if (typeof data.error === 'string') fail(data.error);
     else if (data.done && typeof data.done === 'object') finish(() => handlers.onDone(data.done as TurnDoneEvent));
     else if (data.block && typeof data.block === 'object') handlers.onBlock(data.block as TurnBlock);
     else if (data.fit && typeof data.fit === 'object') {
@@ -175,10 +211,10 @@ export const streamTurn = async (
     }
     if (buffer) handleLine(buffer);
   } catch {
-    fail('응답이 중간에 끊겼어요. 다시 시도해 주세요.');
+    fail('연결이 끊겼어요. 서버에 저장된 답변을 확인해 주세요.', true, true);
     return;
   } finally {
     reader.releaseLock();
   }
-  fail('응답이 끝나지 않고 종료됐어요. 다시 시도해 주세요.');
+  fail('연결이 끊겼어요. 서버에 저장된 답변을 확인해 주세요.', true, true);
 };

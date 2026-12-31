@@ -316,6 +316,151 @@ describe('research workspace', () => {
     expect(page.getByRole('button', { name: /연결 자료 보기/ })).toBeTruthy();
   });
 
+  it('recovers older owned links without refetching the first page or requesting full conversations', async () => {
+    const page = Array.from({ length: 100 }, (_, i) => ({
+      id: 'thread-' + i, title: '연구 ' + i, updated_at: '2026-10-01', turn_count: 4, last_intent: null,
+    }));
+    vi.mocked(fetchMyConversations).mockResolvedValueOnce(page)
+      .mockResolvedValueOnce(page.map(item => ({ ...item, id: 'older-' + item.id })));
+    vi.mocked(getBookmarks).mockResolvedValueOnce({ bookmarks: [{
+      id: 'b-101', title: '오래된 자료', source_conversation_ids: ['older-thread-0'], num_papers: 1,
+    }] });
+    render(<MemoryRouter initialEntries={['/mypage?library=saved']}><ResearchLibrary /></MemoryRouter>);
+    const main = within(screen.getByRole('main'));
+    fireEvent.click(await main.findByRole('button', { name: /연결 대화 1건/ }));
+    expect(await main.findByRole('link', { name: /연구 0/ })).toHaveAttribute('href', '/c/older-thread-0');
+    expect(vi.mocked(fetchMyConversations).mock.calls.map(args => args[3])).toEqual([0, 100]);
+    expect(getBookmarks).toHaveBeenCalledOnce();
+    expect(fetchMyReviewSessions).toHaveBeenCalledOnce();
+  });
+
+  it('keeps recent data on link lookup failure and retries only the missing page', async () => {
+    const page = Array.from({ length: 100 }, (_, i) => ({
+      id: 'thread-' + i, title: '연구 ' + i, updated_at: '2026-10-01', turn_count: 4, last_intent: null,
+    }));
+    vi.mocked(fetchMyConversations).mockResolvedValueOnce(page).mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValueOnce([{ ...page[0], id: 'older-thread' }]);
+    vi.mocked(getBookmarks).mockResolvedValueOnce({ bookmarks: [{
+      id: 'b-101', title: '이전 기록', manual_conversation_id: 'older-thread', num_papers: 1,
+    }] });
+    render(<MemoryRouter initialEntries={['/mypage?library=saved']}><ResearchLibrary /></MemoryRouter>);
+    const main = within(screen.getByRole('main'));
+    fireEvent.click(await main.findByRole('button', { name: '연결 대화 다시 확인' }));
+    expect(await main.findByRole('button', { name: /연결 대화 1건/ })).toBeVisible();
+    expect(vi.mocked(fetchMyConversations).mock.calls.map(args => args[3])).toEqual([0, 100, 100]);
+    expect(getBookmarks).toHaveBeenCalledOnce();
+  });
+
+  it('never invents a conversation for a deleted or archived source', async () => {
+    vi.mocked(getBookmarks).mockResolvedValueOnce({ bookmarks: [{
+      id: 'b-lost', title: '연결 확인 필요', manual_conversation_id: 'gone', num_papers: 1,
+    }] });
+    render(<MemoryRouter initialEntries={['/mypage?library=saved']}><ResearchLibrary /></MemoryRouter>);
+    const main = within(screen.getByRole('main'));
+    expect(await main.findByText(/이전 연결 대화를 찾을 수 없어요/)).toBeVisible();
+    expect(main.queryByRole('button', { name: /연결 대화 1건/ })).toBeNull();
+    expect(main.getByRole('button', { name: /새 질문 작성/ })).toBeVisible();
+    expect(fetchMyConversations).toHaveBeenCalledOnce();
+  });
+
+  it('previews only selected project notes and preserves one owned source while composing a bounded question', async () => {
+    vi.mocked(listProjects).mockResolvedValue([{
+      id: 'pr-1', name: '데이터 비교', goal: '연구의 목표', questions: '비용 차이는?',
+      conflicts: '서로 다른 실험 환경', findings: '관찰'.repeat(1100), revision: 1, updated_at: '',
+      entries: [{ kind: 'saved', id: 'bk1' }, { kind: 'reviews', id: 'rev-a' }, { kind: 'reviews', id: 'unavailable' }],
+    }]);
+    function Probe() {
+      const location = useLocation();
+      return <output data-testid="project-draft">{JSON.stringify([location.pathname, location.state])}</output>;
+    }
+    render(<MemoryRouter initialEntries={[{ pathname: '/mypage', search: '?library=saved', state: { projectId: 'pr-1' } }]}>
+      <ResearchLibrary /><Probe />
+    </MemoryRouter>);
+    const project = within(await screen.findByRole('region', { name: '현재 프로젝트' }));
+    fireEvent.click(project.getByRole('button', { name: '질문 준비' }));
+    const editor = within(screen.getByRole('dialog', { name: '프로젝트 질문 준비' }));
+    const preview = editor.getByLabelText('질문 미리보기') as HTMLTextAreaElement;
+    expect(preview.value).toContain('비용 차이는?');
+    expect(preview.value).not.toContain('관찰');
+    const open = editor.getByRole('button', { name: '질문창에서 이어 쓰기' });
+    expect(open).toBeEnabled();
+    fireEvent.click(editor.getByRole('checkbox', { name: /주요 발견/ }));
+    expect(preview.value).toContain('관찰'.repeat(1100));
+    expect(editor.getByText(/자를 줄여 주세요/)).toBeVisible();
+    expect(open).toBeDisabled();
+    fireEvent.change(editor.getByLabelText('주요 발견 내용'), { target: { value: '압축한 관찰' } });
+    expect(preview.value).toContain('압축한 관찰');
+    expect(preview.value).not.toContain('서로 다른 실험 환경');
+    const select = editor.getByRole('combobox', { name: '답변 근거' });
+    expect(editor.queryByRole('option', { name: /둘째 리뷰|unavailable/ })).toBeNull();
+    const option = editor.getByRole('option', { name: /첫 리뷰/ }) as HTMLOptionElement;
+    fireEvent.change(select, { target: { value: option.value } });
+    const expected = preview.value;
+    fireEvent.click(open);
+    expect(JSON.parse(screen.getByTestId('project-draft').textContent!)).toEqual(['/', {
+      researchDraft: expected, researchRef: { kind: 'review', id: 'rev-a', title: '첫 리뷰' },
+    }]);
+    expect(saveProject).not.toHaveBeenCalled();
+  });
+
+  it('offers a project summary export with private text excluded by default', async () => {
+    vi.mocked(listProjects).mockResolvedValue([{
+      id: 'pr-2', name: '보고서', goal: '비공개 목표', questions: '다음 실험', conflicts: '', findings: '',
+      revision: 1, updated_at: '', entries: [{ kind: 'saved', id: 'bk1' }],
+    }]);
+    render(<MemoryRouter initialEntries={[{ pathname: '/mypage', search: '?library=saved', state: { projectId: 'pr-2' } }]}>
+      <ResearchLibrary />
+    </MemoryRouter>);
+    const trigger = await screen.findByRole('button', { name: '결과 내보내기' });
+    fireEvent.click(trigger);
+    const dialog = within(screen.getByRole('dialog', { name: '프로젝트 결과 내보내기' }));
+    const preview = dialog.getByLabelText('내보낼 Markdown') as HTMLTextAreaElement;
+    expect(preview.value).toContain('Alpha');
+    expect(preview.value).not.toMatch(/비공개 목표|다음 실험|pr-2|bk1|내 연구 기록/);
+    fireEvent.click(dialog.getByRole('checkbox', { name: /프로젝트 메모 포함/ }));
+    expect(preview.value).toContain('비공개 목표');
+    expect(preview.value).toContain('다음 실험');
+    expect(getBookmarkDetail).not.toHaveBeenCalled();
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+    expect(trigger).toHaveFocus();
+    fireEvent.click(trigger);
+    expect(screen.getByRole('checkbox', { name: /프로젝트 메모 포함/ })).not.toBeChecked();
+  });
+
+  it('keeps edits in this tab and blocks overwriting another project revision after reopening', async () => {
+    const original = { id: 'proj-x', name: '테스트 연구', goal: '최신 목표', findings: '', conflicts: '',
+      questions: '', entries: [], revision: 5, updated_at: '' };
+    vi.mocked(listProjects).mockResolvedValue([original]);
+    vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'username' ? 'reader-a' : null });
+    const key = 'jh.projectDraft:' + JSON.stringify(['reader-a', original.id]);
+    sessionStorage.setItem(key, JSON.stringify({ revision: 4, body: {
+      name: original.name, goal: '기존 초안', findings: '', conflicts: '', questions: '', entries: [],
+    } }));
+    try {
+      render(<MemoryRouter initialEntries={['/mypage?library=history']}><ResearchLibrary /></MemoryRouter>);
+      const open = async () => {
+        fireEvent.click(screen.getByRole('button', { name: '프로젝트' }));
+        fireEvent.click(await screen.findByRole('button', { name: '테스트 연구 편집' }));
+      };
+      await open();
+      expect(screen.getByLabelText('연구 목표')).toHaveValue('기존 초안');
+      fireEvent.change(screen.getByLabelText('연구 목표'), { target: { value: '갱신한 초안' } });
+      fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+      fireEvent.click(screen.getByRole('button', { name: '이 탭에 초안 남기기' }));
+      await open();
+      expect(screen.getByLabelText('연구 목표')).toHaveValue('갱신한 초안');
+      expect(screen.getByRole('button', { name: '프로젝트 저장' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: '사본으로 저장' })).toBeEnabled();
+      expect(saveProject).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: '취소' }));
+      fireEvent.click(screen.getByRole('button', { name: '변경 버리기' }));
+      expect(sessionStorage.getItem(key)).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      sessionStorage.removeItem(key);
+    }
+  });
+
   it('keeps project membership explicit, including only links of collected conversations', async () => {
     vi.mocked(listProjects).mockResolvedValue([]);
     vi.mocked(saveProject).mockImplementation(async body => ({ ...body, id: 'project-1', revision: 1, updated_at: '' }));

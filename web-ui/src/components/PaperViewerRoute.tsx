@@ -152,25 +152,31 @@ export default function PaperViewerRoute() {
     } });
   }, [boundSaved, navigate, paper]);
 
+  const identifier = paper?.doi ? `DOI ${paper.doi}`
+    : paper?.arxiv_id ? `arXiv:${paper.arxiv_id}`
+    : paper?.pmid ? `PMID ${paper.pmid}`
+    : paper?.openalex_id ? `OpenAlex ${paper.openalex_id}`
+    : paper?.semantic_scholar_id ? `Semantic Scholar ${paper.semantic_scholar_id}` : '';
+  const citation = paper ? [`「${paper.title}」`, paper.authors[0], paper.year, identifier].filter(Boolean).join(' · ') : '';
+
   const askPaper = () => {
     if (!paper) return;
-    const identity = paper.doi ? ` DOI ${paper.doi}` : paper.arxiv_id ? ` arXiv:${paper.arxiv_id}` : '';
-    openDraft(`「${paper.title}」${identity} 논문의 핵심 주장과 실험 조건을 근거와 함께 설명해 줘.`);
+    openDraft(`${citation}\n이 논문의 핵심 주장과 실험 조건을 근거와 함께 설명해 줘.`);
   };
 
-  const askSelection = useCallback((text: string, action: 'explain' | 'translate') => {
+  const askSelection = useCallback((text: string, action: 'explain' | 'translate', pages: string) => {
     if (!paper) return;
     const request = action === 'translate'
       ? '다음 원문을 한국어로 번역하고 중요한 용어는 원문을 함께 표시해 줘.'
       : '다음 원문이 논문에서 무엇을 뜻하는지 전제와 한계를 포함해 설명해 줘.';
-    openDraft(`「${paper.title}」 논문에서 선택한 문장입니다. ${request}\n\n“${text}”`);
-  }, [openDraft, paper]);
+    openDraft(`${citation} · PDF ${pages}쪽\n${request}\n\n“${text}”`);
+  }, [citation, openDraft, paper]);
 
   const pageTitle = paper ? `${paper.title} | Jiphyeonjeon Paper Viewer` : 'Paper Viewer | Jiphyeonjeon';
   const canonical = `${SITE_URL}/paper-viewer${location.search}`;
 
   return (
-    <main className="paper-viewer-route">
+    <main className="paper-viewer-route" id="main" tabIndex={-1}>
       <SEOHead
         title={pageTitle}
         description="집현전 Paper Viewer에서 논문 PDF를 바로 읽고 확인합니다."
@@ -186,7 +192,7 @@ export default function PaperViewerRoute() {
         </button>
         <Link className="paper-viewer-route-brand" to="/">
           <span className="paper-viewer-route-brand-mark">集</span>
-          <span>Jiphyeonjeon Paper Viewer</span>
+          <span>집현전 논문 뷰어</span>
         </Link>
       </header>
 
@@ -212,7 +218,7 @@ export default function PaperViewerRoute() {
 
           <div className="paper-viewer-route-panel-wrap">
             <LazyLoadErrorBoundary>
-              <Suspense fallback={<div className="paper-viewer-route-loading">뷰어 불러오는 중...</div>}>
+              <Suspense fallback={<div className="paper-viewer-route-loading" role="status">뷰어 불러오는 중…</div>}>
                 <PaperViewerPanel
                   bookmarkDetail={{ papers: [paper] }}
                   loadingDetail={false}

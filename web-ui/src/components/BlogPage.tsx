@@ -367,12 +367,34 @@ const EMPTY_FORM: EditorForm = {
 
 // ── Main Component ────────────────────────────────────────────────────
 
+// Remember only viewport coordinates and local pagination per history entry.
+// Search terms and filters stay in the list URL, never in the article URL.
+interface BlogPosition {
+  scroll: number;
+  overlayScroll: number;
+  searchOpen: boolean;
+  searchPage: number;
+  activeIndex: number;
+  heroIndex: number;
+  seriesPage: number;
+}
+const listPositions = new Map<string, BlogPosition>();
+
 function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   const navigate = useNavigate();
   const auth = useOptionalAuth();
   const isAuthenticated = auth?.isAuthenticated ?? false;
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
+  const positionKey = location.key + '|' + location.pathname + location.search + location.hash;
+  const [position] = useState(() => slug ? undefined : listPositions.get(positionKey));
+  const restored = useRef(false);
+  const overlay = useRef<HTMLDivElement>(null);
+  const origin = location.state?.blogFrom;
+  const depth = Number(location.state?.blogDepth);
+  const hasOrigin = ['list', 'search', 'series'].includes(origin) && Number.isSafeInteger(depth) && depth > 0;
+  const backLabel = hasOrigin && origin === 'search' ? '검색 결과로 돌아가기'
+    : hasOrigin && origin === 'series' ? '시리즈로 돌아가기' : '글 목록으로 돌아가기';
 
   const initialSeed = slug ? getBlogBootstrapPost(slug) as BlogPost | null : null;
   const [view, setView] = useState<BlogView>(slug ? 'detail' : 'list');
@@ -406,6 +428,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   const [error, setError] = useState<string | null>(null);
   // True only when the API definitively said the post is gone (404/410).
   const [postNotFound, setPostNotFound] = useState(false);
+  const [retryPost, setRetryPost] = useState(0);
 
   // Editor state (admin only)
   const [editingPost, setEditingPost] = useState<BlogPost | null>(null);
@@ -417,21 +440,20 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   // `query` is the debounced value that is actually fetched and mirrored to ?q=.
   // Landing on /blog?q=foo opens the overlay pre-filled so a shared search link
   // still works — a reach we keep over bigvalue, which has no searchable URL.
-  // A tag chip from /blog/tags lands here as ?tag=. Assumed never combined
-  // with ?q= — the search overlay owns that param on its own.
+  // The search overlay owns only q. The list below keeps its page and filters.
   const tagFilter = searchParams.get('tag') ?? '';
 
   const initialQuery = searchParams.get('q') ?? '';
-  const [searchOpen, setSearchOpen] = useState(Boolean(initialQuery) && !slug);
+  const [searchOpen, setSearchOpen] = useState((Boolean(initialQuery) || !!position?.searchOpen) && !slug);
   const [searchInput, setSearchInput] = useState(initialQuery);
   const [query, setQuery] = useState(initialQuery.trim());
   const [searchResults, setSearchResults] = useState<BlogPost[] | null>(null);
   const [searching, setSearching] = useState(Boolean(initialQuery.trim()));
   // Hero carousel position. Manual only — no autoplay, so there is no timer to
   // pause for prefers-reduced-motion and nothing moves under a reader's focus.
-  const [heroIndex, setHeroIndex] = useState(0);
+  const [heroIndex, setHeroIndex] = useState(position?.heroIndex ?? 0);
   // Series shelf paging. Same manual-only treatment as the hero.
-  const [seriesPage, setSeriesPage] = useState(0);
+  const [seriesPage, setSeriesPage] = useState(position?.seriesPage ?? 0);
   const [seriesCols, setSeriesCols] = useState(seriesColumns);
 
   // The sticky table of contents is a wide-screen affordance only: below
@@ -450,11 +472,11 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   // The search results page lives in component state, never in ?page=: the list
   // underneath reads that param, so one shared value would page both at once
   // and a deep link to /blog?page=3 would open search already on page 3.
-  const [searchPage, setSearchPage] = useState(1);
+  const [searchPage, setSearchPage] = useState(position?.searchPage ?? 1);
   // Arrow-key selection over the rows on screen. -1 is "nothing active", the
   // state every reset returns to: an index pointing at a row that a new query
   // or a page change swapped out must never stay selectable.
-  const [activeIndex, setActiveIndex] = useState(-1);
+  const [activeIndex, setActiveIndex] = useState(position?.activeIndex ?? -1);
   // ── Data fetching ──────────────────────────────────────────────────
 
   const listRequestId = useRef(0);
@@ -507,9 +529,9 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
         return [...base, ...older.filter((p) => !seen.has(p.id))];
       });
       setListComplete(true);
-    } catch (err: unknown) {
+    } catch {
       if (requestId !== listRequestId.current) return;
-      setError(getErrorMessage(err, 'Failed to load posts.'));
+      setError(shown ? '이전 글 목록을 불러오지 못했습니다. 지금까지 받은 글만 표시합니다.' : '글 목록을 불러오지 못했습니다. 다시 시도해 주세요.');
       // Never present a truncated list as the whole one, but do not take away
       // rows a reader already has either.
       if (!shown) setPosts([]);
@@ -517,6 +539,15 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
       if (requestId === listRequestId.current) setLoading(false);
     }
   }, [tagFilter, initialCategory]);
+
+  const publishQuery = useCallback((value: string) => {
+    setSearchParams(previous => {
+      const next = new URLSearchParams(previous);
+      if (value) next.set('q', value);
+      else next.delete('q');
+      return next;
+    }, { replace: true });
+  }, [setSearchParams]);
 
   // Debounce typing, then publish the query and mirror it to ?q=. Replace rather
   // than push so the back button doesn't step through every keystroke.
@@ -530,10 +561,10 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
       setSearchError(null);
       setSearching(Boolean(next));
       setQuery(next);
-      setSearchParams(next ? { q: next } : {}, { replace: true });
+      publishQuery(next);
     }, 300);
     return () => clearTimeout(timer);
-  }, [searchInput, query, setSearchParams]);
+  }, [searchInput, query, publishQuery]);
 
   // Closing drops the query synchronously rather than letting the debounce do
   // it, so ?q= and the results clear the instant the overlay goes away.
@@ -548,15 +579,32 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
     // Reopening starts with nothing selected even when the query was already
     // empty and no debounced query transition will run.
     setActiveIndex(-1);
-    setSearchParams({}, { replace: true });
-    searchTriggerRef.current?.focus();
-  }, [setSearchParams]);
+    publishQuery('');
+    searchTriggerRef.current?.focus({ preventScroll: true });
+  }, [publishQuery]);
 
   // Escape-to-close and body scroll lock, both only while the overlay is up.
   useEffect(() => {
     if (!searchOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeSearch();
+      if (e.isComposing) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeSearch();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const stops = overlay.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input, a[href]');
+      if (!stops?.length) return;
+      const first = stops[0];
+      const last = stops[stops.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     document.addEventListener('keydown', onKeyDown);
     const previousOverflow = document.body.style.overflow;
@@ -568,9 +616,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   }, [searchOpen, closeSearch]);
 
   // Cmd+K / Ctrl+K from anywhere on the page — the one shortcut the trigger
-  // pill advertises. List view only: the trigger is hidden on a post because
-  // `openPost` skips navigate() under a slug route, so a result click there
-  // would swap the body without moving the URL.
+  // pill advertises. Its search dialog is available on list routes.
   useEffect(() => {
     if (view !== 'list') return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -597,7 +643,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
     if (!query) return;
     // `cancelled` also drops a stale response that resolves after a newer one.
     let cancelled = false;
-    fetchBlogPosts(undefined, undefined, 1, 20, query)
+    fetchBlogPosts(tagFilter || undefined, initialCategory, 1, 20, query)
       .then((response) => {
         if (cancelled) return;
         setSearchResults((response.data?.posts ?? response.data) as BlogPost[]);
@@ -617,7 +663,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [query, slug]);
+  }, [query, slug, tagFilter, initialCategory]);
 
   // ── Category filtering ─────────────────────────────────────────────
 
@@ -732,7 +778,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
           }
           // A readable snapshot is the useful state during transient failures;
           // exposing transport details above it only adds product-internal noise.
-          if (gone || !seed) setError(getErrorMessage(err, 'Failed to load post.'));
+          if (gone || !seed) setError(gone ? '이 글은 공개되지 않았거나 삭제되었습니다.' : '글을 불러오지 못했습니다. 다시 시도해 주세요.');
         })
         .finally(() => {
           if (!cancelled) setLoading(false);
@@ -743,7 +789,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
       cancelled = true;
       controller.abort();
     };
-  }, [slug]);
+  }, [slug, retryPost]);
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return undefined;
@@ -798,35 +844,36 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   // arriving from another page there is nothing to find on the first pass.
   useEffect(() => {
     const id = location.hash.slice(1);
-    if (!id || view !== 'list' || loading) return;
+    if (!id || view !== 'list' || loading || position) return;
     document.getElementById(id)?.scrollIntoView({ block: 'start' });
-  }, [location.hash, view, loading]);
+  }, [location.hash, view, loading, position]);
 
-  const openPost = async (post: BlogPost) => {
+  useLayoutEffect(() => {
+    if (!position || restored.current || loading || (searchOpen && searching) || view !== 'list') return;
+    restored.current = true;
+    listPositions.delete(positionKey);
+    window.scrollTo({ top: position.scroll, behavior: 'auto' });
+    if (overlay.current) overlay.current.scrollTop = position.overlayScroll;
+  }, [position, positionKey, loading, searchOpen, searching, view]);
+
+  const openPost = (post: BlogPost) => {
     editorRequestRef.current += 1;
-    setError(null);
-    try {
-      const response = await fetchBlogPost(post.slug);
-      const full = response.data as BlogPost;
-      setSelectedPost(full);
-    } catch {
-      // Use the list item if detail fetch fails
-      setSelectedPost(post);
-    }
-    setView('detail');
-    if (!slug) {
-      navigate(`/blog/${post.slug}`);
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (listPositions.size >= 24) listPositions.delete(listPositions.keys().next().value!);
+    listPositions.set(positionKey, {
+      scroll: window.scrollY, overlayScroll: overlay.current?.scrollTop ?? 0,
+      searchOpen, searchPage, activeIndex, heroIndex, seriesPage,
+    });
+    // Keep the existing history entry intact. The detail route owns the single
+    // detail fetch and is responsible for unavailable or withdrawn articles.
+    setSearchOpen(false);
+    navigate('/blog/' + post.slug, { state: { blogFrom: searchOpen ? 'search' : 'list', blogDepth: 1 } });
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const closeDetail = () => {
     editorRequestRef.current += 1;
-    setView('list');
-    setSelectedPost(null);
-    if (slug) {
-      navigate('/blog');
-    }
+    if (hasOrigin) navigate(-depth);
+    else navigate('/blog');
   };
 
   // ── Admin actions ──────────────────────────────────────────────────
@@ -938,7 +985,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   const renderHeader = () => (
     <div className="blog-app-header">
       <div className="blog-header-nav">
-        <div className="blog-logo" onClick={() => navigate('/')}>
+        <Link className="blog-logo" to="/" aria-label="집현전 홈">
           <picture>
             <source srcSet="/Jiphyeonjeon_llama.webp" type="image/webp" />
             <img
@@ -952,12 +999,9 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
               onError={(e) => { e.currentTarget.style.display = 'none'; }}
             />
           </picture>
-          <span className="blog-brand-name">Jiphyeonjeon</span>
-        </div>
+          <span className="blog-brand-name">집현전</span>
+        </Link>
         <div className="blog-header-actions">
-          {/* List view only: from a post, `openPost` deliberately skips the
-              navigate() when a slug route is already mounted, so a result click
-              there would swap the body without moving the URL. */}
           {view === 'list' && (
             <button
               ref={searchTriggerRef}
@@ -973,7 +1017,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
               <kbd className="blog-search-kbd" aria-hidden="true">Ctrl K</kbd>
             </button>
           )}
-          <button className="blog-nav-btn blog-nav-btn-active">블로그</button>
+          <Link className="blog-nav-btn blog-nav-btn-active" to="/blog" aria-current={view === 'list' ? 'page' : undefined}>블로그</Link>
           <button className="blog-nav-btn" onClick={() => navigate('/')}>논문 찾기</button>
           {isAuthenticated ? (
             <button className="blog-nav-btn" onClick={() => navigate('/mypage?library=history')}>내 연구</button>
@@ -990,10 +1034,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
 
   // The one way a result opens — a click and Enter on the active row take it,
   // so the two can never drift apart.
-  const openResult = (post: BlogPost) => {
-    closeSearch();
-    void openPost(post);
-  };
+  const openResult = (post: BlogPost) => openPost(post);
 
   // `index` arrives free from .map(). role="option" on the anchor keeps the
   // href, so middle-click and copy-link still work.
@@ -1006,6 +1047,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
       className={`blog-search-result${index === activeIndex ? ' active' : ''}`}
       href={`/blog/${post.slug}`}
       onClick={(e) => {
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
         e.preventDefault();
         openResult(post);
       }}
@@ -1056,6 +1098,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
     const navRows = searchError ? [] : !query ? posts.slice(0, 3) : pageResults;
 
     const onSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.nativeEvent.isComposing) return;
       if (e.key === 'Enter') {
         // No active row means nothing to open — guessing the first result would
         // send a reader somewhere they never selected.
@@ -1107,7 +1150,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
       // takeover, so every stray click lands on it. That handler is why a shared
       // /blog?q=… link looked like it never opened — one click closed it and
       // wiped ?q= from the URL. Escape and the × button are the ways out.
-      <div className="blog-search-overlay">
+      <div ref={overlay} className="blog-search-overlay">
         <div className="blog-search-panel" role="dialog" aria-modal="true" aria-label="글 검색 창">
           <div className="blog-search-topbar">
             <span className="blog-search-brand">
@@ -1122,7 +1165,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
                   onError={(e) => { e.currentTarget.style.display = 'none'; }}
                 />
               </picture>
-              Jiphyeonjeon
+              집현전 블로그
             </span>
             <button type="button" className="blog-search-close" aria-label="검색 닫기" onClick={closeSearch}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="18" height="18" aria-hidden="true">
@@ -1134,6 +1177,9 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
 
           {/* The magnifier lives inside the field (the input reserves it with
               padding-left) rather than beside it — one 880px control, not two. */}
+          {(tagFilter || initialCategory) && (
+            <p className="blog-search-scope">{[initialCategory && CATEGORY_META[initialCategory].label, tagFilter && '#' + tagFilter].filter(Boolean).join(' · ')} 안에서 검색</p>
+          )}
           <div className="blog-search-field">
             <svg className="blog-search-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="20" height="20" aria-hidden="true">
               <circle cx="11" cy="11" r="8" />
@@ -1231,6 +1277,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
   // ── Right rail (list view) ──────────────────────────────────────────
 
   const railLink = (href: string) => (e: React.MouseEvent) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
     e.preventDefault();
     navigate(href);
   };
@@ -1502,7 +1549,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
           SSR copy in routers/seo.py has its own, and dropping this one would
           leave the rendered DOM with no heading at all. */}
       <header className="blog-header">
-        <h1 className="blog-sr-only">Blog</h1>
+        <h1 className="blog-sr-only">집현전 블로그</h1>
         {isAdmin && (
           <div className="blog-admin-bar">
             <button className="blog-new-post-btn" onClick={openNewEditor}>
@@ -1545,9 +1592,9 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
         </div>
       )}
 
-      {error && <div className="blog-error">{error}</div>}
+      {error && <div className="blog-error" role="alert">{error} <button className="blog-retry" onClick={loadPosts}>다시 불러오기</button></div>}
 
-      {loading ? (
+      {error && !posts.length ? null : loading ? (
         <div className="blog-skeleton-grid">
           {[0, 1, 2, 3].map((i) => <BlogSkeletonCard key={i} />)}
         </div>
@@ -1693,13 +1740,16 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
     if (!selectedPost) {
       return (
         <div className="blog-detail">
-          <button className="blog-detail-back" onClick={closeDetail}>
-            Back to Blog
+          <button type="button" className="blog-detail-back" onClick={closeDetail}>
+            {backLabel}
           </button>
           {loading ? (
-            <div className="blog-empty-title">Loading post...</div>
+            <div className="blog-empty-title" role="status">글을 불러오는 중…</div>
           ) : (
-            <div className="blog-error">{error ?? 'Post not found.'}</div>
+            <div className="blog-error" role="alert">
+              {error ?? '글을 찾을 수 없습니다.'}
+              {!postNotFound && <button className="blog-retry" onClick={() => setRetryPost(value => value + 1)}>다시 불러오기</button>}
+            </div>
           )}
         </div>
       );
@@ -1717,7 +1767,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
             <line x1="19" y1="12" x2="5" y2="12" />
             <polyline points="12 19 5 12 12 5" />
           </svg>
-          Back to Blog
+          {backLabel}
         </button>
 
         <header>
@@ -1734,7 +1784,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
               <CategoryBadge category={selectedPost.category} />
               <span className="blog-detail-author">{selectedPost.author}</span>
               <time dateTime={selectedPost.created_at}>{formatDate(selectedPost.created_at)}</time>
-              <span>{displayedPost.reading_time_min} min read</span>
+              <span>읽는 시간 {displayedPost.reading_time_min}분</span>
             </div>
             {(hasDeepContent || paperViewerHref || paperReference?.title) && (
               <div className="blog-detail-actions">
@@ -1746,6 +1796,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
                     <Link
                       className="blog-detail-pdf-link blog-detail-reading-link"
                       to={`/blog/${selectedPost.slug}${isDeepReading ? '' : '?view=deep'}`}
+                      state={hasOrigin ? { blogFrom: origin, blogDepth: depth + 1 } : undefined}
                       aria-label={`${selectedPost.title} ${isDeepReading ? '쉬운 읽기' : '상세 읽기'}`}
                     >
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14" aria-hidden="true">
@@ -1802,7 +1853,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
           const prevSlug = position > 1 ? series.slugs[position - 2] : null;
           const nextSlug = position < series.slugs.length ? series.slugs[position] : null;
           return (
-            <nav className="blog-series" aria-label="Series">
+            <nav className="blog-series" aria-label="시리즈 탐색">
               <a href={`/blog/series/${seriesId}`}>{series.title}</a>
               {` · ${position}/${series.slugs.length}편`}
               {prevSlug && <a rel="prev" href={`/blog/${prevSlug}`}>← 시리즈 이전 글</a>}
@@ -2071,7 +2122,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
       />}
       {renderHeader()}
       {searchOpen && renderSearchOverlay()}
-      <div className={`blog-content${view === 'list' ? ' blog-content--list' : ''}`}>
+      <main id="main" tabIndex={-1} className={`blog-content${view === 'list' ? ' blog-content--list' : ''}`}>
         {view === 'list' && renderList()}
         {view === 'detail' && (
           <div className="blog-detail-layout">
@@ -2080,7 +2131,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
           </div>
         )}
         {view === 'editor' && isAdmin && renderEditor()}
-      </div>
+      </main>
     </div>
   );
 }

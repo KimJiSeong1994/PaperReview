@@ -150,8 +150,8 @@ def env(tmp_path, monkeypatch):
 def _until_learned(client, conv_id):
     """The memory write runs after `done`, on the app's own loop: wait for that task to finish."""
     async def wait():
-        if task := conversations._running_turns.get(conv_id):
-            await task
+        if active := conversations._running_turns.get(conv_id):
+            await active.task
 
     client.portal.call(wait)
 
@@ -259,7 +259,8 @@ def test_delete_cancels_the_running_answer(env):
             self.cancelled = True
 
     conv_id = env.client.post("/api/conversations", json={"message": "q"}).json()["id"]
-    conversations._running_turns[conv_id] = running = Running()
+    running = Running()
+    conversations._running_turns[conv_id] = conversations._RunningTurn("t", running, asyncio.Queue(), [], [])
     assert env.other.delete(f"/api/conversations/{conv_id}").status_code == 404
     assert not running.cancelled
     assert env.client.delete(f"/api/conversations/{conv_id}").status_code == 200
@@ -335,6 +336,7 @@ def test_search_turn_stream_order_and_persistence(env):
     assert turn["content"] == lead + "요약 [1]" and turn["status"] == "done"
     assert events[-1]["done"]["title"] is None
     assert [b["type"] for b in turn["blocks"]] == ["search_results", "graph"]
+    assert turn["blocks"][0]["summary_paper_indices"] == [1, 2]
 
     # The message is answered: running again without a new message is rejected.
     assert env.client.post(f"/api/conversations/{conv_id}/turns", json={}).status_code == 400
@@ -384,7 +386,8 @@ def test_follow_up_answer_path_uses_latest_results(env, monkeypatch):
 
     env.calls["route"] = '{"action": "answer", "query": null, "lead": ""}'
     events = _events(env.client, conv_id, "결과 중에 제일 최신 건 뭐야?")  # names no paper → general answer
-    assert not any("block" in e for e in events) and events[-1]["done"]["intent"] == "answer"
+    assert [e["block"]["type"] for e in events if "block" in e] == ["evidence_scope"]
+    assert events[-1]["done"]["intent"] == "answer"
     assert len(env.calls["search"]) == 1
     system, papers = env.calls["llm"][-1][0], env.calls["llm"][-1][1]
     assert system["role"] == "system" and "[1]" not in system["content"]
@@ -755,7 +758,7 @@ def test_qualified_search_summarises_the_papers_that_meet_the_request(env, monke
     assert turn_runner._FIT_SUMMARY_RULE in env.calls["llm"][-1][0]["content"]
 
     _events(env.client, conv_id, "이번 검색 결과 전체의 공통점을 정리해줘")
-    assert _summary_numbers(env) == [f"[{i}]" for i in range(1, 9)]
+    assert _summary_numbers(env) == [f"[{i}]" for i in range(1, 26)]
     assert turn_runner._FIT_SUMMARY_RULE not in env.calls["llm"][-1][0]["content"]
 
     _events(env.client, conv_id, "1번만 설명해줘")
@@ -773,7 +776,7 @@ def test_unusable_check_leaves_the_summary_as_it_was(env, fit):
     assert _summary_numbers(env) == [f"[{i}]" for i in range(1, 9)]
     assert "<fit>" not in user and turn_runner._FIT_SUMMARY_RULE not in system
     block = env.client.get(f"/api/conversations/{conv_id}").json()["turns"][-1]["blocks"][0]
-    assert "summary_paper_indices" not in block and "fit_verdicts" not in block
+    assert block["summary_paper_indices"] == list(range(1, 9)) and "fit_verdicts" not in block
 
 
 def test_check_that_finds_nothing_says_so_and_keeps_the_top_ranks(env):
@@ -1236,7 +1239,7 @@ def test_bookmark_context_blocks():
         {"text": "핵심", "category": "finding", "significance": 5}, {"text": "사소", "category": "x", "significance": 2}])
     context = tools.bookmark_context([mark])
     assert context.startswith("[B1] 북마크: HiGMem 리뷰\n검색어: agent memory\n논문: HiGMem: Hierarchical")
-    assert "R" * 4000 in context and "R" * 4001 not in context
+    assert context.split("리포트:\n")[1].split("\n---")[0] == "R" * 2000 + " … " + "R" * 2000
     assert "- [finding] 핵심" in context and "사소" not in context
 
 
@@ -1508,7 +1511,7 @@ def test_explain_one_paper_attaches_pdf_text_or_falls_back(env):
     assert "짧은 문단 2–3개로 쓰세요(글머리표 금지): ① 문제·접근 ② 핵심 결과" in system
     assert "③ 한계·의의. 문단마다 2–4문장, [n] 인용은 문단마다 한 번만" in system and "700자 이내" in system
     assert data.startswith("설명할 논문:\n<papers>\n[2] Paper 2: about memory (2024, ACL)\n")
-    assert len(data.split("\n", 3)[3].split("\n</papers>")[0]) == 1500 + len(" … ")  # head + tail of a long abstract
+    assert data.split("\n", 3)[3].split("\n</papers>")[0] == "ABS2 " + "x" * 2000  # fully retained
     assert "<paper_text>\nINTRO AND METHOD TEXT\n</paper_text>" in data and env.calls["paper_text_for"] == ["k2"]
 
     env.calls["paper_text"] = ""  # PDF fetch failed → abstract only, silently

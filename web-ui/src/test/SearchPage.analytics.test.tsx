@@ -158,6 +158,7 @@ describe('SearchPage analytics instrumentation', () => {
       reviewReport: 'review report markdown',
       verificationStats: null,
       startReview: vi.fn(),
+      retryReport: vi.fn(),
       resetReview: vi.fn(),
     });
     vi.mocked(getGraphData).mockResolvedValue({ nodes: [], edges: [] });

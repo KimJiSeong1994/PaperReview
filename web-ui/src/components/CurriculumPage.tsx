@@ -9,9 +9,8 @@ import ModuleView from './curriculum/ModuleView';
 import HomeSidebar from './home/HomeSidebar';
 import { openPaperViewer, viewerHrefForPaper } from '../utils/blogPaperReference';
 import { PAPER_PANEL_ID, paperCardId, paramsWithSelection } from './curriculum/params';
+import { lastSelection, rememberSelection, type Selection } from './curriculum/memory';
 import './CurriculumPage.css';
-
-type Selection = Parameters<typeof paramsWithSelection>[1];
 
 export default function CurriculumPage() {
   const navigate = useNavigate();
@@ -21,8 +20,12 @@ export default function CurriculumPage() {
   // The address alone says which course, module and paper are open: a sidebar link,
   // a catalogue card, the back button and a selection here all just change it.
   const wantedCourse = searchParams.get('course');
-  const selectedPaperId = searchParams.get('paper');
-  const cur = useCurriculum(searchParams.get('module'), selectedPaperId);
+  const wantedModule = searchParams.get('module');
+  const wantedPaper = searchParams.get('paper');
+  // An address with only a course goes on where this reader left it.
+  const resumed = wantedCourse && !wantedModule && !wantedPaper ? lastSelection(wantedCourse) : null;
+  const cur = useCurriculum(resumed ? resumed.module : wantedModule, resumed ? resumed.paper : wantedPaper);
+  const selectedPaperId = cur.selectedPaper?.id ?? null;
   const { courseDetail, selectedModuleId, handleSelectCourse, handleCloseCourse } = cur;
 
   const writeSelection = useCallback((selection: Selection) => {
@@ -33,6 +36,15 @@ export default function CurriculumPage() {
     if (wantedCourse) void handleSelectCourse(wantedCourse);
     else handleCloseCourse();
   }, [wantedCourse, handleSelectCourse, handleCloseCourse]);
+
+  const course = courseDetail && courseDetail.id === wantedCourse ? courseDetail : null;
+  // The address always says exactly what is open, so a reload or a copied link lands here.
+  useEffect(() => {
+    if (!course) return;
+    const selection = { course: course.id, module: selectedModuleId, paper: selectedPaperId };
+    rememberSelection(selection);
+    if (selectedModuleId !== wantedModule || selectedPaperId !== wantedPaper) writeSelection(selection);
+  }, [course, selectedModuleId, selectedPaperId, wantedModule, wantedPaper, writeSelection]);
 
   // What is on screen now, for actions that end later; undefined once this page is left.
   const shown = useRef<string | null | undefined>(undefined);
@@ -71,8 +83,11 @@ export default function CurriculumPage() {
     forking: cur.forking, onFork, onShare: cur.handleShare,
     onRevokeShare: cur.handleRevokeShare, onDelete,
   };
-  const course = courseDetail && courseDetail.id === wantedCourse ? courseDetail : null;
   const summary = [...cur.myCourses, ...cur.presetCourses].find(item => item.id === wantedCourse);
+  const last = wantedCourse ? null : lastSelection(null);
+  const lastCourse = [...cur.myCourses, ...cur.presetCourses].find(item => item.id === last?.course);
+  const moduleIndex = course?.modules.findIndex(item => item.id === selectedModuleId) ?? -1;
+  const nextModule = moduleIndex >= 0 ? course?.modules[moduleIndex + 1] : undefined;
 
   return (
     <div className="home-shell">
@@ -94,8 +109,20 @@ export default function CurriculumPage() {
         </div>
 
         <div className="curriculum-notice" role="status">{cur.notice}</div>
+        {cur.reviewIndex === 'failed' && (
+          <div className="curriculum-save" role="alert">
+            저장한 리뷰를 확인할 수 없습니다. 중복 분석을 막기 위해 먼저 저장 기록을 확인해 주세요.
+            <button type="button" onClick={cur.retryReviewIndex}>저장 기록 다시 확인</button>
+          </div>
+        )}
         {cur.saveNotice && (
-          <div className="curriculum-save" role={cur.saveNotice.status === 'failed' ? 'alert' : 'status'}>
+          <div className="curriculum-save" role={['failed', 'reportError', 'startError'].includes(cur.saveNotice.status) ? 'alert' : 'status'}>
+            {cur.saveNotice.status === 'reportError' && (
+              <>분석은 끝났지만 리포트를 불러오지 못했습니다.
+                <button type="button" onClick={cur.retryCompletedReport}>리포트 다시 불러오기</button>
+              </>
+            )}
+            {cur.saveNotice.status === 'reading' && '완료된 리포트를 불러오는 중…'}
             {cur.saveNotice.status === 'saving' && '리뷰 저장 중…'}
             {cur.saveNotice.status === 'saved' && cur.saveNotice.id && (
               <Link to={`/mypage?bookmark=${encodeURIComponent(cur.saveNotice.id)}`} state={{ fromLibrary: 'saved' }}>
@@ -105,14 +132,14 @@ export default function CurriculumPage() {
             {cur.saveNotice.status === 'failed' && (
               <>리뷰는 완료됐지만 저장하지 못했습니다. <button onClick={cur.saveReport}>저장 다시 시도</button></>
             )}
-            {cur.saveNotice.status === 'startError' && '리뷰 요청을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요.'}
-            {cur.saveNotice.status !== 'saving' && <button onClick={cur.dismissReview}>닫기</button>}
+            {cur.saveNotice.status === 'startError' && '분석을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요.'}
+            {['saved', 'startError', 'reportError'].includes(cur.saveNotice.status) && <button onClick={cur.dismissReview}>닫기</button>}
           </div>
         )}
 
         {!wantedCourse ? (
           <CourseCatalogue presetCourses={cur.presetCourses} myCourses={cur.myCourses} loading={cur.loadingCourses}
-            failed={cur.coursesError} onRetry={cur.loadCourses} {...actions} />
+            failed={cur.coursesError} onRetry={cur.loadCourses} lastCourse={lastCourse} {...actions} />
         ) : cur.courseError ? (
           <div className="curriculum-message" role="alert">
             코스를 열지 못했습니다. 삭제됐거나 연결이 불안정할 수 있습니다.{' '}
@@ -132,9 +159,8 @@ export default function CurriculumPage() {
               onToggleRead={cur.handleToggleRead}
               getModuleProgress={cur.getModuleProgress}
               onDeepReviewModule={cur.handleDeepReviewModule}
-              reviewStatus={cur.reviewStatus}
-              reviewProgress={cur.reviewProgress}
-              reviewingModuleId={cur.reviewingModuleId}
+              review={cur.selectedModule ? cur.reviewFor(null) : undefined}
+              nextModule={nextModule ? { week: nextModule.week, onSelect: () => onSelectModule(nextModule.id) } : undefined}
             />
             {cur.selectedPaper && (
               <CurriculumDetailPanel
@@ -143,10 +169,9 @@ export default function CurriculumPage() {
                 onSearchPaper={cur.handleSearchPaper}
                 onViewPaper={(paper) => openPaperViewer(viewerHrefForPaper(paper, 'curriculum'))}
                 onDeepReview={cur.handleDeepReviewPaper}
-                reviewStatus={cur.reviewStatus}
-                reviewProgress={cur.reviewProgress}
-                reviewingPaperIds={cur.reviewingPaperIds}
-                reviewingModuleId={cur.reviewingModuleId}
+                read={cur.readPapers.has(cur.selectedPaper.id)}
+                onToggleRead={cur.handleToggleRead}
+                review={cur.reviewFor(cur.selectedPaper.id)}
               />
             )}
           </div>

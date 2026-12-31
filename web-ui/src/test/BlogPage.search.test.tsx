@@ -227,7 +227,8 @@ describe('BlogPage search overlay', () => {
     // load-all used to hide valid search results behind "게시물이 없습니다".
     vi.mocked(fetchBlogPosts).mockRejectedValueOnce(new Error('boom'));
     renderBlog();
-    await screen.findByText('게시물이 없습니다');
+    expect(await screen.findByRole('alert')).toHaveTextContent('글 목록을 불러오지 못했습니다.');
+    expect(screen.queryByText('게시물이 없습니다')).toBeNull();
     openSearch();
 
     vi.mocked(fetchBlogPosts).mockResolvedValue(respond([ALL_POSTS[0]]));

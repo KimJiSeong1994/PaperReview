@@ -13,28 +13,39 @@ import {
   createCurriculumShareLink,
   revokeCurriculumShareLink,
 } from '../api/client';
+import { getBookmarks } from '../api/bookmarks';
+import type { Bookmark } from '../components/mypage/types';
+import type { ReviewState } from '../components/curriculum/ReviewAction';
 import type { CurriculumGenerateProgress } from '../api/client';
 import type {
   CurriculumSummary,
   CurriculumCourse,
   CurriculumPaper,
 } from '../components/curriculum/types';
+import { forgetSelection, rememberedReviews, rememberReviews, savedReviewKey } from '../components/curriculum/memory';
 import { useDeepReview } from './useDeepReview';
 import { paperQuestion } from '../utils/blogPaperReference';
 
-const LS_PREFIX = 'curriculum_progress_';
+function hasAccount() {
+  try { return Boolean(localStorage.getItem('access_token')); } catch { return false; }
+}
+
+function progressKey(course: string) {
+  const username = localStorage.getItem('username');
+  return 'curriculum.progress.' + JSON.stringify([username, course]);
+}
+
+function cachedProgress(course: string) {
+  try {
+    return new Set<string>(JSON.parse(localStorage.getItem(progressKey(course)) ?? '[]'));
+  } catch { return new Set<string>(); }
+}
 
 async function loadReadPapers(courseId: string): Promise<Set<string>> {
-  if (localStorage.getItem('access_token')) {
-    try {
-      return new Set((await fetchCurriculumProgress(courseId)).read_papers || []);
-    } catch { /* fall back to what this browser remembers */ }
-  }
+  if (!hasAccount()) return cachedProgress(courseId);
   try {
-    return new Set(JSON.parse(localStorage.getItem(LS_PREFIX + courseId) || '[]'));
-  } catch {
-    return new Set();
-  }
+    return new Set((await fetchCurriculumProgress(courseId)).read_papers || []);
+  } catch { return cachedProgress(courseId); }
 }
 
 /** `moduleId` and `paperId` come from the address, which alone decides what is open. */
@@ -140,69 +151,56 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
     setLoadingCourse(false);
   }, [selectCourseId]);
 
-  // Toggle paper read (optimistic update)
+  // The course and its marks are always set together, so they name the same course here.
+  useEffect(() => {
+    if (!courseDetail) return;
+    try {
+      localStorage.setItem(progressKey(courseDetail.id), JSON.stringify([...readPapers]));
+    } catch { /* Server progress is still available if the browser blocks caching. */ }
+  }, [courseDetail, readPapers]);
+
+  // Keep the network request outside the updater, which React may invoke twice.
+  const pendingReads = useRef(new Map<string, symbol>());
   const handleToggleRead = useCallback((paperId: string) => {
-    setReadPapers((prev) => {
-      const wasRead = prev.has(paperId);
-      const next = new Set(prev);
-      if (wasRead) {
-        next.delete(paperId);
-      } else {
-        next.add(paperId);
-      }
-
-      // Save to localStorage
-      const courseId = selectedCourseIdRef.current;
-      if (courseId) {
-        localStorage.setItem(LS_PREFIX + courseId, JSON.stringify([...next]));
-      }
-
-      // Sync to server if authenticated
-      const authenticated = !!localStorage.getItem('access_token');
-      if (authenticated && courseId) {
-        updateCurriculumProgress(courseId, paperId, !wasRead).catch((err) => {
-          console.error('Failed to sync progress:', err);
-          setNotice('읽음 표시를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.');
-          // Rollback on error
-          setReadPapers((rollbackPrev) => {
-            const rollback = new Set(rollbackPrev);
-            if (wasRead) {
-              rollback.add(paperId);
-            } else {
-              rollback.delete(paperId);
-            }
-            return rollback;
-          });
-        });
-      }
-
+    const courseId = selectedCourseIdRef.current;
+    if (!courseId || loadedCourseIdRef.current !== courseId) return;
+    const wasRead = readPapers.has(paperId);
+    const applyRead = (read: boolean) => setReadPapers(previous => {
+      const next = new Set(previous);
+      if (read) next.add(paperId);
+      else next.delete(paperId);
       return next;
     });
-  }, []);
+    applyRead(!wasRead);
+    if (!localStorage.getItem('access_token')) return;
+    const request = Symbol();
+    pendingReads.current.set(paperId, request);
+    updateCurriculumProgress(courseId, paperId, !wasRead).catch(() => {
+      if (courseId !== selectedCourseIdRef.current || pendingReads.current.get(paperId) !== request) return;
+      setNotice('읽음 표시를 저장하지 못해 이전 상태로 되돌렸습니다. 다시 시도해 주세요.');
+      applyRead(wasRead);
+    }).finally(() => {
+      if (pendingReads.current.get(paperId) === request) pendingReads.current.delete(paperId);
+    });
+  }, [readPapers]);
 
   const handleSearchPaper = useCallback((paper: CurriculumPaper) => {
     navigate('/', { state: { researchDraft: paperQuestion(paper) } });
   }, [navigate]);
 
-  // Selected module data. No module in the address, or one this course does not have: the first.
+  // The module the address names; else the one its paper is in; else the first.
   const selectedModule = useMemo(() => {
     const modules = courseDetail?.modules ?? [];
-    return modules.find((m) => m.id === moduleId) ?? modules[0] ?? null;
-  }, [courseDetail, moduleId]);
+    return modules.find(m => m.id === moduleId)
+      ?? modules.find(m => paperId && m.topics?.some(topic => topic.papers.some(paper => paper.id === paperId)))
+      ?? modules[0] ?? null;
+  }, [courseDetail, moduleId, paperId]);
   const selectedModuleId = selectedModule?.id ?? null;
 
-  // Selected paper data
-  const selectedPaper = useMemo((): CurriculumPaper | null => {
-    if (!courseDetail || !paperId) return null;
-    for (const mod of courseDetail.modules) {
-      for (const topic of mod.topics) {
-        for (const paper of topic.papers) {
-          if (paper.id === paperId) return paper;
-        }
-      }
-    }
-    return null;
-  }, [courseDetail, paperId]);
+  // A paper from another module does not open under this one.
+  const selectedPaper = useMemo((): CurriculumPaper | null =>
+    (paperId && selectedModule?.topics?.flatMap(topic => topic.papers).find(paper => paper.id === paperId)) || null,
+  [selectedModule, paperId]);
 
   // Pre-build a Set of all paper IDs in the course for O(1) lookups
   const coursePaperIds = useMemo(() => {
@@ -234,15 +232,10 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
     const map: Record<string, { read: number; total: number }> = {};
     if (!courseDetail) return map;
     for (const mod of courseDetail.modules) {
-      let total = 0;
+      const ids = new Set(mod.topics.flatMap(topic => topic.papers.map(paper => paper.id)));
       let read = 0;
-      for (const topic of mod.topics) {
-        for (const paper of topic.papers) {
-          total++;
-          if (readPapers.has(paper.id)) read++;
-        }
-      }
-      map[mod.id] = { read, total };
+      for (const id of ids) if (readPapers.has(id)) read++;
+      map[mod.id] = { read, total: ids.size };
     }
     return map;
   }, [courseDetail, readPapers]);
@@ -276,6 +269,7 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
   const handleDelete = useCallback(async (courseId: string) => {
     try {
       await deleteCurriculum(courseId);
+      forgetSelection(courseId);
       setCourses((prev) => prev.filter((c) => c.id !== courseId));
       setNotice('커리큘럼을 삭제했습니다.');
       return true;
@@ -333,14 +327,43 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
   }, [loadCourses]);
 
   // ── Deep Review & Bookmark integration ──
-  const [reviewingPaperIds, setReviewingPaperIds] = useState<Set<string>>(new Set());
-  const [reviewingModuleId, setReviewingModuleId] = useState<string | null>(null);
+  const [savedReviews, setSavedReviews] = useState(rememberedReviews);
+  const [reviewIndex, setReviewIndex] = useState<'loading' | 'ready' | 'failed'>(() =>
+    hasAccount() ? 'loading' : 'ready');
+  const [reviewIndexRequest, setReviewIndexRequest] = useState(0);
+  const retryReviewIndex = () => {
+    setReviewIndex('loading');
+    setReviewIndexRequest(key => key + 1);
+  };
+  useEffect(() => {
+    if (!hasAccount()) return;
+    const controller = new AbortController();
+    getBookmarks(controller.signal, true).then(({ bookmarks }: { bookmarks: Bookmark[] }) => {
+      if (controller.signal.aborted) return;
+      const index = new Map<string, string>();
+      for (const row of [...bookmarks].sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))) {
+        const origin = row.curriculum_origin;
+        if (!origin?.course || !row.session_id || !row.id) continue;
+        const key = savedReviewKey(origin.course, origin.module ?? null, origin.paper ?? null);
+        if (!index.has(key)) index.set(key, row.id);
+      }
+      rememberReviews(index);
+      setSavedReviews(index);
+      setReviewIndex('ready');
+    }).catch(() => {
+      if (!controller.signal.aborted) setReviewIndex('failed');
+    });
+    return () => controller.abort();
+  }, [reviewIndexRequest]);
+
+  const [reviewTarget, setReviewTarget] = useState<string | null>(null);
+  const [requesting, setRequesting] = useState(false);
   type SaveInput = Parameters<typeof saveBookmark>[0];
   const reviewInput = useRef<Omit<SaveInput, 'session_id' | 'report_markdown'> | null>(null);
   const pendingSave = useRef<SaveInput | null>(null);
   const saving = useRef(false);
   const starting = useRef(false);
-  const [saveNotice, setSaveNotice] = useState<{ status: 'saving' | 'saved' | 'failed' | 'startError'; id?: string } | null>(null);
+  const [saveNotice, setSaveNotice] = useState<{ status: NonNullable<ReviewState['saveStatus']>; id?: string } | null>(null);
 
   const saveReport = useCallback(async () => {
     const input = pendingSave.current;
@@ -350,15 +373,22 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
     try {
       const result = await saveBookmark(input);
       if (!result?.id) throw new Error('Missing saved record');
+      const origin = input.curriculum_origin;
+      if (origin) {
+        const key = savedReviewKey(origin.course, origin.module ?? null, origin.paper ?? null);
+        const updated = new Map(savedReviews).set(key, result.id);
+        rememberReviews(updated);
+        setSavedReviews(updated);
+      }
       pendingSave.current = null;
       setSaveNotice({ status: 'saved', id: result.id });
     } catch {
       setSaveNotice({ status: 'failed' });
     } finally { saving.current = false; }
-  }, []);
+  }, [savedReviews]);
 
   const {
-    reviewStatus, reviewProgress, startReview: startReviewHook, resetReview,
+    reviewStatus, reviewProgress, startReview: startReviewHook, resetReview, retryReport,
   } = useDeepReview({
     autoResetDelay: 0,
     onCompleted: (sessionId, reportMarkdown) => {
@@ -367,30 +397,38 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
       pendingSave.current = { ...source, session_id: sessionId, report_markdown: reportMarkdown };
       void saveReport();
     },
+    onReportError: () => setSaveNotice({ status: 'reportError' }),
     onFailed: () => setSaveNotice({ status: 'startError' }),
     onStatusError: status => {
       if (![401, 403, 404].includes(status)) return false;
+      resetReview();
       setSaveNotice({ status: 'startError' });
       return true;
     },
   });
+  const retryCompletedReport = () => {
+    if (saveNotice?.status !== 'reportError') return;
+    setSaveNotice({ status: 'reading' });
+    retryReport();
+  };
+
   const dismissReview = () => {
-    if (saving.current) return;
-    pendingSave.current = null;
+    if (pendingSave.current || saving.current || (reviewStatus === 'processing' || reviewStatus === 'reading')) return;
     setSaveNotice(null);
-    setReviewingPaperIds(new Set());
-    setReviewingModuleId(null);
+    setReviewTarget(null);
     resetReview();
   };
 
-  const beginReview = useCallback(async (input: CurriculumPaper[], moduleId: string | null) => {
+  const beginReview = useCallback(async (input: CurriculumPaper[], moduleId: string | null, rerun: boolean) => {
     const papers = [...new Map(input.map(p => [p.id, p])).values()];
     // Capture the course and original paper ids before the user can move to a different lesson.
-    if (!papers.length || starting.current || reviewStatus === 'processing' || pendingSave.current) return;
+    if (!courseDetail || !papers.length || starting.current || (reviewStatus === 'processing' || reviewStatus === 'reading') || pendingSave.current) return;
+    const target = savedReviewKey(courseDetail.id, moduleId || selectedModuleId, moduleId ? null : papers[0].id);
+    if (reviewIndex !== 'ready' || saveNotice?.status === 'reportError' || (savedReviews.has(target) && !rerun)) return;
     starting.current = true;
+    setRequesting(true);
     setSaveNotice(null);
-    setReviewingPaperIds(new Set(papers.map(p => p.id)));
-    setReviewingModuleId(moduleId);
+    setReviewTarget(target);
     const metadata = papers.map(paper => ({
       doc_id: paper.id, title: paper.title, authors: paper.authors, year: paper.year, venue: paper.venue,
       doi: paper.doi || undefined, arxiv_id: paper.arxiv_id || undefined,
@@ -411,15 +449,29 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
       startReviewHook(result.session_id);
     } catch {
       setSaveNotice({ status: 'startError' });
-      setReviewingModuleId(null);
-      setReviewingPaperIds(new Set());
-    } finally { starting.current = false; }
-  }, [reviewStatus, startReviewHook, courseDetail, selectedModuleId]);
+    } finally {
+      starting.current = false;
+      setRequesting(false);
+    }
+  }, [reviewStatus, startReviewHook, courseDetail, selectedModuleId, savedReviews, reviewIndex, saveNotice]);
 
-  const handleDeepReviewPaper = (paper: CurriculumPaper) => beginReview([paper], null);
-  const handleDeepReviewModule = (moduleId: string) => {
+  const handleDeepReviewPaper = (paper: CurriculumPaper, rerun = false) => beginReview([paper], null, rerun);
+  const handleDeepReviewModule = (moduleId: string, rerun = false) => {
     const module = courseDetail?.modules.find(item => item.id === moduleId);
-    if (module) return beginReview(module.topics.flatMap(topic => topic.papers), moduleId);
+    if (module) return beginReview(module.topics.flatMap(topic => topic.papers), moduleId, rerun);
+  };
+
+  const reviewFor = (paper: string | null) => {
+    const target = savedReviewKey(selectedCourseId ?? '', selectedModuleId, paper);
+    const active = target === reviewTarget;
+    const running = requesting || (reviewStatus === 'processing' || reviewStatus === 'reading');
+    return {
+      savedId: savedReviews.get(target),
+      running: active && running,
+      blocked: reviewIndex !== 'ready' || saveNotice?.status === 'reportError' || running || saveNotice?.status === 'saving' || saveNotice?.status === 'failed',
+      saveStatus: active ? saveNotice?.status : undefined,
+      onSave: saveReport,
+    };
   };
 
   // Polling is now handled by useDeepReview hook
@@ -484,8 +536,10 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
     saveReport,
     dismissReview,
     reviewProgress,
-    reviewingPaperIds,
-    reviewingModuleId,
+    reviewIndex,
+    retryReviewIndex,
+    retryCompletedReport,
+    reviewFor,
     handleSelectCourse,
     handleToggleRead,
     handleSearchPaper,

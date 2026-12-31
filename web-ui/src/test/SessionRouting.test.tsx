@@ -55,7 +55,7 @@ describe('session and routing', () => {
     localStorage.setItem('access_token', 'expired');
     vi.mocked(verifyToken).mockRejectedValue(rejection(401));
     open('/curriculum?course=cs224w');
-    expect(await screen.findByRole('heading', { name: '로그인이 필요해요' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '로그인하면 이어서 볼 수 있어요' })).toBeInTheDocument();
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     expect(localStorage.getItem('access_token')).toBeNull();
     fireEvent.click(screen.getByText('probe login'));

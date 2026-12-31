@@ -4,7 +4,7 @@ import './MyPage.css';
 import { useBookmarks } from '../hooks/useBookmarks';
 import { useHighlights } from '../hooks/useHighlights';
 import { useExploration } from '../hooks/useExploration';
-import { createShareLink, revokeShareLink } from '../api/client';
+import { createShareLink, revokeShareLink, type ConfirmedShare } from '../api/client';
 import { createConversation } from '../api/conversations';
 import type { Bookmark } from './mypage/types';
 import HomeSidebar from './home/HomeSidebar';
@@ -108,19 +108,15 @@ function MyPage() {
   // direct projection of the selected bookmark instead of synchronized state.
   const shareInfo = bm.bookmarkDetail?.share ?? null;
 
-  const handleCreateShare = useCallback(async () => {
+  const handleCreateShare = useCallback(async (settings: ConfirmedShare) => {
     if (!bm.selectedBookmark || shareLoading) return;
     setShareLoading(true);
-    bm.setActionError('');
     try {
-      const info = await createShareLink(bm.selectedBookmark.id);
+      const info = await createShareLink(bm.selectedBookmark.id, settings);
       bm.setBookmarkDetail((prev: any) => prev?.id === bm.selectedBookmark?.id ? { ...prev, share: info } : prev);
       bm.setBookmarks((prev: Bookmark[]) => prev.map(b =>
         b.id === bm.selectedBookmark!.id ? { ...b, has_share: true } : b
       ));
-    } catch (error) {
-      console.error('Failed to create share link:', error);
-      bm.setActionError('공유 링크를 만들지 못했습니다. 잠시 후 다시 시도해 주세요.');
     } finally {
       setShareLoading(false);
     }
@@ -148,7 +144,6 @@ function MyPage() {
   const handleRevokeShare = useCallback(async () => {
     if (!bm.selectedBookmark || shareLoading) return;
     setShareLoading(true);
-    bm.setActionError('');
     try {
       await revokeShareLink(bm.selectedBookmark.id);
       bm.setBookmarkDetail((prev: any) => {
@@ -160,9 +155,6 @@ function MyPage() {
       bm.setBookmarks((prev: Bookmark[]) => prev.map(b =>
         b.id === bm.selectedBookmark!.id ? { ...b, has_share: false } : b
       ));
-    } catch (error) {
-      console.error('Failed to revoke share link:', error);
-      bm.setActionError('공유를 해제하지 못했습니다. 링크가 아직 열려 있습니다. 잠시 후 다시 시도해 주세요.');
     } finally {
       setShareLoading(false);
     }
@@ -201,7 +193,7 @@ function MyPage() {
 
         {unbookmarkedReview ? (
           <div className="mypage-direct-review">
-            <ReviewTab key={unbookmarkedReview} sessionId={unbookmarkedReview} title="딥리뷰"
+            <ReviewTab standalone key={unbookmarkedReview} sessionId={unbookmarkedReview} title="딥리뷰"
               onReplacement={sessionId => navigate('/mypage?review=' + encodeURIComponent(sessionId),
                 { replace: true, state: location.state })} />
           </div>
@@ -222,6 +214,11 @@ function MyPage() {
           </div>
         ) : (
           <ReportViewer
+          key={bm.selectedBookmark?.id}
+          reviewSessionId={bm.selectedBookmark?.session_id}
+          reviewTitle={bm.selectedBookmark?.title}
+          onReviewReplacement={sessionId => navigate('/mypage?review=' + encodeURIComponent(sessionId),
+            { replace: true, state: location.state })}
           bookmarkDetail={bm.bookmarkDetail}
           loadingDetail={bm.loadingDetail}
           reportScrollRef={reportScrollRef}
@@ -240,6 +237,8 @@ function MyPage() {
           notesCollapsed={hl.notesCollapsed}
           setNotesCollapsed={hl.setNotesCollapsed}
           saveStatus={hl.saveStatus}
+          highlightStatus={hl.highlightStatus}
+          onRetryHighlights={hl.retryHighlights}
           autoHighlighting={hl.autoHighlighting}
           onSaveNotes={hl.handleSaveNotes}
           onAutoHighlight={hl.handleAutoHighlight}

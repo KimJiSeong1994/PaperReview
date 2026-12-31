@@ -726,6 +726,11 @@
   position: fixed;
   z-index: 80;
   display: flex;
+  flex-wrap: wrap;
+  width: min(296px, calc(100vw - 24px));
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: space-between;
   gap: 4px;
   padding: 5px;
   border: 1px solid var(--wov-15);
@@ -734,8 +739,79 @@
   box-shadow: 0 8px 24px rgba(0, 0, 0, .28);
 }
 
+.paper-viewer-selection-actions > span {
+  flex-basis: 100%;
+  margin: 4px 8px 0;
+  color: var(--text-muted);
+  line-height: 1.5;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.paper-viewer-excerpt {
+  box-sizing: border-box;
+  width: min(530px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: clamp(16px, 4vw, 24px);
+  border-radius: 16px;
+  border: 1px solid var(--wov-15);
+  background: var(--bg-elev);
+  color: var(--text);
+  overflow: auto;
+  box-shadow: 0 20px 60px rgb(0 0 0 / 18%);
+}
+
+.paper-viewer-excerpt::backdrop { background: rgb(12 16 32 / 43%); }
+.paper-viewer-excerpt h2 { margin: 0; font-size: 19px; }
+.paper-viewer-excerpt p { font-size: 14px; line-height: 1.6; color: var(--text-muted); }
+.paper-viewer-excerpt textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: min(220px, 32dvh);
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--wov-15);
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.65;
+  resize: vertical;
+}
+.paper-viewer-excerpt-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.paper-viewer-excerpt-buttons:last-child { justify-content: flex-end; }
+.paper-viewer-excerpt-buttons button {
+  min-height: 42px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--wov-15);
+  color: var(--text);
+  background: var(--wov-04);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.paper-viewer-excerpt-buttons button.is-primary {
+  color: white;
+  background: #4f46c8;
+  font-weight: 600;
+}
+.paper-viewer-excerpt-buttons button:disabled { opacity: .5; cursor: default; }
+.paper-viewer-excerpt :is(button, textarea):focus-visible {
+  outline: 2px solid var(--indigo);
+  outline-offset: 2px;
+}
+
 .paper-viewer-selection-actions button {
-  min-height: 36px;
+  flex-grow: 1;
+  min-height: 44px;
   padding: 6px 10px;
   border: 0;
   border-radius: 7px;
