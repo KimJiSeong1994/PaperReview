@@ -170,14 +170,9 @@ def _funnel_counts(
     return [row[f"s{i}"] or 0 for i in range(len(steps))]
 
 
-def _blog_counts(
-    conn: sqlite3.Connection, start_utc: str, end_utc: str, mode: str
-) -> list[int]:
-    """Require the same article and mode through login. Count a tab once per step."""
-    # Row id breaks ties in the second-resolution clock. A previous home or sample
-    # conversation must neither convert nor disqualify a later blog visit.
-    row = conn.execute(
-        """
+# An action must follow exposure in the same tab, article and reading mode.
+# Insertion order breaks ties for events received within the same second.
+_BLOG_STEPS = """
         WITH events AS (
             SELECT session_id, id, event_name, json_extract(payload, '$.blog_slug') AS slug
             FROM app_analytics_events
@@ -191,16 +186,35 @@ def _blog_counts(
         ), clicks AS (
             SELECT session_id, slug, min(id) AS first_click FROM reads JOIN events USING(session_id, slug)
             WHERE event_name = 'blog_question_click' AND id > first_read GROUP BY session_id, slug
+        ), starts AS (
+            SELECT DISTINCT session_id, slug FROM clicks JOIN events USING(session_id, slug)
+            WHERE event_name = 'conversation_start' AND id > first_click
         )
+"""
+
+
+def blog_counts_by_article(conn: sqlite3.Connection, start_utc: str, end_utc: str, mode: str):
+    return conn.execute(
+        _BLOG_STEPS + """
+        SELECT slug, count(*) AS reads, count(clicks.first_click) AS clicks,
+               count(starts.session_id) AS starts
+        FROM reads LEFT JOIN clicks USING (session_id, slug)
+        LEFT JOIN starts USING (session_id, slug) GROUP BY slug
+        """, (start_utc, end_utc, mode),
+    ).fetchall()
+
+
+def _blog_counts(
+    conn: sqlite3.Connection, start_utc: str, end_utc: str, mode: str
+) -> list[int]:
+    # A tab that opened multiple articles counts once in the existing site-wide funnel.
+    return list(conn.execute(
+        _BLOG_STEPS + """
         SELECT (SELECT count(DISTINCT session_id) FROM reads),
                (SELECT count(DISTINCT session_id) FROM clicks),
-               count(DISTINCT session_id)
-        FROM clicks JOIN events USING(session_id, slug)
-        WHERE event_name = 'conversation_start' AND id > first_click
-        """,
-        (start_utc, end_utc, mode),
-    ).fetchone()
-    return list(row)
+               (SELECT count(DISTINCT session_id) FROM starts)
+        """, (start_utc, end_utc, mode),
+    ).fetchone())
 
 
 def build_funnel_report(

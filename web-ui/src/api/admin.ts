@@ -542,3 +542,53 @@ export interface ModelEvaluations {
 }
 export const fetchModelEvaluations = (signal?: AbortSignal) =>
   api.get<ModelEvaluations>('/api/admin/evaluations', { signal });
+
+export type SearchProvider = 'google' | 'google_ai' | 'bing_ai' | 'naver';
+export type ReadingMode = 'easy' | 'deep';
+export interface ArticleSessions { reads: number; clicks: number; starts: number }
+export interface PagePerformance {
+  clicks?: number;
+  impressions?: number;
+  position?: number | null;
+  citations?: number;
+}
+export interface SearchArticle {
+  slug: string;
+  title: string;
+  pilot: boolean;
+  published: string;
+  reading: Partial<Record<ReadingMode, ArticleSessions>>;
+  sources: Partial<Record<SearchProvider, PagePerformance & {
+    pages: (PagePerformance & { mode: ReadingMode })[];
+  }>>;
+}
+export interface SearchGrowth {
+  window: { days: AdminWindowDays; start: string; end: string };
+  first_read: string | null;
+  ga4_state: AdminVisitsReport['ga4']['state'];
+  logs: {
+    days: number | null; last_at: string | null;
+    ai_hits: number | null; sources: { source: string; hits: number }[];
+    search: { channel: string; hits: number }[];
+    verified_hits: number | null; errors: number | null; partial: boolean;
+  } | null;
+  sources: Record<SearchProvider, (PagePerformance & {
+    start: string; end: string; stale: boolean; imported_at: string; urls: number; delta: number | null;
+  }) | null>;
+  articles: SearchArticle[];
+  links: { slug: string; target: string; tags: string[]; reverse_link: boolean }[];
+  opportunities: (PagePerformance & {
+    slug: string; mode: ReadingMode; reason: 'low_ctr' | 'near_top' | 'no_question'; reads?: number;
+  })[];
+}
+export interface SearchImport {
+  provider: SearchProvider; days: AdminWindowDays; end: string; csv_text: string; preview: boolean;
+}
+export interface ImportReceipt {
+  count: number; skipped: number; replaces: boolean; saved: boolean; start: string; end: string;
+}
+
+export const fetchSearchGrowth = (days: AdminWindowDays, signal: AbortSignal) =>
+  api.get<SearchGrowth>('/api/admin/analytics/search-growth', { params: { days }, signal });
+export const importSearchPages = (data: SearchImport) =>
+  api.post<ImportReceipt>('/api/admin/analytics/search-growth/import', data);

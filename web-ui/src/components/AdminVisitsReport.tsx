@@ -12,6 +12,7 @@ import type { SampleSummary } from '../types';
 import { useBlock } from './adminShared';
 import { AdminTabHeader, BlockError } from './AdminUi';
 import AdminGrowthReport from './AdminGrowthReport';
+import AdminSearchReport from './AdminSearchReport';
 import './AdminGrowth.css';
 
 const Plot = lazy(() => import('../PlotlyChart'));
@@ -46,8 +47,8 @@ const EVENT_LABELS: Record<string, string> = {
   poster_generate_fail: '포스터 생성 실패',
 };
 const SAMPLE_FUNNEL_ID = 'sample_to_conversation';
-type GrowthView = 'accounts' | 'research' | 'visits' | 'external';
-type DetailFocus = Exclude<GrowthView, 'accounts'>;
+type GrowthView = 'accounts' | 'research' | 'visits' | 'external' | 'search';
+type DetailFocus = Exclude<GrowthView, 'accounts' | 'search'>;
 
 const GA4_STATE_COPY: Record<VisitsReportData['ga4']['state'], string> = {
   connected: '동기화는 정상이며 선택 기간의 채널 데이터를 표시합니다.',
@@ -929,6 +930,7 @@ const GROWTH_VIEWS: { id: GrowthView; label: string }[] = [
   { id: 'research', label: '연구 전환' },
   { id: 'visits', label: '방문·이용' },
   { id: 'external', label: '외부 유입·AI' },
+  { id: 'search', label: '검색 성과' },
 ];
 
 function viewFromLocation(search: string, hash: string): GrowthView {
@@ -944,7 +946,7 @@ export default function AdminVisitsReport({ days, onDays }: { days: AdminWindowD
   const select = (next: GrowthView) => {
     navigate({ pathname: location.pathname, search: location.search, hash: `#${next}` });
   };
-  const detailFocus: DetailFocus | null = view === 'accounts' ? null : view;
+  const detailFocus: DetailFocus | null = view === 'accounts' || view === 'search' ? null : view;
   return <div className="admin-tabstack admin-growth-shell">
     <article className="admin-dashboard visits-report admin-tabview growth-selector" aria-labelledby="admin-growth-title">
       <AdminTabHeader id="admin-growth-title" title="성장" days={days} onDays={onDays} />
@@ -958,6 +960,7 @@ export default function AdminVisitsReport({ days, onDays }: { days: AdminWindowD
     {view === 'accounts' && <div className="visits-report">
       <AdminGrowthReport days={days} />
     </div>}
+    {view === 'search' && <AdminSearchReport days={days} key={days} />}
     {detailFocus && <VisitsDetails days={days} focus={detailFocus} />}
   </div>;
 }

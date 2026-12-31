@@ -9,12 +9,17 @@ parameter validation, and shaping the two sources into one response.
 from __future__ import annotations
 
 import asyncio
+import csv
+import datetime as dt
 import logging
 import os
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from pydantic import BaseModel, Field
+
+from src.analytics.search_growth import build_search_growth, catalog, parse_export, save_export
 from routers.deps.auth import get_admin_user
 from src.analytics.crawler_logs import build_crawler_report
 from src.analytics.visits_report import build_visits_report
@@ -101,3 +106,62 @@ async def admin_mcp_usage_report(
         days=days,
         include_internal=include_internal,
     )
+
+
+def _published_reviews() -> dict:
+    from routers.blog import _load_posts, _posts_lock
+    with _posts_lock:
+        reviews = catalog(_load_posts())
+    if not reviews:
+        raise HTTPException(status_code=503, detail="공개 논문 리뷰 목록을 불러올 수 없습니다.")
+    return reviews
+
+
+def _search_growth(days: int) -> dict:
+    report = build_search_growth(_analytics_db_path(), days, _published_reviews())
+    try:
+        log = build_crawler_report(days=days)
+        if log.get("available"):
+            report["logs"] = {
+                "days": log.get("log_window", {}).get("observed_days"),
+                "last_at": log.get("log_window", {}).get("last_at"),
+                "ai_hits": log.get("ai_referral_hits"),
+                "sources": log.get("ai_referral_sources", []),
+                "search": [row for row in log.get("channels", [])
+                           if row["channel"] in {"Google", "Naver", "Bing", "DuckDuckGo"}],
+                "verified_hits": log.get("verified_indexing_hits"),
+                "errors": log.get("verified_content_errors"),
+                "partial": bool(log.get("verification_failures")),
+            }
+    except Exception:
+        logger.exception("Search report access logs unavailable")
+    report.setdefault("logs", None)
+    return report
+
+
+@router.get("/search-growth")
+async def admin_search_growth(days: int = Query(28), admin: str = Depends(get_admin_user)) -> dict:
+    if days not in _ALLOWED_WINDOWS:
+        raise HTTPException(status_code=400, detail="days must be one of 7, 28, 90")
+    return await asyncio.to_thread(_search_growth, days)
+
+
+class SearchExport(BaseModel):
+    provider: str
+    days: int
+    end: dt.date
+    csv_text: str = Field(min_length=1, max_length=1_000_000)
+    preview: bool = True
+
+
+@router.post("/search-growth/import")
+def import_search_export(upload: SearchExport, admin: str = Depends(get_admin_user)) -> dict:
+    try:
+        rows, skipped = parse_export(upload.csv_text, upload.provider, _published_reviews())
+        receipt = save_export(_analytics_db_path(), upload.provider, upload.days, upload.end, rows,
+                              preview=upload.preview)
+        return {**receipt, "skipped": skipped}
+    except csv.Error as exc:
+        raise HTTPException(status_code=400, detail="UTF-8 CSV 형식을 확인하세요.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
