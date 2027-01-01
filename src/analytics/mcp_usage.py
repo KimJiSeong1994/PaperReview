@@ -39,6 +39,7 @@ TOOL_NAMES = frozenset(
         "get_research_project",
         "get_project_workspace",
         "get_project_proposals",
+        "get_project_experiments",
         "record_research_decision",
         "query_project_evidence",
         "propose_project_experiment",

@@ -1,3 +1,4 @@
+import { readFile } from '../../utils/researchInputs';
 import { useState } from 'react';
 import type { Replay, ReplayInput } from '../../api/researchAgent';
 import type { Notebook } from '../../api/projectWorkspace';
@@ -26,15 +27,6 @@ function SampleFiles() {
       <Mark name="save" size={15} /> {fileLabels[key]} 예시
     </a>)}</div>
   </details>;
-}
-
-async function readFile(file: File) {
-  if (!file.size || file.size > 1_048_576) throw new Error('파일당 1 MiB 이내의 내용이 있는 파일을 선택하세요.');
-  try {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer());
-  } catch {
-    throw new Error('파일을 UTF-8 형식으로 저장한 뒤 다시 선택하세요.');
-  }
 }
 
 export function ReplayForm({ book, blocked, submit }: {

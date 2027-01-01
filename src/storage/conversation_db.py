@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 
+from .research_runs import SCHEMA as RUN_SCHEMA
+
 logger = logging.getLogger(__name__)
 
 _SCHEMA = """
@@ -228,7 +230,7 @@ class ConversationDB:
         with self._lock:
             conn = self._connect()
             try:
-                conn.executescript(_SCHEMA)
+                conn.executescript(_SCHEMA + RUN_SCHEMA)
                 # ponytail: assumes a single server process owns the DB; a turn
                 # still `running` at startup was cut off by a restart. Move to
                 # a heartbeat column if the server ever runs multiple workers.

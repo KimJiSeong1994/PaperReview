@@ -250,6 +250,7 @@ async def lifespan(app: FastAPI):
         logger.exception("failed to register main loop with event bus")
 
     document_purge = None
+    research_worker = None
     try:
         # Notify IndexNow (Bing/Yandex/…) of public URLs on startup/deploy so
         # git-based blog edits get picked up without an API call.
@@ -268,9 +269,16 @@ async def lifespan(app: FastAPI):
             daemon=True,
         )
         warmup_thread.start()
+        from routers.research_runs import run_worker
+
         document_purge = asyncio.create_task(_purge_expired_documents())
+        app.state.research_wake = asyncio.Event()
+        research_worker = asyncio.create_task(run_worker(app.state.research_wake))
         yield
     finally:
+        if research_worker is not None:
+            research_worker.cancel()
+            await asyncio.gather(research_worker, return_exceptions=True)
         if document_purge is not None:
             document_purge.cancel()
         await drain_measurements()
@@ -431,6 +439,7 @@ _API_CAPABILITIES: list[str] = [
     "research_projects",
     "project_evidence",
     "research_agent",
+    "research_search",
 ]
 
 

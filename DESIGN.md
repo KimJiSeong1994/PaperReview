@@ -55,6 +55,10 @@ When the reader chooses to draft an experiment, preview the conditions before ed
 
 The fourth notebook task keeps proposals and approved work distinct. Reuse the evidence rail for new reviews, file-based evaluation and recent proposals. On narrow screens put the actions above the detail and collapse the archive. Keep the source pair and status beside the numeric result. Mark external model review as opt-in and explain which fields leave the server. Show file checks, overall and group accuracy, and p95 latency separately. Approval is explicit and preserves existing observations. A review may suggest an experiment even when a direct comparison is held.
 
+### Bounded routing experiments
+
+Use the agent tab's third action for offline threshold search. Preview the exact input versions, candidate limits, time and row budget before starting. Keep exploration history separate from the locked confirmation sample. Show why each threshold was tried, the observed change and any breached guardrail. Always label simulated latency as an estimate. Use persistent controls for pause, resume, stop and the final manual decision. Never apply a policy to production from this view.
+
 ## Admin operations
 
 The six destinations in `web-ui/src/components/AdminPage.tsx` share a grouped, collapsible navigation rail and a compact mobile menu. Show one title per view. Keep the period and refresh action beside it and use underlined navigation for sections within a view. Place comparable figures in a single row with dividers. Use the indigo activity chart and quiet white panels from `AdminConsole.css` and `AdminOverviewTab.css`. Show the underlying counts with percentages and make the day inspector available to keyboard and touch users. Open an account’s row before showing role and deletion actions. Keep active navigation, the most recent successful snapshot and the selected KST window legible. Reports retain their light reading surface in both themes. At 320px the menu stays visible and only wide tables scroll sideways. Use native dialogs and explicit confirmation for account changes.

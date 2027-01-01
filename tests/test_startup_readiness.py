@@ -220,3 +220,30 @@ async def test_stalled_optional_warmup_does_not_hold_process_shutdown(
         release.set()
         for thread in threads:
             thread.join(timeout=1)
+
+
+@pytest.mark.asyncio
+async def test_approved_research_continues_without_browser_polling(startup, client, auth_headers, monkeypatch):
+    from routers.deps.storage import _get_conversation_db
+    from tests.test_research_runs import PROJECTS, _act, _draft, _read
+
+    monkeypatch.setattr(server, "_initialize_account_authority", lambda: None)
+    project = await client.post(PROJECTS, headers=auth_headers, json={"name": "Recovery"})
+    url = f"{PROJECTS}/{project.json()['id']}/workspace"
+    draft = await _draft(client, auth_headers, url, max_candidates=1)
+    await _act(client, auth_headers, url, draft, "start")
+
+    async def wait_for_completion():
+        while True:
+            row, = _get_conversation_db()._read("SELECT status FROM research_runs WHERE id=?", (draft["id"],))
+            if row["status"] == "completed":
+                return
+            await asyncio.sleep(0.05)
+
+    # The job predates this application lifespan and there is no active HTTP client request.
+    async with server.lifespan(server.app):
+        await asyncio.wait_for(wait_for_completion(), timeout=8)
+    finished = await _read(client, auth_headers, url, draft)
+    assert len(finished["details"]["trials"]) == 1
+    assert finished["details"]["confirmation"] is not None
+    assert not finished["details"]["recorded"]

@@ -30,6 +30,7 @@ from .deps import limiter, _JWT_SECRET, _JWT_ALGORITHM
 from .research_projects import router as project_router
 from .project_workspace import router as workspace_router
 from .research_agent import router as research_agent_router
+from .research_runs import router as research_runs_router
 from .deps import user_deletion
 from .deps.storage import _get_user_db, review_sessions, list_persisted_review_sessions, review_sessions_lock
 from starlette.concurrency import run_in_threadpool
@@ -78,6 +79,7 @@ router = APIRouter(prefix="/api/me", tags=["me"])
 router.include_router(project_router)
 router.include_router(workspace_router)
 router.include_router(research_agent_router)
+router.include_router(research_runs_router)
 
 
 # ── Endpoint ──────────────────────────────────────────────────────────

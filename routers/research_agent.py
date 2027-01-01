@@ -6,6 +6,9 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
 from app.assistant.research_comparison import inspect_pair
@@ -17,7 +20,27 @@ from .deps.storage import _get_conversation_db
 from .project_workspace import CONFLICT, EvidenceKey, Experiment, Gain, _private, _render, _state
 from .research_projects import Label, Principal
 
-router = APIRouter(prefix="/research-projects/{project_id}/workspace/agent", tags=["research-projects"])
+
+class PrivateAgentRoute(APIRoute):
+    """Never reflect the submitted dataset in FastAPI's validation input."""
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def handle(request):
+            try:
+                return await handler(request)
+            except RequestValidationError:
+                return JSONResponse({"detail": "요청 항목, 파일 크기와 숫자 형식을 확인하세요."}, status_code=422,
+                                    headers={"Cache-Control": "private, no-store"})
+            except HTTPException as exc:
+                exc.headers = {**(exc.headers or {}), "Cache-Control": "private, no-store"}
+                raise
+
+        return handle
+
+
+router = APIRouter(prefix="/research-projects/{project_id}/workspace/agent", tags=["research-projects"],
+                   route_class=PrivateAgentRoute)
 
 
 class Versioned(BaseModel):
