@@ -3,8 +3,8 @@
   --trial-ink: var(--ws-ink);
   --trial-active: var(--ws-accent);
   display: grid;
-  grid-template-columns: clamp(162px, 16vw, 204px) minmax(0, 1fr);
-  gap: clamp(24px, 4vw, 56px);
+  grid-template-columns: clamp(155px, 15vw, 190px) minmax(0, 1fr);
+  gap: clamp(24px, 3.3vw, 46px);
   border-top: var(--home-line);
   font-size: 14px;
   line-height: 1.65;
@@ -22,16 +22,16 @@
 .lab-page .trial-nav button:hover { background: var(--ws-soft); }
 .lab-page .trial-nav button[aria-pressed=true] { color: var(--trial-active); font-weight: 680; background: var(--ws-wash); }
 .lab-page .trial-nav button[aria-pressed=true]::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-left: auto; }
-.trial-work { padding: 29px 0 15px; min-width: 0; max-width: 726px; color: var(--ws-body); }
+.trial-work { padding: 29px 0 15px; min-width: 0; max-width: 792px; color: var(--ws-body); }
 .trial-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin-bottom: 18px; }
 .trial-top span { color: var(--trial-active); font-size: 13px; font-weight: 690; }
 .trial-top small { color: var(--ws-muted); font-size: 12.5px; }
 .lab-trial .trial-work h2 { line-height: 1.4; font-size: 25px; font-weight: 730; color: var(--trial-ink); letter-spacing: -.036em; margin: 0 0 9px; }
-.trial-work h2:focus { outline: none; }
+.trial-work h2:focus-visible { outline: 2px solid var(--ws-accent); outline-offset: 4px; }
 .trial-work p { font-size: 14px; line-height: 1.75; }
 .lab-trial h3 { font-size: 16px; font-weight: 640; color: var(--ws-ink); }
 .lab-trial label { font-weight: 590; min-width: 0; }
-.trial-work .trial-picker { display: none; }
+
 .lab-trial .trial-work :where(input:not([type=checkbox],[type=radio],[type=range]), textarea, select) {
   background: var(--ws-paper); border: 1px solid var(--lab-rule); padding: 8px 10px;
   min-height: 40px; max-width: 100%; font: inherit; color: var(--ws-ink); border-radius: 6px; box-sizing: border-box;
@@ -55,75 +55,54 @@
 .trial-output { background: var(--ws-soft); padding: 13px 16px; line-height: 1.75; overflow-wrap: anywhere; }
 .trial-output strong { color: var(--ws-ink); margin-right: 8px; }
 .lab-trial [role=alert] { color: var(--ws-danger); }
-.trial-summary {
-  display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center;
-  gap: 12px; padding: 25px 0 22px; color: var(--ws-muted); font-size: 13px;
+.lab-trial .trial-work h2 { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.trial-work h2 > span { font-size: 15px; color: var(--ws-muted); font-weight: 520; padding-right: 12px; border-right: var(--home-line); }
+.lab-trial .trial-top { margin-bottom: 11px; align-items: center; min-height: 39px; }
+.trial-backup, .trial-transfer { display: flex; align-items: center; flex-wrap: wrap; }
+.trial-backup { margin-left: auto; gap: 12px; }
+.lab-trial .trial-work .trial-backup button { border: 0; color: var(--ws-accent); padding: 0 3px; }
+.lab-trial .trial-work .trial-backup button:last-child { color: var(--ws-muted); }
+.trial-transfer { gap: 8px 16px; border-top: var(--home-line); margin-top: 18px; padding-top: 16px; justify-content: space-between; }
+.trial-transfer p { font-size: 13px; color: var(--ws-muted); }
+.lab-trial .trial-transfer button { display: inline-flex; align-items: center; gap: 8px; }
+.lab-trial .trial-switch { display: none; }
+.trial-clear { background: var(--ws-paper); color: var(--ws-ink); border: var(--home-line); border-radius: 14px; padding: 22px; width: min(410px, calc(100% - 30px)); margin: auto; }
+.trial-clear::backdrop { background: #15234555; }
+.trial-clear p { margin: 12px 0 18px; }
+.trial-clear .trial-row { justify-content: flex-end; }
+.trial-clear .trial-row button:last-child { color: var(--ws-danger); }
+@media (min-width: 1001px) {
+  .lab-trial .trial-nav { position: sticky; top: 0; align-self: start; max-height: 91dvh; overflow: auto; }
 }
-.trial-summary > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 13px; }
-.trial-summary > div > span:first-child { flex-basis: 100%; font-weight: 550; }
-.trial-summary output { font-size: 33px; line-height: 1.3; letter-spacing: -.04em; color: var(--ws-ink); font-weight: 720; overflow-wrap: anywhere; }
-.trial-summary label { display: grid; gap: 3px; font-weight: 530; }
-.trial-summary label span { display: flex; align-items: center; gap: 7px; }
-.lab-trial .trial-summary input { width: 76px; padding: 5px 9px; text-align: right; font-size: 16px; }
-.lab-trial .trial-compare table { table-layout: fixed; }
-.lab-trial .trial-compare :is(td,th) { text-align: right; padding: 10px 14px; }
-.lab-trial .trial-compare th:first-child { width: 14%; text-align: left; }
-.lab-trial .trial-compare th:nth-child(2), .lab-trial .trial-compare th:nth-child(3) { width: 22%; }
-.lab-trial .trial-compare tbody th { font-size: 14px; font-weight: 500; }
-.trial-compare td label { display: inline-flex; align-items: center; gap: 5px; width: 100%; color: var(--ws-muted); font-size: 13px; }
-.lab-trial .trial-compare td input { font-size: 16px; padding: 4px 8px; min-height: 38px; min-width: 0; width: 100%; font-weight: 525; text-align: right; }
-.trial-delta { display: grid; align-items: center; grid-template-columns: 1fr minmax(64px, auto); gap: 10px; font-weight: 590; color: var(--ws-jade); }
-.trial-delta[data-loss=true] { color: var(--ws-amber); }
-.trial-delta > span { position: relative; height: 32px; }
-.trial-delta > span::before, .trial-delta > span::after { content:''; position:absolute; left:50%; }
-.trial-delta > span::before { height: 100%; top: 0; width: 1px; background: var(--lab-rule); }
-.trial-delta > span::after { top: 11px; height: 10px; width: var(--bar); background: currentColor; border-radius: 0 2px 2px 0; }
-.trial-delta[data-loss=true] > span::after { left: auto; right: 50%; border-radius: 2px 0 0 2px; }
-.lab-trial .trial-edit { margin: 6px 0 12px; gap: 2px; }
-.lab-trial .trial-edit button, .lab-trial .trial-work .trial-revert { color: var(--ws-accent); border-color: transparent; padding-inline: 6px; }
-.lab-trial .trial-edit button:nth-child(2), .lab-trial .trial-work .trial-revert { color: var(--ws-muted); }
-.trial-edit button:last-child { margin-left: auto; }
-.trial-compare .trial-bottom { justify-content: space-between; gap: 4px; margin-top: 8px; }
-.lab-trial .trial-work .trial-next {
-  display: inline-flex; align-items: center; gap: 6px; padding-inline: 6px;
-  color: var(--ws-accent); border-color: transparent;
-}
-.trial-design > label { display: flex; align-items: flex-start; padding: 15px 0; border-bottom: var(--home-line); gap: 11px; font-weight: 450; cursor: pointer; }
-.trial-design b { display: block; font-weight: 650; color: var(--ws-ink); }
-.trial-design input { width: 18px; height: 18px; flex: none; margin: 3px 0; accent-color: var(--ws-brand); }
-.trial-design .trial-output { margin: 12px 0; }
 @media (max-width: 1120px) {
   .lab-trial { grid-template-columns: 155px minmax(0,1fr); gap: 24px; }
   .lab-trial .trial-nav { padding-right: 10px; }
-  .lab-trial .trial-compare :is(td,th) { padding-inline: 8px; }
 }
 @media (max-width: 1000px) {
   .lab-trial { display: block; }
-  .trial-work { max-width: none; padding-top: 16px; }
+  .trial-work { max-width: none; padding-top: 9px; }
   .lab-trial .trial-nav { display: none; }
-  .trial-work .trial-picker { display: flex; align-items: center; gap: 12px; max-width: 100%; font-size: 13px; color: var(--ws-muted); margin-bottom: 22px; position: relative; }
-  .lab-trial .trial-work .trial-picker select { font-size: 16px; appearance: none; flex: 1; cursor: pointer; padding-right: 38px; min-height: 44px; }
-  .trial-picker svg { pointer-events: none; position: absolute; right: 12px; }
+  .lab-trial .trial-nav[data-expanded=true] { display: grid; padding: 8px 0 13px; gap: 5px; border-right: none; border-bottom: var(--home-line); }
+  .trial-nav section + section { margin-top: 0; }
+  .lab-trial .trial-nav section { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; }
+  .lab-trial .trial-nav h2 { grid-column: 1/-1; margin: 2px 4px; }
+  .lab-page .trial-nav button { justify-content: center; background: var(--ws-soft); margin: 0; font-size: 13px; min-height: 44px; padding: 5px 2px; text-align: center; }
+  .lab-page .trial-nav button[aria-pressed=true]::after { display: none; }
+  .lab-trial .trial-switch {
+    position: sticky; top: 0; z-index: 1; background: var(--ws-bg); display: flex; align-items: center; justify-content: space-between; width: 100%; border-bottom: var(--home-line); border-radius: 0; padding: 0 2px; font-size: 15px; min-height: 51px; }
+  .trial-switch span { display: flex; align-items: center; gap: 5px; color: var(--ws-accent); font-size: 13px; }
+  .trial-switch[aria-expanded=true] svg { transform: rotate(180deg); }
+  .trial-work h2 > span { display: none; }
   .lab-trial .trial-work :where(button) { min-height: 44px; }
 }
+@media (max-width: 860px) {
+  .lab-trial .trial-switch { top: 58px; }
+  .lab-page .lab-trial :is(input,textarea,select,button:not(.trial-switch),h2) { scroll-margin-block: 54px; }
+}
 @media (max-width: 610px) {
-  .trial-top { margin-bottom: 13px; }
+  .trial-backup { margin-left: 0; }
   .lab-trial .trial-work h2 { font-size: 21px; }
-  .trial-work .trial-picker { margin-bottom: 18px; }
   .lab-trial .trial-work :is(input:not([type=range],[type=checkbox],[type=radio]), textarea, select) { font-size: 16px; }
-  .trial-summary { padding: 16px 0; }
-  .trial-summary > div { display: grid; gap: 2px; }
-  .trial-summary output { font-size: 26px; }
-  .trial-summary label { font-size: 13px; }
-  .lab-trial .trial-summary input { width: 62px; }
-  .lab-trial .trial-compare :is(td,th) { padding: 7px 3px; font-size: 13px; }
-  .lab-trial .trial-compare th:first-child { width: 14%; }
-  .lab-trial .trial-compare th:nth-child(2), .lab-trial .trial-compare th:nth-child(3) { width: 30%; }
-  .lab-trial .trial-compare td input { padding-inline: 4px; min-height: 44px; }
-  .trial-delta { display: block; }
-  .trial-delta > span { display: none; }
-  .trial-compare td label { gap: 3px; }
   .lab-trial .trial-work .data-trial :is(th,td) { padding-inline: 4px; font-size: 13px; }
-  .lab-trial .trial-work .trial-edit button { padding-inline: 3px; font-size: 12.5px; }
   .trial-output { padding: 10px 12px; }
 }

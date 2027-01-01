@@ -1,3 +1,4 @@
+import { TrialSession } from '../contexts/TrialSession';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -228,4 +229,83 @@ it('keeps project tools and the example independent without losing the selected 
   expect(screen.getByRole('combobox')).toHaveValue(second.id);
   expect(screen.getByRole('button', { name: '근거 찾기' })).toBeEnabled();
   expect(saveProject).not.toHaveBeenCalled();
+});
+
+it('preserves changed work when switching to a project and only deletes it after confirmation', async () => {
+  open('?library=lab', sample.id);
+  fireEvent.click(await screen.findByRole('button', { name: '예제 열기' }));
+  const trial = await screen.findByRole('region', { name: '예제 노트' });
+  fireEvent.change(within(trial).getByLabelText('1회 제목과 초록'), { target: { value: '68' } });
+  fireEvent.click(within(trial).getByRole('button', { name: '근거 노트' }));
+  fireEvent.change(within(trial).getByRole('textbox', { name: '비교 메모' }), { target: { value: '내 판단의 근거' } });
+  fireEvent.click(screen.getByRole('button', { name: '프로젝트로 돌아가기' }));
+  expect(screen.queryByRole('region', { name: '예제 노트' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '예제 이어서 열기' }));
+  expect(screen.getByRole('textbox', { name: '비교 메모' })).toHaveValue('내 판단의 근거');
+  fireEvent.click(within(trial).getByRole('button', { name: '실험과 판단' }));
+  expect(within(trial).getByLabelText('평균 차이')).toHaveTextContent('-1%p');
+  fireEvent.click(screen.getByRole('button', { name: '임시 작업 지우기' }));
+  fireEvent.click(screen.getByRole('button', { name: '계속 편집' }));
+  expect(within(trial).getByLabelText('1회 제목과 초록')).toHaveValue('68');
+  fireEvent.click(screen.getByRole('button', { name: '임시 작업 지우기' }));
+  fireEvent.click(screen.getByRole('button', { name: '모두 지우기' }));
+  expect(screen.getByLabelText('1회 제목과 초록')).toHaveValue('77');
+  expect(saveProject).not.toHaveBeenCalled();
+});
+
+it('puts open research questions, conflicting findings and conclusions in the current project only', async () => {
+  vi.mocked(listProjects).mockResolvedValue([{ ...sample, questions: '공개 자료에도 재현되는가?', conflicts: '2차는 하락', findings: '평균 개선' }, second]);
+  open();
+  expect(await screen.findByText('공개 자료에도 재현되는가?')).toBeVisible();
+  expect(screen.getByText('2차는 하락')).toBeVisible();
+  expect(screen.getByText('평균 개선')).toBeVisible();
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: second.id } });
+  expect(screen.queryByText('공개 자료에도 재현되는가?')).toBeNull();
+  expect(screen.queryByText('2차는 하락')).toBeNull();
+});
+
+
+it('reads private progress only on request and refreshes an open summary when closing a tool', async () => {
+  const workspace = await import('../api/projectWorkspace');
+  const empty = { revision: 0, controls: '', success_criteria: '', baseline: '', comparison: [], documents: [], cards: [], decisions: [] };
+  const read = vi.spyOn(workspace, 'readWorkspace')
+    .mockResolvedValueOnce({ ...empty, hypothesis: '저장한 첫 가설' })
+    .mockResolvedValueOnce({ ...empty, hypothesis: '변경한 둘째 가설' });
+  try {
+    open();
+    const action = await screen.findByRole('button', { name: '저장한 실험·판단 보기' });
+    expect(read).not.toHaveBeenCalled();
+    fireEvent.click(action);
+    expect(await screen.findByText('저장한 첫 가설')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '실험과 판단' }));
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }));
+    expect(await screen.findByText('변경한 둘째 가설')).toBeVisible();
+    expect(screen.queryByText('저장한 첫 가설')).toBeNull();
+  } finally { read.mockRestore(); }
+});
+
+it('restores only in this login, clears on account change, and warns before reload', async () => {
+  vi.mocked(listProjects).mockResolvedValue([]);
+  function view(session: number, lab: boolean) {
+    return <MemoryRouter initialEntries={['/mypage?library=lab']}>
+      <TrialSession session={session}>{lab && <ResearchLibrary />}</TrialSession>
+    </MemoryRouter>;
+  }
+  const { rerender } = render(view(1, true));
+  const first = await screen.findByLabelText('1회 제목과 초록');
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
+  fireEvent.change(first, { target: { value: '67' } });
+  fireEvent.click(screen.getByRole('button', { name: '근거 노트' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '비교 메모' }), { target: { value: '임시 기록' } });
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
+  rerender(view(1, false));
+  rerender(view(1, true));
+  expect(await screen.findByRole('textbox', { name: '비교 메모' })).toHaveValue('임시 기록');
+  fireEvent.click(screen.getByRole('button', { name: '실험과 판단' }));
+  expect(screen.getByLabelText('1회 제목과 초록')).toHaveValue('67');
+  rerender(view(2, true));
+  expect(screen.getByLabelText('1회 제목과 초록')).toHaveValue('77');
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '근거 노트' }));
+  expect(screen.getByRole('textbox', { name: '비교 메모' })).toHaveValue('');
 });

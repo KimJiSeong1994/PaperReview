@@ -1,8 +1,11 @@
-import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from 'react';
+import { lazy, Suspense, useContext, useEffect, useRef, useState, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { Mark } from './EvidenceArt';
 import { LabIcon } from './LabIcon';
 import { ProjectDialog } from './ResearchProjects';
+import LabProjectBrief from './LabProjectBrief';
+import { TrialContext } from '../../contexts/trialContext';
+import type { TrialPlan } from './LabTrial';
 import { projectSources, type ProjectItems } from './projectSources';
 import ProjectWorkspace from './ProjectWorkspace';
 import { groups, type Tool } from './labTools';
@@ -40,7 +43,9 @@ function ProjectGoal({ name, value, title }: { name: string; value: string; titl
   </div>;
 }
 
-function Tools({ disabled, launch, preview }: { disabled: boolean; launch: (tool: Tool) => void; preview: () => void }) {
+function Tools({ disabled, launch, preview, draft }: {
+  disabled: boolean; launch: (tool: Tool) => void; preview: () => void; draft: boolean;
+}) {
   const [narrow, setNarrow] = useState(() => globalThis.matchMedia?.('(max-width: 680px)').matches ?? false);
   const [override, setOverride] = useState<boolean>();
   const compact = override ?? narrow;
@@ -53,7 +58,7 @@ function Tools({ disabled, launch, preview }: { disabled: boolean; launch: (tool
   return <section className="lab-tools" aria-labelledby="lab-tools-title">
     <div className="lab-tool-heading">
       <div className="lab-tools-title"><h2 id="lab-tools-title">연구 도구</h2>
-        {!disabled && <button type="button" onClick={preview}>예제 열기</button>}
+        {!disabled && <button type="button" onClick={preview}>{draft ? '예제 이어서 열기' : '예제 열기'}</button>}
       </div>
       <div className="lab-view" role="group" aria-label="도구 보기 방식">
         {([false, true] as const).map(short => <button type="button" key={String(short)}
@@ -78,11 +83,21 @@ function Tools({ disabled, launch, preview }: { disabled: boolean; launch: (tool
   </section>;
 }
 
-export default function ResearchLab({ projects, items, loading, incomplete, select, retry }: Props) {
+export default function ResearchLab(props: Props) {
+  const session = useContext(TrialContext);
+  return <LabBody key={session?.session} {...props} />;
+}
+
+function LabBody({ projects, items, loading, incomplete, select, retry }: Props) {
   const { projects: list, active, picker, setPicker } = projects;
-  const [editor, setEditor] = useState<'create' | 'link' | 'manage'>('manage');
+  const [editor, setEditor] = useState<'create' | 'link' | 'manage' | 'question'>('manage');
   const [opened, setOpened] = useState<Tool>();
   const [practice, setPractice] = useState(false);
+  const session = useContext(TrialContext);
+  const [dirty, setDirty] = useState(!!session?.snapshot);
+  const [generation, setGeneration] = useState(0);
+  const [pending, setPending] = useState<TrialPlan>();
+  const [transfer, setTransfer] = useState<{ projectId: string; template: TrialPlan }>();
   const trial = list?.length === 0 || (practice && !!active);
   // Only a tool reference for this visit. Never persist activity, drafts or identifiers.
   const [recent, setRecent] = useState<Map<string, Tool>>(() => new Map());
@@ -98,8 +113,21 @@ export default function ResearchLab({ projects, items, loading, incomplete, sele
     title.current?.focus();
   }
   function choose(next: typeof editor) {
+    setPending(undefined);
     setEditor(next);
     setPicker(true);
+  }
+  function usePlan(template: TrialPlan) {
+    if (active) setTransfer({ projectId: active.id, template });
+    else {
+      choose('create');
+      setPending(template);
+    }
+  }
+  function selectProject(id?: string) {
+    select(id);
+    if (id && pending) setTransfer({ projectId: id, template: pending });
+    setPending(undefined);
   }
   const newButton = <button type="button" className="lab-new" onClick={() => choose('create')}><Mark name="add" />새 프로젝트</button>;
   return <main id="main" tabIndex={-1} className="ws-library lab-page">
@@ -113,7 +141,13 @@ export default function ResearchLab({ projects, items, loading, incomplete, sele
           {newButton}
         </div>}
       </header>
-      {trial ? <Suspense fallback={<p role="status">예제 불러오는 중…</p>}><LabTrial /></Suspense> : <>
+      {(trial || dirty) && <div hidden={!trial}>
+        <Suspense fallback={<p role="status">예제 불러오는 중…</p>}>
+          <LabTrial key={generation} onDirty={() => setDirty(true)} hasProject={!!active} onPlan={usePlan}
+            onClear={() => { session?.update(); setDirty(false); setGeneration(n => n + 1); title.current?.focus(); }} />
+        </Suspense>
+      </div>}
+      {!trial && <>
       <section className="lab-project" aria-label="프로젝트 작업 공간">
         <div className="lab-intro">
           {!list ? projects.failed
@@ -147,12 +181,15 @@ export default function ResearchLab({ projects, items, loading, incomplete, sele
             </>}
         </div>
       </section>
+      {active && <LabProjectBrief key={active.id + ':' + active.revision} project={active} editing={!!opened || !!transfer} edit={() => choose('question')} />}
       {incomplete && <p role="alert" className="lab-warning">연결한 자료가 일부만 표시될 수 있습니다. <button type="button" onClick={retry}>자료 다시 불러오기</button></p>}
-      {list && <Tools disabled={!active} launch={setOpened} preview={() => showExample(true)} />}
+      {list && <Tools disabled={!active} launch={setOpened} draft={dirty} preview={() => showExample(true)} />}
       </>}
     </div>
-    {picker && <ProjectDialog state={projects} create={editor === 'create'} initialProject={editor === 'link' ? active : undefined}
-      items={items} onSelect={select} loading={loading} incomplete={incomplete} />}
+    {picker && <ProjectDialog state={projects} create={editor === 'create'} initialProject={editor === 'link' || editor === 'question' ? active : undefined} focusQuestion={editor === 'question'}
+      items={items} onSelect={selectProject} loading={loading} incomplete={incomplete} />}
+    {transfer && active && transfer.projectId === active.id && <ProjectWorkspace project={active} linked={linked}
+      start={{ tab: 2 }} template={transfer.template} close={() => setTransfer(undefined)} />}
     {opened && active && <ProjectWorkspace key={active.id} project={active} linked={linked} start={opened.start} close={() => {
       setRecent(value => new Map(value).set(active.id, opened));
       setOpened(undefined);

@@ -17,7 +17,8 @@ import ResearchAgent, { type AgentPanel } from './ResearchAgent';
 import NumericComparison from './NumericComparison';
 import ExperimentEditor, { HistoricExperiment, PlanEvidence } from './ExperimentEditor';
 import { experimentLines } from '../../utils/experimentPlan';
-import { inputError } from '../../utils/experimentMath';
+import type { TrialPlan } from './LabTrial';
+import { blankExperiment, inputError } from '../../utils/experimentMath';
 import ClaimReview from './ClaimReview';
 import { blankClaim, claimReview } from '../../utils/claimReview';
 import './ProjectWorkspace.css';
@@ -27,7 +28,7 @@ const tabs = ['자료와 질문', '근거 노트', '실험과 판단', '에이�
 const fields = Object.keys(planFields) as (keyof ExperimentPlan)[];
 type DecisionStatus = EvidenceDecision['status'];
 export type WorkspaceStart = { tab: 0 | 1 } | { tab: 2; claim?: boolean } | { tab: 3; panel: AgentPanel };
-type Props = { start?: WorkspaceStart; project: Project; linked: Material[]; close: () => void };
+type Props = { start?: WorkspaceStart; template?: TrialPlan; project: Project; linked: Material[]; close: () => void };
 
 function download(cards: EvidenceCard[], format: 'md' | 'csv', notes: boolean) {
   const value = exportEvidence(cards, format, notes);
@@ -109,7 +110,7 @@ function PlanPanel({ book, selected, edit, status, setStatus, text, setText, rev
   </section>;
 }
 
-function NotebookEditor({ start, project, linked, close, initial, documents, docsFailed, reload }: Props & {
+function NotebookEditor({ start, template, project, linked, close, initial, documents, docsFailed, reload }: Props & {
   initial: Notebook; documents: StoredDocument[]; docsFailed: boolean; reload: () => void;
 }) {
   const [uploading, setUploading] = useState(false);
@@ -117,7 +118,13 @@ function NotebookEditor({ start, project, linked, close, initial, documents, doc
   const [agentBusy, setAgentBusy] = useState(false);
   const [agentBar, setAgentBar] = useState<HTMLDivElement | null>(null);
   const [available, setAvailable] = useState(documents);
-  const [book, setBook] = useState(initial);
+  const [book, setBook] = useState<Notebook>(() => template ? {
+    ...initial, baseline: '제목만 검색', hypothesis: '초록을 포함하면 첫 결과 정답률이 높아진다.',
+    controls: '같은 질문, 정답 문헌, 논문 목록과 수집 시점으로 첫 결과만 채점한다.',
+    success_criteria: '평균 정답률 차이 ' + template.minimum + '%p 이상',
+    experiment: { ...blankExperiment(), candidate: '제목과 초록 검색', metric: '첫 결과 정답률', unit: '%',
+      direction: 'higher', minimum_gain: template.minimum, repetitions: template.repetitions },
+  } : initial);
   const [saved, setSaved] = useState(initial);
   const [tab, setTab] = useState<number>(start?.tab ?? (initial.cards.length ? 1 : 0));
   const [status, setStatus] = useState<DecisionStatus>('proposed');
@@ -128,7 +135,7 @@ function NotebookEditor({ start, project, linked, close, initial, documents, doc
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState<'close' | 'reload' | 'claim'>();
   const [error, setError] = useState('');
-  const [feedback, setFeedback] = useState('');
+  const [feedback, setFeedback] = useState(template ? '측정값을 제외한 설계 초안입니다. 검토 후 저장하세요.' : '');
   const scroll = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     // Loading removes the dialog's original focus target. Establish a destination
@@ -356,12 +363,48 @@ function NotebookEditor({ start, project, linked, close, initial, documents, doc
   </>;
 }
 
+function TemplateReview({ project, template, initial, proceed, cancel }: {
+  project: Project; template: TrialPlan; initial: Notebook; proceed: (allow: boolean) => void; cancel: () => void;
+}) {
+  const blocked = initial.experiment || fields.some(field => initial[field]?.trim());
+  const title = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => { title.current?.focus(); }, []);
+  return <section className="ew-template">
+    <h2 ref={title} tabIndex={-1} id="ew-title">실험 설계 가져오기</h2>
+    <p><b>{project.name}</b> 프로젝트에 적용할 초안입니다.</p>
+    <dl>
+      <dt>비교 방법</dt><dd>제목만 검색 → 제목과 초록 검색</dd>
+      <dt>측정 지표</dt><dd>첫 결과 정답률</dd>
+      <dt>최소 개선 폭</dt><dd>{template.minimum}%p</dd>
+      <dt>계획한 반복</dt><dd>{template.repetitions}회</dd>
+    </dl>
+    <p>예제 측정값, 원문, 메모와 판정은 옮기지 않습니다.</p>
+    {blocked ? <p role="alert">이미 작성한 설계가 있어 덮어쓸 수 없습니다.</p>
+      : <p>다음 화면에서 내용을 수정하고 근거표를 저장할 수 있습니다.</p>}
+    <div className="ew-actions">
+      <button type="button" className="ew-secondary" onClick={cancel}>취소</button>
+      <button type="button" className="ew-primary" onClick={() => proceed(!blocked)}>
+        {blocked ? '기존 설계 열기' : '빈 설계에 가져오기'}
+      </button>
+    </div>
+  </section>;
+}
+
 export default function ProjectWorkspace(props: Props) {
   const ref = useModalDialog();
   const [data, setData] = useState<{ initial: Notebook; documents: StoredDocument[]; docsFailed: boolean }>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  function reload() { setData(undefined); setFailed(false); setAttempt(n => n + 1); }
+  const [applyTemplate, setApplyTemplate] = useState<boolean>();
+  const preview = !!data && !!props.template && applyTemplate === undefined;
+  function reload() {
+    // Retrying an initial load must still show the transfer preview. A reload
+    // after editing must always return the server copy without another import.
+    if (data) setApplyTemplate(false);
+    setData(undefined);
+    setFailed(false);
+    setAttempt(n => n + 1);
+  }
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -373,8 +416,11 @@ export default function ProjectWorkspace(props: Props) {
     return () => controller.abort();
   }, [props.project.id, attempt]);
   return <dialog className="ew-shell" ref={ref} aria-labelledby="ew-title"
-    onCancel={event => { event.preventDefault(); if (!data) props.close(); }}>
-    {data ? <NotebookEditor {...props} {...data} reload={reload} /> : <div className="ew-empty">
+    onCancel={event => { event.preventDefault(); if (!data || preview) props.close(); }}>
+    {preview && data && props.template
+      ? <TemplateReview project={props.project} template={props.template} initial={data.initial}
+        proceed={setApplyTemplate} cancel={props.close} />
+      : data ? <NotebookEditor {...props} {...data} template={applyTemplate ? props.template : undefined} reload={reload} /> : <div className="ew-empty">
       <h2 id="ew-title">연구 근거표</h2>
       {failed ? <p role="alert">불러오지 못했습니다. <button type="button" onClick={reload}>다시 시도</button></p>
         : <p role="status">자료 확인 중…</p>}

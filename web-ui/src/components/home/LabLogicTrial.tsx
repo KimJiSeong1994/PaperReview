@@ -21,9 +21,10 @@ function Proposition({ label, term, change }: { label: string; term: Term; chang
   </label>;
 }
 
-export default function LabLogicTrial() {
-  const [premise, setPremise] = useState<Term>('B');
-  const [conclusion, setConclusion] = useState<Term>('A');
+export type LogicDraft = { premise: Term; conclusion: Term };
+export default function LabLogicTrial({ onDraft, initialDraft }: { initialDraft?: LogicDraft; onDraft?: (draft: LogicDraft) => void }) {
+  const [premise, setPremise] = useState<Term>(initialDraft?.premise ?? 'B');
+  const [conclusion, setConclusion] = useState<Term>(initialDraft?.conclusion ?? 'A');
   const rows = assignments.map(model => {
     const conditional = !model.A || model.B;
     const matches = conditional && model[premise];
@@ -41,8 +42,8 @@ export default function LabLogicTrial() {
   return <div className="logic-trial">
     <p>첫 전제는 “정답 논문이 1위(A)라면 5위 안에 든다(B)”입니다.</p>
     <div className="logic-terms">
-      <Proposition label="두 번째 전제" term={premise} change={setPremise} />
-      <Proposition label="결론" term={conclusion} change={setConclusion} />
+      <Proposition label="두 번째 전제" term={premise} change={value => { setPremise(value); onDraft?.({ premise: value, conclusion }); }} />
+      <Proposition label="결론" term={conclusion} change={value => { setConclusion(value); onDraft?.({ premise, conclusion: value }); }} />
     </div>
     <div className="trial-scroll">
       <table aria-label="논증 진리표">

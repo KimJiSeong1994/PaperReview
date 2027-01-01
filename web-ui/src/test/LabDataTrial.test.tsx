@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import LabDataTrial from '../components/home/LabDataTrial';
 
 it('routes at the exact score boundary and measures fallback separately from changes', () => {
@@ -68,4 +68,110 @@ it.each([
   fireEvent.change(screen.getByRole('textbox'), { target: { value } });
   expect(screen.getByRole('alert')).toHaveTextContent(expected);
   expect(screen.queryByRole('table')).toBeNull();
+});
+
+it('labels the original policy and compares a frozen routing snapshot without silently following the slider', () => {
+  const onDraft = vi.fn();
+  const onNavigate = vi.fn();
+  const { rerender } = render(<LabDataTrial tool="runs" onDraft={onDraft} onNavigate={onNavigate} />);
+  expect(onDraft).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '재평가로 가져가기' }));
+  expect(onNavigate).toHaveBeenCalledWith('replay');
+  expect(onDraft).toHaveBeenLastCalledWith(expect.objectContaining({ source: '임계값 60 적용', cutoff: 60 }));
+  rerender(<LabDataTrial tool="replay" onDraft={onDraft} />);
+  expect(screen.getByRole('status')).toHaveTextContent('3/5 → 5/5');
+  expect(screen.getByText('임계값 60 적용')).toBeVisible();
+  rerender(<LabDataTrial tool="runs" onDraft={onDraft} />);
+  fireEvent.change(screen.getByRole('slider'), { target: { value: '100' } });
+  rerender(<LabDataTrial tool="replay" onDraft={onDraft} />);
+  expect(screen.getByRole('status')).toHaveTextContent('3/5 → 5/5');
+  expect(screen.getByText('임계값 60 적용')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: '임계값 100 적용' }));
+  expect(screen.getByRole('status')).toHaveTextContent('3/5 → 3/5');
+  fireEvent.click(screen.getByRole('button', { name: '기본 예제 복원' }));
+  expect(screen.getByRole('status')).toHaveTextContent('3/5 → 4/5');
+  expect(screen.getByText(/모든 질문에서 초록/)).toBeVisible();
+});
+
+it('asks before replacing edited predictions and keeps them if cancelled', () => {
+  const onDraft = vi.fn();
+  const onNavigate = vi.fn();
+  const { rerender } = render(<LabDataTrial tool="replay" onDraft={onDraft} />);
+  const text = 'id,expected,baseline,candidate\nuser,A,C,A';
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: text } });
+  expect(onDraft).toHaveBeenLastCalledWith(expect.objectContaining({ pasted: text, source: '직접 편집' }));
+  fireEvent.click(screen.getByRole('button', { name: '임계값 60 적용' }));
+  fireEvent.click(screen.getByRole('button', { name: '기본 예제 복원' }));
+  expect(screen.getAllByRole('group', { name: '편집한 표 교체' })).toHaveLength(1);
+  expect(screen.getByRole('alert')).toHaveTextContent('기본 예제 복원');
+  fireEvent.click(screen.getByRole('button', { name: '취소' }));
+  expect(screen.getByRole('textbox')).toHaveValue(text);
+  expect(onDraft).toHaveBeenCalledTimes(1);
+  rerender(<LabDataTrial tool="runs" onDraft={onDraft} onNavigate={onNavigate} />);
+  fireEvent.click(screen.getByRole('button', { name: '재평가로 가져가기' }));
+  expect(onNavigate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '표 교체' }));
+  expect(onNavigate).toHaveBeenCalledWith('replay');
+  expect(onDraft).toHaveBeenCalledTimes(2);
+});
+
+it('distinguishes aggregate results and project inputs, links errors, and never offers downloads on invalid rows', () => {
+  render(<LabDataTrial tool="replay" />);
+  const text = screen.getByRole('textbox');
+  for (const [value, message] of [
+    ['회차,제목만(%),제목과 초록(%)\n1,77,80', '회차별'],
+    ['query_id,dataset_version,split,question_type,reference\nq1,v1,test,trial,A', '프로젝트'],
+    ['id,expected,baseline,candidate\n' + 'a'.repeat(129) + ',A,B,C', '128'],
+  ]) {
+    fireEvent.change(text, { target: { value } });
+    expect(text).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+    expect(screen.queryByRole('button', { name: '정답 JSON' })).toBeNull();
+  }
+});
+
+it('reports the full draft only on changes and only downloads an explicit pair of versioned JSON files', async () => {
+  const onDraft = vi.fn();
+  const { rerender } = render(<LabDataTrial tool="benchmarks" onDraft={onDraft} />);
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '가뭄' } });
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: '4' } });
+  expect(onDraft).toHaveBeenLastCalledWith(expect.objectContaining({ query: '가뭄', depth: 4, cutoff: 60 }));
+  rerender(<LabDataTrial tool="replay" onDraft={onDraft} />);
+  const blobs: Blob[] = [];
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  const oldUrl = URL;
+  class TestUrl extends oldUrl {
+    static createObjectURL(blob: Blob) { blobs.push(blob); return 'blob:test'; }
+    static revokeObjectURL() {}
+  }
+  vi.stubGlobal('URL', TestUrl);
+  try {
+    fireEvent.click(screen.getByText('프로젝트용 파일 받기'));
+    expect(click).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '정답 JSON' }));
+    fireEvent.click(screen.getByRole('button', { name: '예측 JSON' }));
+    expect(click).toHaveBeenCalledTimes(2);
+    const read = (blob: Blob) => new Promise<string>(resolve => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(blob);
+    });
+    const [ref, pred] = (await Promise.all(blobs.map(read))).map(raw => JSON.parse(raw));
+    expect(ref).toHaveLength(5);
+    expect(pred).toHaveLength(5);
+    expect(ref[0]).toMatchObject({ query_id: 'Q1', split: 'example', reference: 'B', question_type: 'example' });
+    expect(pred[0]).toEqual({ query_id: 'Q1', dataset_version: ref[0].dataset_version, split: 'example', baseline: 'A', candidate: 'B' });
+    expect(ref[0].dataset_version).toMatch(/^lab-example-/);
+    expect(onDraft).toHaveBeenCalledTimes(2);
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'id,expected,baseline,candidate\n001,=formula,-1,B' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '정답 JSON' }));
+    const edited = JSON.parse(await read(blobs[2]));
+    expect(edited[0].dataset_version).not.toEqual(ref[0].dataset_version);
+    expect(edited[0]).toMatchObject({ query_id: '001', reference: '=formula' });
+  } finally {
+    click.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });

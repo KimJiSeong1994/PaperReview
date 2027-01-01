@@ -34,3 +34,7 @@
   .lab-trial .lab-evidence-trial thead th { white-space: nowrap; }
   .lab-trial .lab-evidence-trial th q { width: 92px; }
 }
+.lab-evidence-trial .let-removed { border-left: 3px solid var(--ws-amber); padding-left: 12px; }
+.lab-evidence-trial .let-removed p { margin-bottom: 6px; font-size: 14px; color: var(--ws-amber); }
+.lab-evidence-trial .let-removed .trial-row { margin-block: 4px; }
+.lab-evidence-trial .let-removed span { font-weight: 580; font-size: 14px; }

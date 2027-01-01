@@ -14,3 +14,14 @@
 .lab-trial .data-trial small { display: block; color: var(--ws-muted); margin-top: 3px; }
 .lab-trial .data-trial summary { display: list-item; cursor: pointer; color: var(--ws-accent); line-height: 2.5; }
 .lab-trial .data-trial details p { padding-block: 8px; border-bottom: 1px solid var(--ws-line); }
+.lab-trial .data-origin { display: grid; gap: 2px; font-size: 13px; line-height: 1.65; color: var(--ws-muted); }
+.lab-trial .data-origin strong { font-size: 15px; color: var(--ws-ink); }
+.lab-trial .data-transfer { gap: 7px 12px; }
+.lab-trial .data-confirm { flex-basis: 100%; order: 2; }
+.lab-trial .data-confirm > span { flex-basis: 100%; }
+.lab-trial .data-trial textarea[aria-invalid=true] { border-color: var(--ws-danger); }
+.lab-trial .data-trial details .trial-row { margin-block: 9px; }
+@media (max-width: 480px) {
+  .lab-trial .data-trial .trial-scroll table { font-size: 13px; }
+  .lab-trial .data-trial :is(td, th) { padding: 7px 4px; }
+}

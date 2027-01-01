@@ -55,6 +55,7 @@ const staleDraftWarning = '이 초안을 쓰는 동안 다른 화면에서 프�
 interface Props {
   create?: boolean;
   initialProject?: Project;
+  focusQuestion?: boolean;
   state: ReturnType<typeof useProjects>;
   items: ProjectItems;
   onSelect: (id?: string, target?: Category) => void;
@@ -62,7 +63,7 @@ interface Props {
   incomplete: boolean;
 }
 
-export function ProjectDialog({ state, items, onSelect, loading, incomplete, create, initialProject }: Props) {
+export function ProjectDialog({ state, items, onSelect, loading, incomplete, create, initialProject, focusQuestion }: Props) {
   const ref = useModalDialog();
   const { projects, setProjects, setPicker } = state;
   const direct = create || !!initialProject;
@@ -154,7 +155,7 @@ export function ProjectDialog({ state, items, onSelect, loading, incomplete, cre
 
   const selected = new Set(form?.entries.map(keyOf));
   const notes = form && fields.map(([key, label, max]) => (
-    <label key={key}>{label}<textarea rows={2} value={form[key]} maxLength={max}
+    <label key={key}>{label}<textarea data-autofocus={focusQuestion && key === 'questions' ? true : undefined} rows={2} value={form[key]} maxLength={max}
       onChange={e => change({ ...form, [key]: e.target.value })} /></label>
   ));
   const rows = items[kind].filter(e => !search.trim() || e.title.toLowerCase().includes(search.trim().toLowerCase()));
@@ -192,7 +193,7 @@ export function ProjectDialog({ state, items, onSelect, loading, incomplete, cre
               onChange={e => change({ ...form, name: e.target.value })} placeholder="예) 검색 품질과 비용 비교" /></label>
             {direct ? <>
               {create && notes?.[0]}
-              <details className="lab-project-notes">
+              <details className="lab-project-notes" open={focusQuestion || undefined}>
                 <summary>{create ? '연구 메모 추가' : '연구 목표와 메모'}</summary>
                 {create ? notes?.slice(1) : notes}
               </details>

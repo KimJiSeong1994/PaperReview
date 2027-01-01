@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import './LabDataTrial.css';
 
 const papers = [
@@ -46,13 +46,26 @@ function Summary({ rows, fallback }: { rows: Pair[]; fallback?: number }) {
 }
 
 const columns = ['id', 'expected', 'baseline', 'candidate'] as const;
-const demo = [columns.join(','), ...examples.map(row => columns.map(key => row[key]).join(','))].join('\n');
+const toTable = (rows: Pair[]) => [columns.join(','), ...rows.map(row => columns.map(key => row[key]).join(','))].join('\n');
+const initial = { cutoff: 60, query: queries[0][0], depth: 3, pasted: toTable(examples), source: '기본 예제' };
+
+export type DataDraft = { cutoff: number; query: string; depth: number; pasted: string; source?: string };
+type Props = {
+  initialDraft?: DataDraft;
+  tool: 'runs' | 'benchmarks' | 'replay';
+  onDraft?: (draft: DataDraft) => void;
+  onNavigate?: (tool: 'runs' | 'replay') => void;
+};
 
 function parsePairs(input: string): Pair[] | string {
   if (input.length > 16000) return '표는 16,000자까지 붙여넣을 수 있습니다.';
   const [head, ...lines] = input.replace(/^\uFEFF/, '').replace(/[\r\n]+$/, '').split(/\r\n?|\n/);
   const delimiter = head.includes('\t') ? '\t' : ',';
   const header = head.split(delimiter);
+  if (header[0]?.startsWith('회차')) return '회차별 정답률 표에는 질문별 예측이 없습니다. 이곳에는 질문 ID와 정답, 두 예측을 한 행씩 넣으세요.';
+  if (header.includes('query_id') && header.includes('dataset_version')) {
+    return '프로젝트용 파일입니다. 프로젝트의 파일 재평가에서 정답과 예측 파일을 각각 선택하세요.';
+  }
   if (header.length !== columns.length || columns.some((col, i) => header[i].trim() !== col)) {
     return '첫 줄에 id,expected,baseline,candidate를 순서대로 적으세요.';
   }
@@ -66,6 +79,10 @@ function parsePairs(input: string): Pair[] | string {
       return (i + 2) + '행의 값 4개와 구분자를 확인하세요.';
     }
     const [id, expected, baseline, candidate] = cells;
+    if (Array.from(id).length > 128) return (i + 2) + '행의 질문 ID는 128자까지 입력하세요.';
+    if (cells.some(v => Array.from(v).length > 4000 || /[\p{C}\p{Zl}\p{Zp}]/u.test(v)) || /[^\S ]/u.test(id)) {
+      return (i + 2) + '행의 제어 문자와 입력 길이(최대 4,000자)를 확인하세요.';
+    }
     if (ids.has(id)) return (i + 2) + '행의 질문 ID가 중복됩니다.';
     ids.add(id);
     rows.push({ id, expected, baseline, candidate });
@@ -73,8 +90,7 @@ function parsePairs(input: string): Pair[] | string {
   return rows;
 }
 
-function Results({ rows }: { rows: Pair[] | string }) {
-  if (typeof rows === 'string') return <p role="alert">{rows}</p>;
+function Results({ rows }: { rows: Pair[] }) {
   return <>
     <Summary rows={rows} />
     <div className="trial-scroll"><table aria-label="질문별 정답 대조">
@@ -91,28 +107,121 @@ function Match({ item }: { item?: ReturnType<typeof rank>[number] }) {
   return <td>{item ? <>{item.title}<small>일치 · {item.matches.join(', ')}</small></> : '—'}</td>;
 }
 
-export default function LabDataTrial({ tool }: { tool: 'runs' | 'benchmarks' | 'replay' }) {
-  const [cutoff, setCutoff] = useState(60);
-  const [query, setQuery] = useState<string>(queries[0][0]);
-  const [depth, setDepth] = useState(3);
-  const [pasted, setPasted] = useState(demo);
+// Separate JSON files preserve literal IDs (including leading zeroes), with no
+// spreadsheet evaluation. A changed table must never reuse the old pair's version.
+function download(rows: Pair[], version: string, reference: boolean) {
+  const payload = rows.map(({ id, expected, baseline, candidate }) => ({
+    query_id: id, dataset_version: version, split: 'example',
+    ...(reference ? { question_type: 'example', reference: expected } : { baseline, candidate }),
+  }));
+  const file = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = version + (reference ? '-reference.json' : '-predictions.json');
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
 
-  if (tool === 'replay') return <div className="data-trial">
-    <p className="trial-caption">첫 줄을 유지하고 질문 ID, 정답, 기준 예측, 비교 예측을 붙여넣으세요. 쉼표 또는 탭 구분 · 최대 50행</p>
-    <textarea wrap="off" aria-label="정답과 예측 표" rows={5} spellCheck={false} value={pasted}
-      onChange={event => setPasted(event.target.value)} />
-    <Results rows={parsePairs(pasted)} />
-  </div>;
+type Transfer = { label: string; apply: () => void };
+
+function ReplaceTable({ edited, actions }: { edited: boolean; actions: Transfer[] }) {
+  const [pending, setPending] = useState('');
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const action = edited && actions.find(item => item.label === pending);
+  function cancel() {
+    setPending('');
+    trigger.current?.focus();
+  }
+  return <>
+    {actions.map(({ label, apply }) => <button key={label} type="button"
+      aria-expanded={edited ? pending === label : undefined}
+      onClick={e => {
+        if (!edited) return apply();
+        trigger.current = e.currentTarget;
+        setPending(label);
+      }}>{label}</button>)}
+    {action && <div className="trial-row data-confirm" role="group" aria-label="편집한 표 교체">
+      <span role="alert">{action.label} 시 직접 편집한 표가 사라집니다. 바꾸시겠어요?</span>
+      <button type="button" onClick={cancel}>취소</button>
+      <button type="button" onClick={() => { cancel(); action.apply(); }}>표 교체</button>
+    </div>}
+  </>;
+}
+
+export default function LabDataTrial({ initialDraft, tool, onDraft, onNavigate }: Props) {
+  const [draft, setDraft] = useState<DataDraft>(initialDraft ?? initial);
+  const [version, setVersion] = useState('');
+  const description = useId();
+  const { cutoff, query, depth, pasted, source } = draft;
+  const edited = source === '직접 편집';
+  function update(change: Partial<DataDraft>) {
+    const next = { ...draft, ...change };
+    if (next.pasted !== pasted) setVersion('');
+    setDraft(next);
+    onDraft?.(next);
+  }
+
+  const rows = examples.map(row => row.score >= cutoff ? row : { ...row, candidate: row.baseline });
+  const policy = '임계값 ' + cutoff + ' 적용';
+  function useRouting() {
+    if (source !== policy) update({ pasted: toTable(rows), source: policy });
+    if (tool === 'runs') onNavigate?.('replay');
+  }
+
+  if (tool === 'replay') {
+    const pairs = parsePairs(pasted);
+    const actions: Transfer[] = [];
+    if (source !== policy) actions.push({ label: policy, apply: useRouting });
+    if (source !== initial.source) actions.push({
+      label: '기본 예제 복원', apply: () => update({ pasted: initial.pasted, source: initial.source }),
+    });
+    function save(reference: boolean) {
+      if (typeof pairs === 'string') return;
+      const batch = version || 'lab-example-' + crypto.randomUUID();
+      setVersion(batch);
+      download(pairs, batch, reference);
+    }
+    return <div className="data-trial">
+      <div className="data-origin">
+        <strong>{source}</strong>
+        <span>{edited ? '현재 입력한 정답과 두 예측을 대조합니다.'
+          : source === initial.source ? '모든 질문에서 초록을 포함한 결과입니다. 반복 실험의 임계값은 적용하지 않았습니다.'
+            : '가져온 시점의 결과입니다. 임계값을 바꾼 뒤에는 다시 적용하세요.'}</span>
+      </div>
+      <div className="trial-row data-transfer">
+        <ReplaceTable edited={edited} actions={actions} />
+      </div>
+      <p className="trial-caption" id={description}>질문 ID, 정답, 기준 예측, 비교 예측을 한 행씩 넣으세요. 첫 줄은 그대로 두고 쉼표나 탭으로 구분합니다. 최대 50행.</p>
+      <textarea wrap="off" aria-label="정답과 예측 표" rows={5} spellCheck={false} value={pasted}
+        aria-invalid={typeof pairs === 'string'} aria-describedby={typeof pairs === 'string' ? description + '-error' : description}
+        onChange={event => update({ pasted: event.target.value, source: '직접 편집' })} />
+      {typeof pairs === 'string' ? <p id={description + '-error'} role="alert">{pairs}</p> : <>
+        <Results rows={pairs} />
+        <details>
+          <summary>프로젝트용 파일 받기</summary>
+          <p>현재 표를 연습용 정답과 예측 파일로 나눕니다. 회차별 정답률 CSV와는 형식이 다릅니다. 실측 시간은 포함하지 않습니다.</p>
+          <div className="trial-row">
+            <button type="button" onClick={() => save(true)}>정답 JSON</button>
+            <button type="button" onClick={() => save(false)}>예측 JSON</button>
+          </div>
+          <p className="trial-caption">표를 수정했다면 두 파일 모두 다시 받으세요. 프로젝트의 파일 재평가에서 직접 선택해야 합니다.</p>
+        </details>
+      </>}
+    </div>;
+  }
 
   if (tool === 'runs') {
-    const rows = examples.map(row => row.score >= cutoff ? row : { ...row, candidate: row.baseline });
     return <div className="data-trial">
-      <p className="trial-caption">가상 질문 5개에서 점수가 임계값 이상일 때만 초록을 검색에 포함합니다.</p>
+      <p className="trial-caption">가상 질문 5개를 제목만 검색한 결과와 비교합니다. 점수가 임계값 이상일 때만 초록도 검색합니다.</p>
       <label className="data-slider">초록 포함 임계값
-        <input type="range" min="0" max="100" step="5" value={cutoff} onChange={e => setCutoff(Number(e.target.value))} />
+        <input type="range" min="0" max="100" step="5" value={cutoff} onChange={e => update({ cutoff: Number(e.target.value) })} />
         <strong aria-hidden="true">{cutoff}</strong>
       </label>
       <Summary rows={rows} fallback={rows.filter(row => row.score < cutoff).length} />
+      {onNavigate && <div className="trial-row data-transfer">
+        <ReplaceTable key={cutoff} edited={edited} actions={[{ label: '재평가로 가져가기', apply: useRouting }]} />
+        <span className="trial-caption">현재 임계값 {cutoff}의 결과만 복사합니다.</span>
+      </div>}
       <div className="trial-scroll"><table aria-label="임계값별 검색 결과">
         <thead><tr><th>검색어</th><th>점수</th><th>검색 범위</th><th>변화</th></tr></thead>
         <tbody>{rows.map(row => <tr key={row.id}>
@@ -130,8 +239,8 @@ export default function LabDataTrial({ tool }: { tool: 'runs' | 'benchmarks' | '
   return <div className="data-trial">
     <p className="trial-caption">가상 문헌 5편에서 서로 다른 검색어가 많이 일치하는 순으로 정렬합니다. 동점이면 문헌 순서를 따릅니다.</p>
     <div className="trial-row data-query">
-      <label>검색어<input type="text" maxLength={160} value={query} onChange={e => setQuery(e.target.value)} /></label>
-      <label>상위 문헌 수<select value={depth} onChange={e => setDepth(Number(e.target.value))}>
+      <label>검색어<input type="text" maxLength={160} value={query} onChange={e => update({ query: e.target.value })} /></label>
+      <label>상위 문헌 수<select value={depth} onChange={e => update({ depth: Number(e.target.value) })}>
         {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n}편</option>)}
       </select></label>
     </div>

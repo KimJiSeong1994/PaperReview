@@ -203,3 +203,26 @@
 .lab-page .project-dialog[data-direct] .lab-link-help { font-size: 13px; color: var(--ws-muted); margin: 5px 0 10px; }
 .lab-page .project-dialog[data-direct] .lab-project-notes { padding: 6px 0 16px; border-top: var(--home-line); }
 .lab-project-notes summary { cursor: pointer; padding-block: 12px; font-size: 14px; color: var(--ws-accent); font-weight: 630; }
+
+.lab-brief { padding: 6px 0 12px; border-bottom: var(--home-line); }
+.lab-brief dl, .lab-brief dd { margin: 0; }
+.lab-brief dl > div { display: grid; grid-template-columns: 104px minmax(0,1fr); gap: 12px; padding-block: 9px; align-items: baseline; }
+.lab-brief dt { font-weight: 570; font-size: 13px; color: var(--ws-muted); }
+.lab-brief dd { white-space: pre-line; font-size: 15px; line-height: 1.62; color: var(--ws-ink); }
+.lab-brief dl:first-child > div:first-child dd { font-size: 18px; font-weight: 655; letter-spacing: -.025em; }
+.lab-brief .lab-records { padding: 8px 16px; background: var(--ws-soft); border-radius: 8px; }
+.lab-brief .lab-records dd { font-size: 14px; }
+.lab-page .lab-brief button {
+  display: inline-flex; align-items: center; gap: 7px; padding: 0; min-height: 36px;
+  font-size: 13px; color: var(--ws-accent); font-weight: 600;
+}
+.lab-brief dd button:not(:only-child) { margin-left: 8px; }
+.lab-brief button[aria-expanded=true] svg { transform: rotate(180deg); }
+.lab-brief button:hover { text-decoration: underline; }
+.lab-page .lab > [hidden] { display: none; }
+@media (max-width: 680px) {
+  .lab-brief dl > div { grid-template-columns: 1fr; padding-block: 6px; gap: 2px; }
+  .lab-brief dl:first-child > div:first-child dd { font-size: 16px; }
+  .lab-page .lab-brief button { min-height: 44px; }
+  .lab-brief dd { font-size: 14px; }
+}
