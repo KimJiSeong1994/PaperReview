@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
@@ -26,12 +27,58 @@ class Source(BaseModel):
     id: Label
 
 
+EvidenceKey = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
 class CardRef(Source):
-    key: str = Field(pattern=r"^[a-f0-9]{64}$")
+    key: EvidenceKey
 
 
 class Card(CardRef):
     note: str = Field(default="", max_length=1000)
+
+
+# Inputs stay decimal strings through a save/reload. Empty fields are unfinished
+# measurements, never zero. The client derives verdicts; none are accepted here.
+Measurement = Annotated[str, StringConstraints(pattern=r"^(?:[+-]?[0-9]{1,15}(?:\.[0-9]{1,12})?)?$")]
+Gain = Annotated[str, StringConstraints(pattern=r"^(?:\+?[0-9]{1,15}(?:\.[0-9]{1,12})?)?$")]
+
+
+class ExperimentRun(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    baseline: Measurement = ""
+    candidate: Measurement = ""
+
+
+class Experiment(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    candidate: str = Field(default="", max_length=250)
+    metric: str = Field(default="", max_length=120)
+    unit: Literal["", "%", "%p", "score", "ms", "ms/query", "s", "GB", "MB", "tokens"] = ""
+    direction: Literal["", "higher", "lower"] = ""
+    minimum_gain: Gain = ""
+    repetitions: int = Field(default=3, ge=1, le=30)
+    runs: list[ExperimentRun] = Field(default_factory=list, max_length=30)
+    source_keys: list[EvidenceKey] = Field(default_factory=list, max_length=2)
+
+    @model_validator(mode="after")
+    def validate_design(self):
+        if self.source_keys and len(set(self.source_keys)) != 2:
+            raise ValueError("비교 기준과 후보는 서로 다른 근거 두 건이어야 합니다.")
+        if len(self.runs) > self.repetitions:
+            raise ValueError("측정 기록 수가 계획한 반복 횟수를 넘었습니다.")
+        if self.unit == "%" and self.minimum_gain and Decimal(self.minimum_gain) > 100:
+            raise ValueError("백분율의 최소 개선 폭은 0~100%p입니다.")
+        for run in self.runs:
+            for raw in (run.baseline, run.candidate):
+                if not raw:
+                    continue
+                value = Decimal(raw)
+                if self.unit not in ("", "score", "%p") and value < 0:
+                    raise ValueError("이 단위에는 음수를 입력할 수 없습니다.")
+                if self.unit == "%" and value > 100:
+                    raise ValueError("백분율 측정값은 0~100입니다.")
+        return self
 
 
 class Decision(BaseModel):
@@ -54,6 +101,7 @@ class Notebook(BaseModel):
     baseline: Text
     controls: Text
     success_criteria: Text
+    experiment: Experiment | None = None
     decision: Decision | None = None
 
     @model_validator(mode="after")
@@ -62,11 +110,18 @@ class Notebook(BaseModel):
         if len(keys) != len(self.cards) or len(set(self.document_ids)) != len(self.document_ids):
             raise ValueError("자료와 근거는 한 번씩만 연결할 수 있습니다.")
         selected = self.comparison or []
-        if len(set(selected)) != len(selected) or not set(selected) <= {card.key for card in self.cards}:
+        saved_keys = {card.key for card in self.cards}
+        if len(set(selected)) != len(selected) or not set(selected) <= saved_keys:
             raise ValueError("비교 목록에는 현재 노트에 있는 근거만 한 번씩 선택하세요.")
         cited = self.decision.evidence if self.decision else []
         if len(set(map(_key, cited))) != len(cited) or not set(map(_key, cited)) <= keys:
             raise ValueError("저장할 근거 중에서 판단 자료를 선택하세요.")
+        if self.experiment:
+            pair = set(self.experiment.source_keys)
+            if not pair <= saved_keys:
+                raise ValueError("실험의 기준과 후보는 현재 노트에 있는 근거여야 합니다.")
+            if self.decision and not pair <= {card.key for card in cited}:
+                raise ValueError("판단에 실험의 기준과 후보를 모두 포함하세요.")
         return self
 
 
@@ -118,6 +173,7 @@ async def _render(principal, state, data, revision):
     return {
         **{field: data.get(field, "") for field in ("hypothesis", "baseline", "controls", "success_criteria")},
         "revision": revision, "cards": cards, "decisions": data.get("decisions", []),
+        **({"experiment": data["experiment"]} if "experiment" in data else {}),
         "comparison": data.get("comparison", [card["key"] for card in cards[:4]]),
         "documents": [{"id": i, "title": state["docs"].get(i, ""), "available": i in state["docs"]} for i in docs],
     }
@@ -146,19 +202,31 @@ async def save_workspace(
     old = state["data"]
     if set(body.document_ids) - set(old.get("document_ids", [])) - set(state["docs"]):
         raise HTTPException(404, "연결할 수 없는 PDF가 있습니다.")
-    data = body.model_dump(exclude={"decision"})
+    data = body.model_dump(exclude={"decision"}, exclude_none=True)
+    current = {card.key for card in body.cards}
     if body.comparison is None:
         # Legacy MCP clients save notes without sending the web selection.
-        current = {card.key for card in body.cards}
         data["comparison"] = [k for k in old.get("comparison", [c.key for c in body.cards[:4]]) if k in current]
+    # An omitted design belongs to an older writer. Explicit null clears the
+    # active design; historical decisions retain their original snapshots.
+    old_pair = old.get("experiment", {}).get("source_keys", [])
+    detached = False
+    if "experiment" not in body.model_fields_set and "experiment" in old:
+        detached = not set(old_pair) <= current
+        data["experiment"] = {**old["experiment"], "source_keys": [] if detached else old_pair}
+    experiment = data.get("experiment")
+    source_keys = experiment["source_keys"] if experiment else []
     decisions = old.get("decisions", [])
     if body.decision:
         if len(decisions) >= 100:
             raise HTTPException(422, "프로젝트당 판단 기록 100건까지 저장할 수 있습니다.")
-        decisions = [*decisions, {
+        snapshot = {
             **body.decision.model_dump(), "created_at": datetime.now(timezone.utc).isoformat(),
             "plan": body.model_dump(include={"hypothesis", "baseline", "controls", "success_criteria"}),
-        }]
+        }
+        if experiment and not detached and set(source_keys) <= {card.key for card in body.decision.evidence}:
+            snapshot["experiment"] = experiment
+        decisions = [*decisions, snapshot]
     data["decisions"] = decisions
     # Only an actual evidence edit or an appended decision counts for the growth report.
     if body.decision or (data["cards"] and any(data[k] != old.get(k) for k in ("cards", "comparison"))):
@@ -170,7 +238,8 @@ async def save_workspace(
     cited = set(map(_key, body.decision.evidence)) if body.decision else set()
     for card in result["cards"]:
         key = card["kind"], card["id"], card["key"]
-        if not card["passage"] and (key not in previous or key in cited):
+        newly_bound = source_keys != old_pair and card["key"] in source_keys
+        if not card["passage"] and (key not in previous or key in cited or newly_bound):
             raise HTTPException(409, "선택한 근거가 변경되었거나 만료됐습니다. 자료를 다시 확인하세요.")
     with _account_guard(principal):
         ok = _get_conversation_db().write_workspace(

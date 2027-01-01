@@ -13,16 +13,15 @@ import { Icon } from './HomeRow';
 import { Mark, OpenBook } from './EvidenceArt';
 import WorkspaceDocuments from './WorkspaceDocuments';
 import WorkspaceSources, { CardExcerpt, type Material } from './WorkspaceSources';
+import NumericComparison from './NumericComparison';
+import ExperimentEditor, { HistoricExperiment, PlanEvidence } from './ExperimentEditor';
+import { experimentLines } from '../../utils/experimentPlan';
+import { inputError } from '../../utils/experimentMath';
 import './ProjectWorkspace.css';
+import './ExperimentEditor.css';
 
 const tabs = ['자료와 질문', '근거 노트', '실험과 판단'] as const;
 const fields = Object.keys(planFields) as (keyof ExperimentPlan)[];
-const hints: ExperimentPlan = {
-  hypothesis: '어떤 조건에서 무엇이 개선될까요?',
-  baseline: '비교할 기존 방법과 기준값',
-  controls: '모델 · 데이터셋 · 분할 · 예산 · 평가 절차',
-  success_criteria: '예상 개선 폭과 허용할 비용',
-};
 type DecisionStatus = EvidenceDecision['status'];
 type Props = { project: Project; linked: Material[]; close: () => void };
 
@@ -39,10 +38,10 @@ function download(cards: EvidenceCard[], format: 'md' | 'csv', notes: boolean) {
 
 function decisionHistory(book: Notebook, cols: EvidenceCard[]): string {
   const plan = (p: ExperimentPlan) => fields.flatMap(k => p[k] ? [`- ${planFields[k]} · ${plainMarkdown(p[k])}`] : []);
-  const parts = ['# 연구 판단 기록', '', '## 현재 계획', ...plan(book)];
+  const parts = ['# 연구 판단 기록', '', '## 현재 계획', ...plan(book), ...experimentLines(book.experiment, book.baseline)];
   for (const record of book.decisions) {
     parts.push('', '## ' + statuses[record.status] + ' · ' + record.created_at.slice(0, 10), '', plainMarkdown(record.text),
-      '', ...plan(record.plan), '', ...record.evidence.map(ref => {
+      '', ...plan(record.plan), ...experimentLines(record.experiment, record.plan.baseline), '', ...record.evidence.map(ref => {
         const n = cols.findIndex(c => c.key === ref.key);
         return '- ' + (n < 0 ? '연결 해제된 근거' : `근거 ${n + 1} · ${plainMarkdown(cols[n].title || '원문 확인 불가')}`);
       }));
@@ -56,14 +55,7 @@ function PlanPanel({ book, selected, edit, status, setStatus, text, setText, rev
   setText: (v: string) => void; revisit: (keys: string[]) => void;
 }) {
   return <section className="ew-split ew-plan">
-    <div className="ew-main">
-      <h3 className="ew-title">실험 계획</h3>
-      <div className="ew-plan-fields">
-        {fields.map(key => <label key={key} className="ew-field">{planFields[key]}
-          <textarea rows={2} placeholder={hints[key]} value={book[key]} maxLength={2000}
-            onChange={e => edit({ ...book, [key]: e.target.value })} />
-        </label>)}
-      </div>
+    <ExperimentEditor book={book} edit={edit}>
       <div className="ew-decision">
         <div className="ew-row">
           <h3 className="ew-title">새 판단 기록</h3>
@@ -75,12 +67,14 @@ function PlanPanel({ book, selected, edit, status, setStatus, text, setText, rev
           placeholder={status === 'experiment_result' ? '직접 실행한 조건, 측정값, 실행 기록 주소를 남기세요.' : '판단의 이유와 다음에 검증할 내용을 남기세요.'} />
         <p className="ew-caption">{selected.length ? '선택한 근거 ' + selected.length + '건과 현재 계획이 이력에 남습니다.' : '선택한 근거 없이 현재 계획과 판단만 기록합니다.'} 변경 사항은 새 기록으로 추가하세요.</p>
       </div>
-    </div>
+    </ExperimentEditor>
     <div className="ew-rail">
+      <PlanEvidence book={book} edit={edit} revisit={revisit} />
       <h3 className="ew-title">선택한 근거 <span className="ew-total">{selected.length}건</span></h3>
       {selected.length ? <ol className="ew-citations">{selected.map((card, i) =>
         <li key={card.key}><span className="ew-rank">{i + 1}</span>
-          <div>{card.title || '근거를 다시 확인하세요'}<small>{card.passage?.page ? card.passage.page + '쪽 · ' : ''}{card.passage?.table || (i === 0 ? '비교 기준' : '비교 대상')}</small></div>
+          <div>{card.passage?.key === card.key && card.passage.row || card.title || '근거를 다시 확인하세요'}<small>
+            {card.passage?.key === card.key && card.passage.row && card.title + ' · '}{card.passage?.page ? card.passage.page + '쪽 · ' : ''}{card.passage?.table || (i === 0 ? '비교 기준' : '비교 대상')}</small></div>
         </li>)}</ol> : <p className="ew-caption">근거 노트에서 비교할 근거를 선택하면 판단에 연결됩니다.</p>}
       <div className="ew-timeline">
         <h3 className="ew-title">판단 이력 · {book.decisions.length}건</h3>
@@ -96,6 +90,7 @@ function PlanPanel({ book, selected, edit, status, setStatus, text, setText, rev
             </summary>
             <p className="ew-quote">{d.text}</p>
             <dl>{fields.map(key => d.plan[key] && <div key={key}><dt>{planFields[key]}</dt><dd>{d.plan[key]}</dd></div>)}</dl>
+            {d.experiment && <HistoricExperiment value={d.experiment} baseline={d.plan.baseline} />}
             {d.evidence.length > remaining.length && <p>노트에서 제거한 근거가 있습니다.</p>}
             {!!remaining.length && <button type="button" onClick={() => revisit(remaining.map(item => item.key))}>당시 근거 {remaining.length}건 보기</button>}
           </details>;
@@ -133,6 +128,10 @@ function NotebookEditor({ project, linked, close, initial, documents, docsFailed
   const selected = book.comparison.flatMap(key => book.cards.filter(c => c.key === key));
   const dirty = !!text.trim() || JSON.stringify(workspaceBody(book)) !== JSON.stringify(workspaceBody(saved));
   const unavailable = selected.some(c => !c.passage);
+  const incompletePair = book.experiment?.source_keys.some(key => !book.comparison.includes(key));
+  const problem = (book.experiment && inputError(book.experiment))
+    || (text.trim() && unavailable && '만료된 근거를 선택 해제해 주세요.')
+    || (text.trim() && incompletePair && '실험에 연결된 두 근거를 선택하거나 실험과 판단에서 연결을 해제하세요.');
 
   function go(next: number) {
     setTab(next);
@@ -152,7 +151,7 @@ function NotebookEditor({ project, linked, close, initial, documents, docsFailed
     edit({ ...book, documents: [...book.documents, { id: pdf.id, title: pdf.title, available: true }] });
   }
   async function save() {
-    if (busy.current || !dirty) return;
+    if (busy.current || !dirty || problem) return;
     busy.current = true;
     setSaving(true);
     setError('');
@@ -238,7 +237,7 @@ function NotebookEditor({ project, linked, close, initial, documents, docsFailed
               }}>비교표 보기 <span aria-hidden="true">↑</span></button>}
               <button type="button" className="ew-icon" title="근거 찾기" aria-label="근거 찾기" onClick={() => go(0)}><Mark name="add" /></button>
             </div>
-            <p className="ew-caption">처음 선택한 근거가 비교 기준이 됩니다.</p>
+            <p className="ew-caption">선택한 근거 중 첫 번째가 비교 기준입니다.</p>
             {book.cards.map((card, i) => {
               const n = book.comparison.indexOf(card.key);
               return <article key={card.key} className="ew-card" data-selected={n >= 0}>
@@ -249,9 +248,13 @@ function NotebookEditor({ project, linked, close, initial, documents, docsFailed
                     <span>{n >= 0 && <span className="ew-rank">{n === 0 ? '기준' : n + 1}</span>}{card.title || '원문 확인 불가'}</span>
                   </label>
                   <button type="button" className="ew-icon ew-remove" title="노트에서 제거" aria-label={(i + 1) + '번 근거 제거'}
+                    disabled={book.experiment?.source_keys.includes(card.key)}
                     onClick={() => edit({ ...book, cards: book.cards.filter(c => c.key !== card.key),
                       comparison: book.comparison.filter(k => k !== card.key) })}><Mark name="trash" size={16} /></button>
                 </div>
+                {book.experiment?.source_keys.includes(card.key) && <button type="button" className="xp-source" onClick={() => go(2)}>
+                  <Mark name="flask" size={14} />실험에 연결됨 · 관리
+                </button>}
                 <CardExcerpt card={card} compact />
                 <label className="ew-memo">
                   <Mark name="pen" size={15} />
@@ -271,6 +274,9 @@ function NotebookEditor({ project, linked, close, initial, documents, docsFailed
               rail?.scrollIntoView({ block: 'start' });
               rail?.focus({ preventScroll: true });
             }}>근거 선택 · {selected.length} / 4 <Mark name="down" size={15} /></button>
+            {selected.length >= 2 && selected.some(c => c.passage?.type === 'table_cell') &&
+              <NumericComparison book={book} selected={selected} hasDecision={!!text.trim()}
+              edit={edit} design={() => go(2)} />}
             <EvidenceMatrix cards={selected} />
             <div className="ew-actions ew-export">
               <label className="ew-check"><input type="checkbox" checked={notes} onChange={e => setNotes(e.target.checked)} />메모 포함</label>
@@ -294,9 +300,9 @@ function NotebookEditor({ project, linked, close, initial, documents, docsFailed
         <div className="ew-state" data-dirty={dirty}>{error ? <span role="alert">{error}</span> : <span role="status">
           {dirty ? <i /> : <Mark name={feedback ? 'check' : 'lock'} size={15} />}
           {feedback || (dirty ? '저장하지 않은 변경 사항' : '내 프로젝트에만 표시')}</span>}
-          {text.trim() && unavailable && <span role="alert">만료된 근거를 선택 해제해 주세요.</span>}</div>
+          {problem && <span role="alert">{problem}</span>}</div>
         <button className="ew-reload" type="button" title="다시 불러오기" aria-label="다시 불러오기" disabled={saving || uploading} onClick={() => leave('reload')}><Mark name="refresh" size={16} /><span>다시 불러오기</span></button>
-        <button type="button" className="ew-primary" disabled={saving || uploading || !dirty || (!!text.trim() && unavailable)} onClick={save}>
+        <button type="button" className="ew-primary" disabled={saving || uploading || !dirty || !!problem} onClick={save}>
           <Mark name="check" size={17} />{saving ? '저장 중…' : text.trim() ? '판단 추가 및 저장' : '근거표 저장'}
         </button>
       </>}

@@ -1,0 +1,138 @@
+/* Comparison and experiment editor use the project notebook's two reading surfaces. */
+.ew-shell :is(.xp-row, .xp-handoff, .xp-measure, .xp-linked-value, .xp-steps, .xp-checks summary) {
+  display: flex; align-items: center; gap: 10px;
+}
+.ew-shell :is(.xp-row, .xp-handoff, .xp-linked-value) { justify-content: space-between; }
+.ew-shell :is(.xp-muted, .xp-caption, .xp-handoff, .xp-steps button) {
+  font-size: 13px; color: var(--ws-muted); line-height: 1.65; font-weight: 470;
+}
+.ew-shell :is(.xp-warning, .xp-hold) { color: var(--ws-amber); font-size: 14px; }
+.ew-shell .xp-pair { margin-top: 9px; }
+.xp-selects { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: end; gap: 10px; }
+.xp-arm { min-width: 0; display: grid; gap: 5px; color: var(--ws-muted); font-size: 13px; font-weight: 560; }
+.ws-library .ew-shell .xp-arm select { height: 42px; padding: 7px 10px; text-overflow: ellipsis; font-weight: 590; }
+.ws-library .ew-shell .xp-swap {
+  border: var(--home-line); width: 42px; height: 42px; border-radius: 50%;
+  padding: 0; background: var(--ws-soft);
+}
+.ew-shell .xp-report { background: var(--ew-tint); padding: 17px 20px 0; margin-top: 16px; border-radius: 13px; }
+.ew-shell .xp-report .xp-row strong { font-size: 16px; line-height: 1.45; display: block; }
+.ew-shell .xp-status {
+  white-space: nowrap; flex: none; padding: 3px 9px; border-radius: 7px; font-weight: 660; line-height: 1.5;
+  background: color-mix(in srgb, var(--ws-jade) 9%,var(--ws-paper)); color: var(--ws-jade); font-size: 12px;
+}
+.xp-report[data-held=true] .xp-status, .xp-status[data-verdict=missed] {
+  color: var(--ws-amber); background: color-mix(in srgb,var(--ws-amber) 9%,var(--ws-paper));
+}
+.ew-shell .xp-status[data-verdict=pending] { color: var(--ws-muted); background: var(--ws-paper); }
+.xp-measures { display: grid; grid-template-columns: 1.85fr 1fr; gap: 24px; padding: 19px 0; }
+.xp-comparands { display: grid; gap: 11px; align-content: center; }
+.xp-measure { min-width: 0; color: var(--ws-body); font-size: 13px; }
+.xp-measure span { flex: none; }
+.xp-measure b { font-size: 15px; text-align: right; min-width: 70px; margin-left: auto; max-width: 53%; }
+.xp-track { background: var(--ew-quiet); height: 9px; flex: 1; border-radius: 8px; }
+.xp-track i { display: block; height: 100%; border-radius: 8px; background: color-mix(in srgb,var(--ws-muted) 80%,var(--ws-soft)); }
+.xp-measure + .xp-measure .xp-track i { background: var(--ws-brand); }
+.xp-delta { border-left: var(--home-line); padding-inline-start: 24px; display: grid; min-width: 0; align-content: center; }
+.xp-delta :is(small,span) { font-size: 13px; color: var(--ws-muted); }
+.xp-delta b { font-size: 27px; color: var(--ws-accent); font-weight: 710; letter-spacing: -.04em; line-height: 1.4; }
+.ew-shell .xp-hold { color: var(--ws-body); padding: 12px 0 18px; }
+.ew-shell .xp-checks { border-top: var(--home-line); }
+.ew-shell .xp-checks summary { min-height: 44px; }
+.ew-shell .xp-checks summary:hover { background: transparent; }
+.xp-controls-grid { padding-bottom: 9px; }
+.xp-condition {
+  display: grid; grid-template-columns: minmax(72px, .85fr) minmax(0,1.5fr) minmax(0,1.5fr) 54px;
+  gap: 6px; padding-block: 9px; font-size: 13px; border-top: var(--home-line);
+}
+.xp-condition b { color: var(--ws-muted); font-weight: 540; }
+.xp-condition small { grid-column: 4; text-align: right; color: var(--ws-amber); font-size: 12px; }
+.xp-condition[data-state=match] small { color: var(--ws-jade); }
+.xp-condition[data-state=match] span { grid-column: 2 / 4; }
+.ew-shell .xp-handoff { padding: 13px 0 7px; flex-wrap: wrap; }
+.ew-shell .xp-handoff button.ew-primary { min-height: 39px; padding-block: 7px; }
+.ew-shell .xp-preview, .ew-shell .xp-confirm {
+  padding: 16px; margin-block: 10px 16px; border: 1px solid var(--ew-accent-line);
+  background: var(--ws-paper); border-radius: 12px; font-size: 14px;
+}
+.ew-plan .ew-history dd { white-space: pre-line; }
+.ew-shell .xp-preview h4 { font-size: 16px; margin: 0 0 6px; }
+.ew-shell .xp-preview p, .ew-shell .xp-confirm p, .ew-shell .xp-target { font-size: 13px; }
+.ew-shell .xp-target { padding-bottom: 14px; font-weight: 600; }
+.ew-shell .xp-preview .xp-lines { white-space: pre-line; margin: 8px 0; }
+.ws-library .ew-shell .xp-source { font-size: 12px; padding-inline: 0; }
+.ew-shell .xp-editor { padding-top: 0; }
+.xp-editor > section { scroll-margin-top: 75px; }
+.ew-shell .xp-editor > section:focus { outline: none; }
+.ew-shell .xp-steps {
+  position: sticky; top: 0; z-index: 3; gap: 18px; background: var(--ws-paper);
+  border-bottom: var(--home-line); margin-bottom: 21px; padding-block: 7px;
+}
+.ws-library .ew-shell .xp-steps button { padding: 6px 3px; font-size: 14px; font-weight: 580; }
+.ew-shell .xp-steps span {
+  display: inline-grid; place-items: center; border-radius: 50%; width: 21px; height: 21px;
+  color: var(--ws-muted); background: var(--ew-tint); font-size: 12px;
+}
+.ws-library .ew-shell .xp-steps button[aria-current] { color: var(--ws-accent); }
+.ew-shell .xp-steps button[aria-current] span { background: var(--ws-brand); color: #fff; }
+.xp-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; }
+.xp-grid.xp-measure-spec { grid-template-columns: 1.5fr 1fr 1fr; }
+.ew-shell .xp-editor .ew-field { min-width: 0; display: grid; gap: 6px; align-content: start; margin-top: 14px; }
+.ws-library .ew-shell .xp-editor :is(input[type=text], select, textarea) {
+  display: block; border: 1px solid var(--ew-quiet); min-width: 0; width: 100%; min-height: 42px;
+  background-color: var(--ws-paper); color: var(--ws-ink); border-radius: 9px; padding: 9px 12px;
+  font-size: 14px; font-weight: 460; line-height: 1.55;
+}
+.ws-library .ew-shell .xp-editor .ew-decision select { width: auto; }
+.ws-library .ew-shell .xp-editor .xp-rename { font-size: 13px; margin-left: 5px; padding: 0 5px; min-height: 30px; }
+.ew-shell .xp-outcome .xp-spread { font-size: 13px; color: var(--ws-body); padding-top: 10px; border-top: var(--home-line); }
+.ws-library .ew-shell .xp-editor :is(select:disabled, input:disabled, input[readonly], textarea[readonly]) { background-color: var(--ws-soft); color: var(--ws-muted); }
+.ew-shell .xp-editor .xp-caption { margin-top: 8px; }
+.ew-shell .xp-editor .xp-row .xp-caption { margin: 0; }
+.xp-with-unit { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: center; color: var(--ws-muted); }
+.xp-with-unit span:empty { display: none; }
+.ew-shell .xp-measurements { margin: 26px 0; padding-top: 22px; border-top: var(--home-line); }
+.xp-run-grid { margin: 14px 0; }
+.xp-run { display: grid; grid-template-columns: 40px minmax(0,1fr) minmax(0,1fr) minmax(70px,.65fr); align-items: center; gap: 9px; padding-block: 5px; }
+.xp-run span { color: var(--ws-muted); font-size: 13px; text-align: center; }
+.xp-run span:last-child { text-align: right; }
+.xp-run b { font-size: 13px; font-weight: 580; }
+.xp-outcome { background: var(--ew-tint); padding: 17px; border-radius: 12px; }
+.xp-outcome dl { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 14px; margin-block: 14px; }
+.xp-outcome dt { color: var(--ws-muted); font-size: 13px; }
+.xp-outcome dd { font-size: 19px; font-weight: 670; }
+.xp-outcome dl div:nth-child(3) dd { color: var(--ws-accent); }
+.xp-linked { border-bottom: var(--home-line); padding-bottom: 18px; margin-bottom: 20px; }
+.ew-shell .xp-linked p { font-size: 14px; margin: 12px 0; }
+.ew-shell .xp-linked-value { color: var(--ws-muted); font-size: 13px; margin: 8px 0; }
+.xp-linked-value b { font-size: 18px; color: var(--ws-accent); }
+.ws-library .xp-linked button { padding-inline: 0; font-size: 13px; }
+@media (max-width:820px) {
+  .ew-shell .ew-plan .xp-editor { padding-top: 0; }
+  .ew-shell .xp-steps { gap: 8px; justify-content: space-between; }
+  .ws-library .ew-shell .xp-steps button { font-size: 13px; padding-inline: 0; gap: 4px; }
+}
+@media (max-width:600px) {
+  .xp-selects { gap: 6px; }
+  .ws-library .ew-shell .xp-arm select { padding-inline: 6px; font-size: 15px; }
+  .ew-shell .xp-report { padding-inline: 13px; }
+  .xp-measures { grid-template-columns: minmax(0,1fr); gap: 12px; padding-top: 13px; }
+  .xp-delta { display: flex; align-items: baseline; border: none; padding: 0; gap: 7px; flex-wrap: wrap; }
+  .xp-delta b { font-size: 22px; }
+  .xp-delta :is(small,span) { font-size: 12px; }
+  .xp-condition { grid-template-columns: 62px minmax(0,1fr) minmax(0,1fr) 39px; font-size: 12px; }
+  .xp-grid { gap: 8px; }
+  .xp-grid.xp-measure-spec { grid-template-columns: minmax(0,1fr) 90px 80px; }
+  .ws-library .ew-shell .xp-editor :is(input[type=text], select, textarea) { padding: 8px; font-size: 16px; }
+  .xp-outcome dl { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .xp-run { grid-template-columns: 28px minmax(0,1fr) minmax(0,1fr) 64px; gap: 5px; }
+  .ew-shell .xp-measurements h3 { font-size: 15px; }
+  .ew-shell .xp-row { flex-wrap: wrap; }
+}
+@media(max-width:360px) {
+  .ew-shell .xp-steps span { display: none; }
+  .xp-grid.xp-measure-spec { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .xp-measure-spec label:first-child { grid-column: span 2; }
+  .xp-grid { grid-template-columns: minmax(0,1fr); }
+  .xp-run { grid-template-columns: 25px minmax(0,1fr) minmax(0,1fr) 48px; }
+}

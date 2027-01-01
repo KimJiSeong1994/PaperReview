@@ -82,6 +82,8 @@ describe('evidence export', () => {
     expect(output).toContain('Table 5');
     expect(output).toContain('5 passages');
     expect(output).toContain('-0.32%p');
+    expect(output).toContain('상대 변화');
+    expect(output).toContain('-0.46%');
     expect(output).not.toMatch(/private-|opt-in|SUM|내 메모/);
     expect(exportEvidence([sample], format, true)).toContain('SUM');
   });

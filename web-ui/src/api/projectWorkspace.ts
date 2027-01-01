@@ -1,4 +1,5 @@
 import { api } from './base';
+import type { Experiment } from '../utils/experimentMath';
 import type { EvidenceCard, EvidenceRef, Passage } from '../utils/projectEvidence';
 
 export const statuses = {
@@ -20,7 +21,8 @@ export type Notebook = ExperimentPlan & {
   documents: LinkedPdf[];
   cards: EvidenceCard[];
   comparison: string[];
-  decisions: (EvidenceDecision & { created_at: string; plan: ExperimentPlan })[];
+  experiment?: Experiment;
+  decisions: (EvidenceDecision & { created_at: string; plan: ExperimentPlan; experiment?: Experiment })[];
 };
 export interface EvidenceResults {
   question: string;
@@ -47,6 +49,7 @@ export function workspaceBody(book: Notebook, decision?: EvidenceDecision) {
     success_criteria: book.success_criteria,
     document_ids: book.documents.map(d => d.id), comparison: book.comparison,
     cards: book.cards.map(c => ({ ...cardLink(c), note: c.note })),
+    ...(book.experiment && { experiment: book.experiment }),
     ...(decision && { decision }),
   };
 }

@@ -278,3 +278,116 @@ async def test_synthesis_receives_conditions_but_no_internal_ids_or_titles(model
     assert data["1.1"]["conditions"] == cell["conditions"]
     assert data["1.2"]["paper"] != data["1.1"]["paper"]
     assert data["1.1"]["page"] == 22
+
+
+async def test_experiment_round_trip_retains_partial_decimals_and_immutable_snapshots(client, auth_headers, study):
+    url, sources = study
+    refs = await _references(client, auth_headers, study)
+    pair = [r["key"] for r in refs]
+    design = {
+        "candidate": "Candidate", "metric": "Recall", "unit": "%", "direction": "higher",
+        "minimum_gain": "1.000000000001", "repetitions": 3, "source_keys": pair,
+        "runs": [{"baseline": "72.50", "candidate": "74.25"}, {"baseline": "0", "candidate": ""}],
+    }
+    body = _body(sources, refs, comparison=pair, experiment=design)
+    decision = {"status": "proposed", "text": "Recheck on our data", "evidence": refs}
+    saved = await client.put(url + "?revision=0", headers=auth_headers, json={**body, "decision": decision})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["experiment"] == design
+    assert saved.json()["decisions"][0]["plan"] == PLAN
+    assert saved.json()["decisions"][0]["experiment"] == design
+
+    # The notebook revision, not the project's metadata revision, protects both trials and history.
+    second = {**design, "runs": [{"baseline": "80", "candidate": "86.222222222222"}]}
+    changed = {**body, "experiment": second, "decision": {**decision, "status": "experiment_result"}}
+    assert (await client.put(url + "?revision=0", headers=auth_headers, json=changed)).status_code == 409
+    assert (await client.put(url + "?revision=1", headers=auth_headers, json=changed)).status_code == 200
+    data = (await client.get(url, headers=auth_headers)).json()
+    assert data["experiment"] == second
+    assert [d["experiment"] for d in data["decisions"]] == [design, second]
+    assert not any("experiment" in d["plan"] for d in data["decisions"])
+
+    # A different ordering in the evidence viewer must not re-label the original trials.
+    legacy = _body(sources, refs, comparison=pair[::-1], decision=decision)
+    retained = (await client.put(url + "?revision=2", headers=auth_headers, json=legacy)).json()
+    assert retained["comparison"] == pair[::-1]
+    assert retained["experiment"] == retained["decisions"][-1]["experiment"] == second
+    cleared = (await client.put(url + "?revision=3", headers=auth_headers,
+                                json=_body(sources, refs, experiment=None))).json()
+    assert "experiment" not in cleared
+    assert cleared["decisions"] == retained["decisions"]
+    assert "experiment" not in (await client.get(url, headers=auth_headers)).json()
+
+
+async def test_experiment_avoids_linking_a_decision_to_an_unrelated_pair(client, auth_headers, study):
+    url, sources = study
+    refs = await _references(client, auth_headers, study)
+    pair = [r["key"] for r in refs]
+    design = {"metric": "Accuracy", "source_keys": pair}
+    decision = {"status": "deferred", "text": "Different scope", "evidence": refs[:1]}
+    body = _body(sources, refs, experiment=design)
+    invalid = await client.put(url + "?revision=0", headers=auth_headers, json={**body, "decision": decision})
+    assert invalid.status_code == 422
+
+    saved = (await client.put(url + "?revision=0", headers=auth_headers, json=body)).json()
+    assert saved["experiment"]["repetitions"] == 3
+    assert saved["experiment"]["runs"] == []
+    unrelated = await client.put(url + "?revision=1", headers=auth_headers, json=_body(sources, refs, decision=decision))
+    assert unrelated.json()["experiment"] == saved["experiment"]
+    assert "experiment" not in unrelated.json()["decisions"][-1]
+    removed = await client.put(url + "?revision=2", headers=auth_headers, json=_body(sources, refs[:1], decision=decision))
+    assert removed.json()["experiment"] == {**saved["experiment"], "source_keys": []}
+    assert "experiment" not in removed.json()["decisions"][-1]
+
+
+async def test_manual_experiment_has_no_implicit_sources(client, auth_headers, study):
+    url, sources = study
+    refs = await _references(client, auth_headers, study)
+    decision = {"status": "proposed", "text": "Manual evaluation"}
+    for revision, unit in enumerate(["", "score", "%p"]):
+        design = {"unit": unit, "direction": "lower", "minimum_gain": "+0.01",
+                  "runs": [{"candidate": "-0.125"}, {"baseline": "+3.00"}]}
+        response = await client.put(f"{url}?revision={revision}", headers=auth_headers,
+                                    json=_body(sources, refs, experiment=design, decision=decision))
+        assert response.status_code == 200, response.text
+        saved = response.json()["experiment"]
+        assert saved["source_keys"] == []
+        assert saved["runs"] == [{"candidate": "-0.125", "baseline": ""}, {"baseline": "+3.00", "candidate": ""}]
+        assert response.json()["decisions"][-1]["experiment"] == saved
+
+
+async def test_no_forged_or_stale_experiment_binding(client, auth_headers, study):
+    url, sources = study
+    refs = await _references(client, auth_headers, study)
+    pair = [r["key"] for r in refs]
+    for keys in ([pair[0]], [pair[0]] * 2, [*pair, "b" * 64], [pair[0], "c" * 64], [pair[0], "A" * 64]):
+        response = await client.put(url + "?revision=0", headers=auth_headers,
+                                    json=_body(sources, refs, experiment={"source_keys": keys}))
+        assert response.status_code == 422
+    assert (await client.put(url + "?revision=0", headers=auth_headers, json=_body(sources, refs))).status_code == 200
+    assert (await client.delete("/api/documents/" + refs[0]["id"], headers=auth_headers)).status_code == 200
+    rejected = await client.put(url + "?revision=1", headers=auth_headers,
+                                json=_body(sources, refs, experiment={"source_keys": pair}))
+    assert rejected.status_code == 409
+    assert (await client.get(url, headers=auth_headers)).json()["revision"] == 1
+
+
+async def test_experiment_validation_rejects_unbounded_or_ambiguous_values(client, auth_headers, study):
+    url, _ = study
+    invalid = [
+        {"candidate": "x" * 251}, {"metric": "x" * 121}, {"direction": "best"}, {"unit": "sec"},
+        {"repetitions": 0}, {"repetitions": 31}, {"repetitions": True}, {"repetitions": "3"},
+        {"runs": [{}] * 31}, {"repetitions": 1, "runs": [{}, {}]}, {"verdict": "passed"},
+        {"runs": [{"difference": "1"}]}, {"minimum_gain": "-1"}, {"minimum_gain": 1},
+        {"unit": "%", "minimum_gain": "100.000000000001"},
+        {"unit": "%", "runs": [{"candidate": "100.000000000001"}]},
+        *[{"unit": unit, "runs": [{"baseline": "-0.1"}]} for unit in ("%", "ms", "ms/query", "s", "GB", "MB", "tokens")],
+        *[{"runs": [{"candidate": raw}]} for raw in (
+            1, 1.25, False, None, "1e2", "001.2 ms", "3.2%", " 3", "12.", "NaN", "1\n",
+            "1234567890123456", "0.1234567890123",
+        )],
+    ]
+    for design in invalid:
+        response = await client.put(url + "?revision=0", headers=auth_headers, json=_body([], experiment=design))
+        assert response.status_code == 422, design
+    assert (await client.get(url, headers=auth_headers)).json()["revision"] == 0

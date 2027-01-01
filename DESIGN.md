@@ -45,6 +45,12 @@ The project workspace under 내 연구 uses the existing modal and keeps the sel
 - Keep the AI option off by default. Show the transfer scope beside the switch. Selecting a PDF is separate from approving text storage. Notes stay excluded from file exports until explicitly selected.
 - Test mobile and desktop, both themes, keyboard focus and dismissal, long mixed-language passages, zero, two and four selected cards, source changes, and decisions with and without prior history. Preserve the saved order and the exact comparison rules.
 
+### Quantitative comparison and experiment design
+
+Put the selected baseline, candidate, and signed change above the full evidence table. Provide an explicit baseline switch and name the two arms on phones. Show percentage points and relative percentages separately. An increase alone does not imply a better result. Keep the original units, the full comparison and a clear reason when subtraction is held. Use the existing workspace palette, responsive rails and compact tabular numerals.
+
+When the reader chooses to draft an experiment, preview the conditions before editing. Never import an author’s reported scores into the user's observation rows. Show judgments on reported values separately from paired trial means. Require a stated direction and minimum gain before judging a target. Let users save incomplete plans, protect recorded pairs against unintended truncation, and keep the design used at the time of each decision. No automatic publication, model calls or external experiment execution.
+
 ## Admin operations
 
 The six destinations in `web-ui/src/components/AdminPage.tsx` share a grouped, collapsible navigation rail and a compact mobile menu. Show one title per view. Keep the period and refresh action beside it and use underlined navigation for sections within a view. Place comparable figures in a single row with dividers. Use the indigo activity chart and quiet white panels from `AdminConsole.css` and `AdminOverviewTab.css`. Show the underlying counts with percentages and make the day inspector available to keyboard and touch users. Open an account’s row before showing role and deletion actions. Keep active navigation, the most recent successful snapshot and the selected KST window legible. Reports retain their light reading surface in both themes. At 320px the menu stays visible and only wide tables scroll sideways. Use native dialogs and explicit confirmation for account changes.
