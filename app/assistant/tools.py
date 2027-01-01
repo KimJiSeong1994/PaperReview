@@ -51,6 +51,7 @@ class Turn:
     learn: bool = False
     bookmarks: List[Dict[str, Any]] = field(default_factory=list)  # owned bookmark summaries
     memory_items: List[Dict[str, str]] = field(default_factory=list)  # extra memories to store
+    fast_mode: bool = False
     private: bool = False  # the user's own PDF was used in this conversation
     conditions: list[dict] = field(default_factory=list)
 
@@ -109,7 +110,7 @@ async def _search_papers(t: Turn) -> None:
     try:
         resp = await tr.run_search(
             query, t.principal.username, route["year_start"], route["year_end"],
-            sort_by=route.get("sort_by") or "relevance", save_papers=not t.private,
+            sort_by=route.get("sort_by") or "relevance", save_papers=not t.private, fast_mode=t.fast_mode,
         )
     except Exception:
         logger.exception("assistant search failed")
@@ -148,6 +149,10 @@ async def _search_papers(t: Turn) -> None:
         "year_end": route["year_end"],
         "papers": papers,
     }
+    # Only new public searches can be checked against the local index by the UI.
+    # Never carry a PDF-derived search into a follow-up request.
+    if not t.private:
+        search_block["allow_graph_followup"] = True
     t.add(search_block)
     tr._status(t.emit, "graph", "논문 관계 그래프를 만드는 중…")
     try:

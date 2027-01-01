@@ -1,12 +1,15 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  canExploreGraph, exploreCitations, exploreQuestion, validKciId,
+  graphSupport, exploreCitations, exploreQuestion, validKciId,
   type Citations, type Direction, type GraphPassage, type GraphSearch,
 } from '../api/graphResearch';
 import { collectionPaper, readingLink } from './home/savedPaper';
 import { useModalDialog } from './home/useModalDialog';
+import { preferredFast } from '../utils/searchPreference';
+import { FollowUp, useSearchMode } from '../hooks/useSearchMode';
 import './GraphResearch.css';
+import './AdaptiveSearch.css';
 
 const glyphs = {
   graph: 'M8 7.5l8-2M7 10l4 7m6-9-3.5 9M8 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm14-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm-7 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
@@ -44,19 +47,48 @@ function currentOwner() {
 
 export function GraphResearchProvider({ active, children }: { active: boolean; children: ReactNode }) {
   const owner = useSyncExternalStore(watchOwner, currentOwner, () => '');
-  const [allowedOwner, setAllowedOwner] = useState<string | null>(null);
-  // Auth can stay active while the account changes in another tab.
-  if (allowedOwner !== null && (!active || allowedOwner !== owner)) setAllowedOwner(null);
+  const [access, setAccess] = useState<{ owner: string; adaptive: boolean; fast: boolean } | null>(null);
+  if (access && (!active || access.owner !== owner)) setAccess(null);
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void canExploreGraph(signal).catch(() => false).then(allowed => {
-      if (!signal.aborted) setAllowedOwner(allowed ? owner : null);
+    void graphSupport(signal).catch(() => null).then(support => {
+      if (!signal.aborted && support) {
+        setAccess({ owner, adaptive: support === 'adaptive', fast: preferredFast(owner) });
+      }
     });
     return () => controller.abort();
   }, [active, owner]);
-  return <Available.Provider value={active && allowedOwner === owner}>{children}</Available.Provider>;
+  const allowed = active && access?.owner === owner;
+  function change(fast: boolean) {
+    try { sessionStorage.setItem('jh.quickSearch:' + owner, fast ? '1' : '0'); } catch { /* In-memory only. */ }
+    setAccess(previous => previous && previous.owner === owner ? { ...previous, fast } : previous);
+  }
+  return <Available.Provider value={allowed}>
+    <FollowUp.Provider value={allowed && access.adaptive ? { owner, fast: access.fast, change } : null}>
+      {children}
+    </FollowUp.Provider>
+  </Available.Provider>;
+}
+
+export function SearchMode({ query = '' }: { query?: string }) {
+  const mode = useSearchMode();
+  const [open, setOpen] = useState(false);
+  if (!mode) return null;
+  return <>
+    <select className="ag-mode" aria-label="논문 검색 방식" value={mode.fast ? 'fast' : 'auto'}
+      title="자동 탐색은 첫 결과를 집현전 색인과 대조합니다. 외부 심층 탐색은 전송 전에 확인합니다."
+      onChange={event => {
+        if (event.target.value === 'deep') setOpen(true);
+        else mode.change(event.target.value === 'fast');
+      }}>
+      <option value="auto">자동 탐색</option>
+      <option value="fast">빠른 검색</option>
+      <option value="deep">심층 탐색…</option>
+    </select>
+    {open && <QuestionDialog query={query} dismiss={() => setOpen(false)} />}
+  </>;
 }
 
 function useLookup<T>() {
@@ -376,7 +408,7 @@ function QuestionDialog({ query, dismiss }: { query: string; dismiss: () => void
         <p className="gr-memory"><Icon name="shield" />창을 닫으면 이 결과는 사라집니다.</p>
       </aside>
       <SearchEvidence data={record.data} state={view} change={change} decisionId={decisionId} />
-    </div> : <form className="gr-compose" onSubmit={event => { event.preventDefault(); void submit(); }}>
+    </div> : <form className="gr-compose" onSubmit={event => { event.preventDefault(); event.stopPropagation(); void submit(); }}>
       <label className="gr-field">
         <span>외부에 보낼 공개 질문</span>
         <textarea ref={input} data-autofocus rows={4} value={question} maxLength={400} disabled={loading}

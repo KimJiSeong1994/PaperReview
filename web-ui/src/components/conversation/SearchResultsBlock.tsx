@@ -1,10 +1,12 @@
 import { useState } from 'react';
+import AdaptiveSearch from '../AdaptiveSearch';
 import { GraphResearchButton } from '../GraphResearch';
 import type { Paper, SearchResultsBlock as SearchResultsData } from '../../types';
 import { authorList, paperYear } from './conversationBlocks';
 
 interface SearchResultsBlockProps {
   block: SearchResultsData;
+  followUp?: boolean;
   onSelect: (paper: Paper) => void;
   onShowAll: () => void;
 }
@@ -12,7 +14,7 @@ interface SearchResultsBlockProps {
 const PREVIEW_COUNT = 5;
 
 /** Long result previews can otherwise take up the whole screen before the answer. */
-function SearchResultsBlock({ block, onSelect, onShowAll }: SearchResultsBlockProps) {
+function SearchResultsBlock({ block, followUp, onSelect, onShowAll }: SearchResultsBlockProps) {
   const [expanded, setExpanded] = useState(false);
   const preview = block.papers.slice(0, PREVIEW_COUNT);
   const collapsible = block.papers.length > PREVIEW_COUNT;
@@ -29,6 +31,10 @@ function SearchResultsBlock({ block, onSelect, onShowAll }: SearchResultsBlockPr
           전체 {block.papers.length}편 보기 →
         </button>
       </div>
+      {followUp && block.allow_graph_followup && (
+        <AdaptiveSearch key={block.query_hash} query={block.query} papers={block.papers}
+          conversation yearStart={block.year_start} yearEnd={block.year_end} />
+      )}
       {(!collapsible || expanded) && (
         <ol className="conv-results-list">
           {preview.map((paper, index) => (

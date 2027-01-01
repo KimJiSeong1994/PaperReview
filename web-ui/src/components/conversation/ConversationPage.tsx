@@ -550,7 +550,7 @@ export function ConversationView({
       </CitationRenderer.Provider>
     );
     return (
-      <li key={turn.id} className="conv-turn is-assistant">
+      <li key={turn.liveSearch ? `search-${turn.seq}` : turn.id} className="conv-turn is-assistant">
         <div className="conv-assistant-head">
           {/* Shown from the first moment, including while the turn is still "생각하는 중…". */}
           <MascotFace size={32} className="conv-avatar" />
@@ -629,6 +629,8 @@ export function ConversationView({
         {search && search.papers.length > 0 && (
           <SearchResultsBlock
             block={search}
+            followUp={!!turn.liveSearch && isLast && !isSample && turn.status !== 'error'
+              && !lastQuestion?.blocks.some(block => block.type === 'research_ref')}
             onSelect={paper => showInArtifact(turn.seq, paper, undefined, turn.seq)}
             onShowAll={() => showInArtifact(turn.seq, null, 'list', turn.seq)}
           />

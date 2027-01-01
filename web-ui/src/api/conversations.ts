@@ -1,3 +1,4 @@
+import { preferredFast } from '../utils/searchPreference';
 import { api, API_BASE_URL } from './base';
 import type { Conversation, ConversationSummary, ResearchRef, SearchResultsBlock, TurnBlock } from '../types';
 
@@ -133,7 +134,10 @@ export const streamTurn = async (
     response = await fetch(`${API_BASE_URL}/api/conversations/${encodeURIComponent(id)}/turns`, {
       method: 'POST',
       headers,
-      body: JSON.stringify(turnBody(message, reference)),
+      body: JSON.stringify({
+        ...turnBody(message, reference),
+        ...(preferredFast() && { fast_mode: true }),
+      }),
       signal,
     });
   } catch {

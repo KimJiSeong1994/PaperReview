@@ -5,6 +5,9 @@ import PaperList from './PaperList';
 import DetailPanel from './DetailPanel';
 import LazyLoadErrorBoundary from './LazyLoadErrorBoundary';
 import { GraphResearchButton } from './GraphResearch';
+import { preferredFast } from '../utils/searchPreference';
+import { useSearchMode } from '../hooks/useSearchMode';
+import AdaptiveSearch from './AdaptiveSearch';
 import SearchBar from './SearchBar';
 import {
   searchPapers,
@@ -129,6 +132,8 @@ function SearchPage({ header }: { header?: ReactNode }) {
   const { isAuthenticated, setShowLoginModal, showLoginModal } = useAuth();
 
   const [papers, setPapers] = useState<Paper[]>([]);
+  const fastSearch = useSearchMode()?.fast ?? preferredFast();
+  const [followup, setFollowup] = useState<{ query: string; yearStart?: number | null; yearEnd?: number | null } | null>(null);
   const [selectedPaper, setSelectedPaper] = useState<Paper | null>(null);
   // Set from each search response; sent back with a click so the event can be
   // joined to the search that produced the result.
@@ -237,6 +242,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
     setLoading(false);
     setEnrichmentLoading(false);
     setPublishedRequestId(null);
+    setFollowup(null);
     setQuery('');
     setAttemptedQuery('');
     setGuidanceMessage(null);
@@ -551,7 +557,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
     try {
       await Promise.allSettled([
         loadGraph(requestId, abortController, basePapers),
-        enrichReferences(),
+        fastSearch ? undefined : enrichReferences(),
       ]);
     } finally {
       if (!isStaleSearch(requestId, abortController)) {
@@ -573,6 +579,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
       return;
     }
 
+    setFollowup(null);
     rememberRecentSearch(searchQuery);
     setAttemptedQuery(searchQuery);
     const impressionId = newImpressionId();
@@ -612,7 +619,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
         query: searchQuery,
         max_results: 50,
         sources: ['arxiv', 'connected_papers', 'google_scholar', 'openalex', 'dblp', 'openalex_korean'],
-        include_related: true,
+        ...(fastSearch ? { include_related: false, fast_mode: true } : { include_related: true }),
         use_llm_search: false,
       }, abortController.signal);
       markSearchPhase(timing, 'api-end');
@@ -697,6 +704,8 @@ function SearchPage({ header }: { header?: ReactNode }) {
         (a, b) => (a._rank ?? Number.MAX_SAFE_INTEGER) - (b._rank ?? Number.MAX_SAFE_INTEGER)
       );
 
+      const filters = results.metadata?.effective_filters;
+      setFollowup({ query: searchQuery, yearStart: filters?.year_start, yearEnd: filters?.year_end });
       setPapers(allPapers);
       setGraphData(null);
       setGraphFailed(false);
@@ -1374,6 +1383,8 @@ function SearchPage({ header }: { header?: ReactNode }) {
             </div>
           </div>
 
+          {followup && <AdaptiveSearch key={publishedRequestId} {...followup} papers={papers} />}
+
           <div className={`main-container ${showResultsPanel ? '' : 'results-panel-collapsed'} ${showDetailsPanel ? '' : 'details-panel-collapsed'}`}>
             <div className={`left-panel ${showResultsPanel ? '' : 'is-collapsed'}`}>
               <div className="pane-title">
@@ -1690,6 +1701,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
                dropped to <body>. */
             <div className="empty-state" role="status" aria-live="polite">
               <p>검색 결과가 없습니다. 잠시 후 다시 시도하거나 검색어를 바꿔보세요.</p>
+              {followup && <GraphResearchButton query={followup.query} />}
             </div>
           )}
         </div>

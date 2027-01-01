@@ -43,6 +43,20 @@ describe('streamTurn', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it('applies quick search only to the account that selected it in this tab', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => sseResponse([]));
+    vi.stubGlobal('fetch', fetchMock);
+    sessionStorage.setItem('jh.quickSearch:alice', '1');
+    try {
+      storage.set('username', 'alice');
+      await streamTurn('c1', null, handlers());
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ fast_mode: true });
+      storage.set('username', 'bob');
+      await streamTurn('c2', null, handlers());
+      expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({});
+    } finally { sessionStorage.removeItem('jh.quickSearch:alice'); }
+  });
+
   it('parses status, blocks, deltas and done, skipping keepalive comments and split lines', async () => {
     const fetchMock = vi.fn().mockResolvedValue(sseResponse([
       'data: {"status": "검색하는 중", "stage": "search"}\n\n: keepalive\n\n',

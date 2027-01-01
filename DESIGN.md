@@ -98,6 +98,12 @@ Applies to `web-ui/src/components/GraphResearch.tsx`, `GraphResearch.css` and th
 - Group KCI papers by direct and indirect connections. Keep the direction and DOI matching limits explicit. Show a readable title before machine identifiers, preserve each original directed edge and disclose truncation.
 - Exercise keyboard return, cancellation, request errors, long Korean and English text, results without citations, mixed evidence and dark and light themes with synthetic responses.
 
+### Default search and local follow-up
+
+- In the home and reply composers, offer automatic exploration by default and quick search for the current tab. Deep search is a separate explicit action. Keep the external transfer notice and never prefill a private conversation.
+- Publish the primary list first. On a new public search only, inspect up to ten ranked papers against local indexes. The compact follow-up row explains the outcome, with stop and retry controls. Expand it to compare excerpts, their original ranks and new candidates without changing cited numbers or the selected paper.
+- Use the Research workspace and Accessibility rules above. Never replay on history, sample, private PDF or account changes. Skip follow-up when the server lacks support. Preserve the primary results on cancellation, delay or failure.
+
 ## Paper relationships
 
 Open the answer’s cited papers in mention order before related work. Keep their original rank numbers even in filtered lists. Show partial results on the artifact and use the graph preview only when a cited paper has visible links. When there is no overlap, retain the evidence list and explain how to open the separate graph. A citation opens that paper’s detail even if it has no edges. Export only the bibliography by default, with no questions, notes or automatic publishing.
