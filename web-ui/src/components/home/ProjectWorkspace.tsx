@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { fetchMyDocuments, type StoredDocument } from '../../api/documents';
 import type { Project } from '../../api/researchProjects';
 import {
@@ -130,6 +130,14 @@ function NotebookEditor({ start, project, linked, close, initial, documents, doc
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
   const scroll = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // Loading removes the dialog's original focus target. Establish a destination
+    // only on mount, without intercepting subsequent movements inside the editor.
+    const modal = scroll.current?.closest('dialog');
+    const selected = modal?.querySelector<HTMLButtonElement>('.ra-options button[aria-pressed=true]')
+      ?? modal?.querySelector<HTMLButtonElement>('.ew-tabs button[aria-pressed=true]');
+    selected?.focus({ preventScroll: true });
+  }, []);
   const busy = useRef(false);
   const materials: Material[] = [
     ...linked, ...book.documents.filter(d => d.available).map(d => ({ id: d.id, title: d.title, kind: 'document' as const })),

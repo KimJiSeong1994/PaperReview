@@ -97,3 +97,96 @@ it('retries failed loading and never silently switches away from a missing proje
   expect(await screen.findByRole('combobox')).toHaveValue('');
   expect(screen.getByRole('button', { name: '논증 검증' })).toBeDisabled();
 });
+
+it('offers a first action and a shortcut for the last chosen tool within the selected project only', async () => {
+  open();
+  await screen.findByRole('option', { name: sample.name });
+  fireEvent.click(screen.getByRole('button', { name: '근거 찾기' }));
+  const panel = screen.getByRole('region', { name: '선택한 도구' });
+  expect(panel).toHaveTextContent('{"tab":0}');
+  fireEvent.click(within(panel).getByText('닫기'));
+  fireEvent.click(screen.getByRole('button', { name: '논증 검증' }));
+  fireEvent.click(screen.getByText('닫기'));
+  fireEvent.click(screen.getByRole('button', { name: '논증 검증 다시 열기' }));
+  expect(screen.getByRole('region', { name: '선택한 도구' })).toHaveTextContent('"panel":"logic"');
+  fireEvent.click(screen.getByText('닫기'));
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: second.id } });
+  expect(screen.queryByRole('button', { name: '논증 검증 다시 열기' })).toBeNull();
+  expect(screen.getByRole('button', { name: '근거 찾기' })).toBeEnabled();
+  expect(saveProject).not.toHaveBeenCalled();
+});
+
+it('opens the current project directly for linking with its existing metadata intact', async () => {
+  const current = { ...sample, goal: '장문 실험 검토', findings: '숨긴 항목 유지' };
+  vi.mocked(listProjects).mockResolvedValue([current]);
+  vi.mocked(saveProject).mockResolvedValue({ ...current, revision: 2 });
+  open();
+  fireEvent.click(await screen.findByRole('button', { name: '자료 연결' }));
+  const dialog = within(screen.getByRole('dialog', { name: '프로젝트 편집' }));
+  expect(dialog.getByLabelText('프로젝트 이름')).toHaveValue(sample.name);
+  expect(dialog.getByRole('checkbox', { name: '직접 연결' })).toBeChecked();
+  fireEvent.click(dialog.getByRole('button', { name: '프로젝트 저장' }));
+  expect(saveProject).toHaveBeenCalledWith(expect.objectContaining({
+    goal: current.goal, findings: current.findings, entries: current.entries,
+  }), current);
+  await screen.findByRole('option', { name: sample.name });
+});
+
+it('preserves all nine tool destinations while changing the amount of guidance', async () => {
+  open();
+  await screen.findByRole('option', { name: sample.name });
+  for (const mode of ['간편 보기', '상세 보기']) {
+    const b = screen.getByRole('button', { name: mode });
+    fireEvent.click(b);
+    expect(b).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: '파일 재평가' })).toHaveAccessibleDescription(/정답.*예측/);
+    expect(screen.getByRole('button', { name: '논증 검증' })).toHaveAccessibleDescription(/Lean/);
+    expect(screen.getByRole('button', { name: '설계 제안' })).toHaveAccessibleDescription(/근거 2/);
+    expect(screen.queryByRole('region', { name: '선택한 도구' })).toBeNull();
+  }
+});
+
+it('does not present an incomplete list as a zero count and supports retry', async () => {
+  const { getBookmarks } = await import('../api/bookmarks');
+  vi.mocked(getBookmarks).mockRejectedValueOnce(new Error('unavailable'));
+  open();
+  const retry = await screen.findByRole('button', { name: '자료 다시 불러오기' });
+  expect(screen.queryByText('저장 자료 0건')).toBeNull();
+  fireEvent.click(retry);
+  expect(await screen.findByText('저장 자료 1건')).toBeInTheDocument();
+  expect(screen.getByText('완료 리뷰 0건')).toBeInTheDocument();
+});
+
+it('keeps older edits safe when reopening a project from the direct connection shortcut', async () => {
+  const updated = { ...sample, revision: 7 };
+  vi.mocked(listProjects).mockResolvedValue([updated]);
+  vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'username' ? 'lab-editor' : null });
+  const key = 'jh.projectDraft:' + JSON.stringify(['lab-editor', sample.id]);
+  sessionStorage.setItem(key, JSON.stringify({ revision: 5, body: { ...sample, name: '작성 중인 초안' } }));
+  try {
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: '자료 연결' }));
+    const dialog = within(screen.getByRole('dialog', { name: '프로젝트 편집' }));
+    expect(dialog.getByLabelText('프로젝트 이름')).toHaveValue('작성 중인 초안');
+    expect(dialog.getByRole('button', { name: '프로젝트 저장' })).toBeDisabled();
+    expect(dialog.getByRole('button', { name: '사본으로 저장' })).toBeEnabled();
+    expect(dialog.queryByRole('button', { name: '프로젝트 삭제' })).toBeNull();
+    expect(saveProject).not.toHaveBeenCalled();
+  } finally {
+    sessionStorage.removeItem(key);
+    vi.unstubAllGlobals();
+  }
+});
+
+it('collapses extensive project context and resets it on a project switch', async () => {
+  const goal = '임계값과 지연 조건을 맞춰 비교한다. '.repeat(9).trim();
+  vi.mocked(listProjects).mockResolvedValue([{ ...sample, goal }, { ...second, goal }]);
+  open();
+  const expand = await screen.findByRole('button', { name: '프로젝트 정보 더 보기' });
+  expect(screen.queryByText(goal)).toBeNull();
+  fireEvent.click(expand);
+  expect(screen.getByText(goal)).toBeVisible();
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: second.id } });
+  expect(screen.queryByText(goal)).toBeNull();
+  expect(screen.getByRole('button', { name: '프로젝트 정보 더 보기' })).toHaveAttribute('aria-expanded', 'false');
+});

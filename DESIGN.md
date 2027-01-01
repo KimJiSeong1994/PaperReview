@@ -31,6 +31,14 @@ Use the full-height workspace for the home, conversations, public samples, the r
 
 The shared sidebar links directly to AI 연구실 at `/mypage?library=lab` on both desktop and mobile. Keep this destination behind the existing sign-in boundary. Preserve the user's active project in router state without putting its name, ID or questions in the URL. Without an existing selection, show the most recently updated project. An unavailable selection requires an explicit replacement. Start a new project using the shared editor. Opening one of the nine tools selects the corresponding workspace view without submitting a query or running an experiment.
 
+### AI Lab project and tool selection
+
+- Start with the current project and a concrete action. Give the project switch a visible name and a keyboard control. Keep project creation secondary unless the researcher has no projects. Make source linking open the active editor directly. Preserve the existing conflict, draft and delete safeguards.
+- A researcher reviewing a hypothesis needs to distinguish reading the original text from checking a logical implication. Group tools by research job. Show the required inputs in the detailed view. Offer a compact grid for small screens without losing those explanations.
+- Use one bespoke research illustration, subtle ink, indigo and muted teal. Use the workspace tokens, not a separate theme. Keep all text outside the illustration. Honor reduced motion and visible focus. Treat the analytics banner as occupied space.
+- The project header counts only explicit saved records and available completed reviews. Unknown or loading counts stay unreported. Do not fetch notebooks or infer PDF, experiment or approval status on the landing page. A shortcut may reopen a tool chosen for this project during this visit. No activity is persisted and no unsaved work is implied.
+- Verify first use, partial and failed data, stale selection, project changes, native dialogs, keyboard return, long titles, resize across the drawer breakpoint, both themes and a 320px viewport. Keep all nine direct tool entry points.
+
 The research library uses the existing /mypage route with library=history, saved or reviews. It is the only list of saved papers: moving topics and deleting happen there in a selection mode. /mypage with a bookmark or review is the reader; without either it goes to the saved list. A saved conversation reopens by id. Starting a new search from previous text requires an explicit send. A review link carries its session id and opens the matching bookmark or review. Pins are local to the account on this device. Tab-scoped reading positions apply only when the last question still matches.
 
 The address decides what is open in /curriculum. Without a course it is a catalogue; with one it shows the outline and papers, plus the paper detail once one is chosen. Below 1240px the detail replaces the papers, and below 860px the outline is a native module picker.

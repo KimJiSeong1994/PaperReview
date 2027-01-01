@@ -50,8 +50,11 @@ function clearDraft(project?: Project) {
   } catch { /* The in-memory form remains usable without storage. */ }
 }
 
+const staleDraftWarning = '이 초안을 쓰는 동안 다른 화면에서 프로젝트를 수정했습니다. 원본을 덮어쓰지 않고 사본에 저장할 수 있어요.';
+
 interface Props {
   create?: boolean;
+  initialProject?: Project;
   state: ReturnType<typeof useProjects>;
   items: ProjectItems;
   onSelect: (id?: string, target?: Category) => void;
@@ -59,22 +62,25 @@ interface Props {
   incomplete: boolean;
 }
 
-export function ProjectDialog({ state, items, onSelect, loading, incomplete, create }: Props) {
+export function ProjectDialog({ state, items, onSelect, loading, incomplete, create, initialProject }: Props) {
   const ref = useModalDialog();
   const { projects, setProjects, setPicker } = state;
-  const [editing, setEditing] = useState<Project>();
-  const [initialDraft] = useState(() => create ? readDraft() : null);
-  const [form, setForm] = useState<ProjectBody | null>(create ? initialDraft?.body ?? blank : null);
+  const direct = create || !!initialProject;
+  const [editing, setEditing] = useState<Project | undefined>(initialProject);
+  const [initialDraft] = useState(() => direct ? readDraft(initialProject) : null);
+  const stale = !!initialDraft && initialDraft.revision !== (initialProject?.revision ?? 0);
+  const [form, setForm] = useState<ProjectBody | null>(direct ? initialDraft?.body ?? projectBody(initialProject) : null);
   const [search, setSearch] = useState('');
-  const [kind, setKind] = useState<Category>('history');
+  const [chosenKind, setKind] = useState<Category>();
+  const kind = chosenKind ?? (initialProject ? (!items.saved.length && items.reviews.length ? 'reviews' : 'saved') : 'history');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [conflict, setConflict] = useState(false);
+  const [error, setError] = useState(stale ? staleDraftWarning : '');
+  const [conflict, setConflict] = useState(stale);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [leaving, setLeaving] = useState<'close' | 'list'>();
   const [restored, setRestored] = useState(!!initialDraft);
   const [stored, setStored] = useState(!!initialDraft);
-  const [baseRevision, setBaseRevision] = useState(0);
+  const [baseRevision, setBaseRevision] = useState(initialDraft?.revision ?? initialProject?.revision ?? 0);
   const dirty = form !== null && JSON.stringify(form) !== JSON.stringify(projectBody(editing));
   const prompt = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -97,7 +103,7 @@ export function ProjectDialog({ state, items, onSelect, loading, incomplete, cre
     if (dirty && !decision) { setLeaving(target); return; }
     if (decision === 'discard') clearDraft(editing);
     setLeaving(undefined);
-    if (target === 'close' || (create && !editing)) setPicker(false);
+    if (target === 'close' || direct) setPicker(false);
     else setForm(null);
   }
 
@@ -114,7 +120,7 @@ export function ProjectDialog({ state, items, onSelect, loading, incomplete, cre
     setRestored(!!draft);
     setStored(!!draft);
     setConflict(outdated);
-    setError(outdated ? '이 초안을 쓰는 동안 다른 화면에서 프로젝트를 수정했습니다. 원본을 덮어쓰지 않고 사본에 저장할 수 있어요.' : '');
+    setError(outdated ? staleDraftWarning : '');
     setSearch('');
     setConfirmDelete(false);
     if (ref.current) ref.current.scrollTop = 0;
@@ -147,9 +153,13 @@ export function ProjectDialog({ state, items, onSelect, loading, incomplete, cre
   }
 
   const selected = new Set(form?.entries.map(keyOf));
+  const notes = form && fields.map(([key, label, max]) => (
+    <label key={key}>{label}<textarea rows={2} value={form[key]} maxLength={max}
+      onChange={e => change({ ...form, [key]: e.target.value })} /></label>
+  ));
   const rows = items[kind].filter(e => !search.trim() || e.title.toLowerCase().includes(search.trim().toLowerCase()));
   return (
-    <dialog ref={ref} className="library-dialog project-dialog" aria-labelledby="project-title"
+    <dialog ref={ref} className="library-dialog project-dialog" data-direct={direct || undefined} aria-labelledby="project-title"
       onCancel={e => { e.preventDefault(); if (leaving) setLeaving(undefined); else leave('close'); }}>
       <header><h2 id="project-title">{form ? editing ? '프로젝트 편집' : '새 프로젝트' : '연구 프로젝트'}</h2>
         <button type="button" aria-label="닫기" disabled={busy} onClick={() => leave('close')}>×</button>
@@ -178,15 +188,19 @@ export function ProjectDialog({ state, items, onSelect, loading, incomplete, cre
         <form onSubmit={e => { e.preventDefault(); void submit(); }}>
           <fieldset disabled={busy || !!leaving}>
             {restored && dirty && <p role="status">이 탭에서 작성하던 초안을 복원했어요.</p>}
-            <label>프로젝트 이름<input type="text" required maxLength={140} value={form.name}
+            <label>프로젝트 이름<input data-autofocus={create || undefined} type="text" required maxLength={140} value={form.name}
               onChange={e => change({ ...form, name: e.target.value })} placeholder="예) 검색 품질과 비용 비교" /></label>
-            {fields.map(([key, label, max]) => (
-              <label key={key}>{label}<textarea rows={2} value={form[key]} maxLength={max}
-                onChange={e => change({ ...form, [key]: e.target.value })} /></label>
-            ))}
+            {direct ? <>
+              {create && notes?.[0]}
+              <details className="lab-project-notes">
+                <summary>{create ? '연구 메모 추가' : '연구 목표와 메모'}</summary>
+                {create ? notes?.slice(1) : notes}
+              </details>
+            </> : notes}
             <h3>연결한 자료 {selected.size}건</h3>
+            {direct && <p className="lab-link-help">저장 자료와 완료된 딥리뷰에서 근거를 찾습니다. PDF는 ‘자료와 질문’에서 추가하세요.</p>}
             <div className="project-kinds">{categories.map(key => (
-              <button key={key} type="button" aria-pressed={kind === key}
+              <button key={key} type="button" aria-pressed={kind === key} data-autofocus={initialProject && kind === key ? true : undefined}
                 onClick={() => { setKind(key); setSearch(''); }}>{titles[key]} {form.entries.filter(e => e.kind === key).length}</button>
             ))}</div>
             <input type="search" aria-label="연결할 자료 검색" placeholder="연결할 자료 제목 검색"
@@ -216,7 +230,7 @@ export function ProjectDialog({ state, items, onSelect, loading, incomplete, cre
               <button type="button" onClick={() => void submit(true)}>삭제 확인</button>
               <button type="button" onClick={() => setConfirmDelete(false)}>취소</button>
             </div> : <div className="project-form-buttons">
-              {editing && !conflict && <button type="button" onClick={() => setConfirmDelete(true)}>프로젝트 삭제</button>}
+              {editing && !direct && !conflict && <button type="button" onClick={() => setConfirmDelete(true)}>프로젝트 삭제</button>}
               <button type="button" onClick={() => leave('list')}>취소</button>
               <button className="project-primary" type="submit" disabled={conflict || !form.name.trim() || selected.size > 500}>
                 {busy ? '저장 중…' : '프로젝트 저장'}

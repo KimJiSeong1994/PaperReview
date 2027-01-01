@@ -58,6 +58,16 @@ describe('private project evidence', () => {
     vi.mocked(fetchMyDocuments).mockResolvedValue([]);
   });
 
+  it('focuses the selected workspace destination after asynchronous loading', async () => {
+    const dialog = await open();
+    const button = await dialog.findByRole('button', { name: '자료와 질문' });
+    expect(button).toHaveFocus();
+    const notes = dialog.getByRole('button', { name: '근거 노트' });
+    notes.focus();
+    fireEvent.click(notes);
+    expect(notes).toHaveFocus();
+  });
+
   it('opts in to local ranking separately from synthesis and explains fallback', async () => {
     const dialog = await open();
     fireEvent.click(await dialog.findByRole('checkbox', { name: /첫 논문/ }));
