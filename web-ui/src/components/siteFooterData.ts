@@ -7,6 +7,10 @@ export const YOUTUBE_CHANNEL_URL = 'https://www.youtube.com/channel/UC_MT1i-VXfY
 
 export const SITE_FOOTER_BRAND = '© Jiphyeonjeon (집현전)';
 
+// A static file (web-ui/public/privacy/index.html), not a React route: a
+// router <Link> would land on the catch-all home route, so it needs a page load.
+export const PRIVACY_POLICY_PATH = '/privacy/';
+
 // The whole footer is mirrored byte-for-byte by _SITE_FOOTER_HTML so crawlers
 // on SSR pages see the same links. tests/test_site_footer_sync.py enforces it.
 export const SITE_FOOTER_COLUMNS: {
@@ -19,6 +23,7 @@ export const SITE_FOOTER_COLUMNS: {
       { href: '/', label: '논문 물어보기' },
       { href: '/ko/introduce/', label: '서비스 소개' },
       { href: YOUTUBE_CHANNEL_URL, label: 'YouTube' },
+      { href: PRIVACY_POLICY_PATH, label: '개인정보 처리방침' },
     ],
   },
   {
@@ -45,6 +50,7 @@ export const SITE_FOOTER_COLUMNS_EN: typeof SITE_FOOTER_COLUMNS = [
       { href: '/', label: 'Ask about papers (Korean)' },
       { href: '/introduce/', label: 'About Jiphyeonjeon' },
       { href: YOUTUBE_CHANNEL_URL, label: 'YouTube' },
+      { href: PRIVACY_POLICY_PATH, label: 'Privacy policy (Korean)' },
     ],
   },
   {

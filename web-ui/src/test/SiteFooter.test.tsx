@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import SiteFooter from '../components/SiteFooter';
 import {
@@ -53,6 +53,17 @@ describe('SiteFooter', () => {
     }
   });
 
+  it('loads the static privacy page instead of routing in the SPA', () => {
+    renderFooter();
+    const internal = screen.getByRole('link', { name: '서비스 소개' });
+    const privacy = screen.getByRole('link', { name: '개인정보 처리방침' });
+    expect(privacy.getAttribute('href')).toBe('/privacy/');
+    // fireEvent returns false when a handler called preventDefault — which a
+    // router <Link> does and a plain anchor must not.
+    expect(fireEvent.click(internal)).toBe(false);
+    expect(fireEvent.click(privacy)).toBe(true);
+  });
+
   // Every label in this footer is Korean, so every destination is too. The
   // link used to swap in the English /introduce/ on any route that was not
   // /ko/introduce/ — which meant the Korean label 서비스 소개 sent readers to
@@ -82,5 +93,6 @@ describe('SiteFooter', () => {
     expect(screen.getByRole('link', { name: 'Ask about papers (Korean)' })).toHaveAttribute('href', '/');
     expect(screen.getByRole('link', { name: 'Browse articles (Korean)' })).toHaveAttribute('href', '/blog');
     expect(screen.getByRole('link', { name: 'About Jiphyeonjeon' })).toHaveAttribute('href', '/introduce/');
+    expect(screen.getByRole('link', { name: 'Privacy policy (Korean)' })).toHaveAttribute('href', '/privacy/');
   });
 });

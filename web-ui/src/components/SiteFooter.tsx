@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import './SiteFooter.css';
-import { SITE_FOOTER_BRAND, SITE_FOOTER_COLUMNS, SITE_FOOTER_COLUMNS_EN } from './siteFooterData';
+import { PRIVACY_POLICY_PATH, SITE_FOOTER_BRAND, SITE_FOOTER_COLUMNS, SITE_FOOTER_COLUMNS_EN } from './siteFooterData';
 
 function SiteFooter({ locale = 'ko' }: { locale?: 'ko' | 'en' }) {
   const columns = locale === 'en' ? SITE_FOOTER_COLUMNS_EN : SITE_FOOTER_COLUMNS;
@@ -18,6 +18,8 @@ function SiteFooter({ locale = 'ko' }: { locale?: 'ko' | 'en' }) {
                     <a href={link.href} target="_blank" rel="me noopener noreferrer">
                       {link.label}
                     </a>
+                  ) : link.href === PRIVACY_POLICY_PATH ? (
+                    <a href={link.href}>{link.label}</a>
                   ) : (
                     <Link to={link.href}>{link.label}</Link>
                   )}
