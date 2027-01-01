@@ -500,7 +500,7 @@ def _download_pdf(pdf_url: str) -> bytes:
     """Fetch a PDF (≤50 MB), following at most 3 redirects, each to a proxy-allowed URL only."""
     import requests
 
-    from routers.pdf_proxy import _is_allowed_url
+    from routers.pdf_proxy import _USER_AGENT, _is_allowed_url
 
     url = pdf_url
     with requests.Session() as session:
@@ -508,7 +508,7 @@ def _download_pdf(pdf_url: str) -> bytes:
             if not _is_allowed_url(url):
                 raise ValueError("PDF URL not allowed")
             resp = session.get(url, timeout=30, stream=True, allow_redirects=False,
-                               headers={"User-Agent": "Mozilla/5.0 (compatible; jiphyeonjeon)"})
+                               headers={"User-Agent": _USER_AGENT})
             if resp.is_redirect:
                 url = urljoin(url, resp.headers.get("location", ""))
                 resp.close()

@@ -59,6 +59,7 @@ const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 3.0;
 const ZOOM_DEFAULT = 1.0;
 const PAGE_BUFFER = 2; // render ±2 pages around the visible one
+const MAX_PDF_SOURCES = 3; // the paper's own link plus two alternatives
 const ESTIMATED_PAGE_HEIGHT = 1100; // fallback height for placeholder pages
 
 /** Memoised wrapper – only re-renders when its own props change. */
@@ -293,6 +294,10 @@ function PaperViewerPanelContent({
   const [pdfLoading, setPdfLoading] = useState(false);
   const [documentKey, setDocumentKey] = useState(0);
 
+  // PDF URLs of the selected paper that failed to open; the next source is tried.
+  const [failedUrls, setFailedUrls] = useState<string[]>([]);
+  const sourcesExhausted = useRef(false);
+
   // Semantic Reader fallback state
   const [readerUrl, setReaderUrl] = useState<string | null>(null);
 
@@ -336,8 +341,8 @@ function PaperViewerPanelContent({
   const pendingZoomRef = useRef<number | null>(null);
   const [containerWidth, setContainerWidth] = useState<number>(600);
 
-  // H-4: track the index for which we last started resolving, to discard stale results
-  const resolveRequestIndexRef = useRef<number | null>(null);
+  // H-4: counts selections, to discard results of an earlier one (even of the same paper)
+  const selectionRef = useRef(0);
   // H-5: track whether auto-select has fired for the current bookmarkDetail
   const autoSelectTriggered = useRef(false);
 
@@ -363,7 +368,7 @@ function PaperViewerPanelContent({
             doneCount++;
           }
         });
-        setResolvedUrls(newResolved);
+        setResolvedUrls(prev => ({ ...newResolved, ...prev })); // a fallback found meanwhile stays
         setResolveProgress({ done: doneCount, total: needResolve.length });
       } catch (err) {
         console.error('PDF batch resolve error:', err);
@@ -469,8 +474,9 @@ function PaperViewerPanelContent({
   // Get effective pdf_url: from paper data or resolved cache
   const getEffectivePdfUrl = (paper: BookmarkPaper | null): string | null => {
     if (!paper) return null;
-    if (paper.pdf_url) return paper.pdf_url;
-    return resolvedUrls[paper.title]?.pdf_url ?? null;
+    const failed = paper === selectedPaper ? failedUrls : [];
+    return [paper.pdf_url, resolvedUrls[paper.title]?.pdf_url]
+      .find((url): url is string => !!url && !failed.includes(url)) ?? null;
   };
 
   const effectivePdfUrl = getEffectivePdfUrl(selectedPaper);
@@ -487,7 +493,7 @@ function PaperViewerPanelContent({
         paper.doi || undefined,
         paper.arxiv_id || undefined,
       );
-      if (resolveRequestIndexRef.current !== requestIndex) return;
+      if (selectionRef.current !== requestIndex) return;
       setReaderUrl(result.reader_url);
       // If S2 returned a PDF URL and we don't have one yet, use it as fallback
       if (result.pdf_url && !paper.pdf_url && !resolvedUrls[paper.title]?.pdf_url) {
@@ -503,8 +509,7 @@ function PaperViewerPanelContent({
 
   const resolveAndSelect = useCallback(async (index: number) => {
     // Mark this as the active request, cancelling any in-flight prior request
-    resolveRequestIndexRef.current = index;
-    const requestIndex = index;
+    const requestIndex = ++selectionRef.current;
 
     setSelectedIndex(index);
     setTextSelection(null);
@@ -513,6 +518,9 @@ function PaperViewerPanelContent({
     setCurrentPage(restoredPage);
     setPageInputValue(String(restoredPage));
     setPdfError(null);
+    setReaderUrl(null);
+    setFailedUrls([]);
+    sourcesExhausted.current = false;
     setDocumentKey(k => k + 1);
     setPdfHighlights(highlights ?? []);
     matchedHighlightPages.current.clear();
@@ -523,9 +531,6 @@ function PaperViewerPanelContent({
 
     const paper = papers[index];
     if (!paper) return;
-
-    // Fetch S2 Reader URL in parallel
-    fetchReaderUrl(paper, requestIndex);
 
     // Already has pdf_url (from data or resolved cache)
     if (paper.pdf_url || resolvedUrls[paper.title]?.pdf_url) {
@@ -538,7 +543,7 @@ function PaperViewerPanelContent({
     try {
       const data = await resolvePdfUrl(paper.title, paper.doi || undefined, paper.arxiv_id || undefined);
       // H-4: discard result if a newer selection was made while we were awaiting
-      if (resolveRequestIndexRef.current !== requestIndex) return;
+      if (selectionRef.current !== requestIndex) return;
       if (data.pdf_url) {
         setResolvedUrls(prev => ({
           ...prev,
@@ -548,9 +553,11 @@ function PaperViewerPanelContent({
       }
     } catch {
       // Ignore errors — will show "not available"
-      if (resolveRequestIndexRef.current !== requestIndex) return;
+      if (selectionRef.current !== requestIndex) return;
     }
     setPdfLoading(false);
+    // The reader link is only shown when there is no PDF.
+    fetchReaderUrl(paper, requestIndex);
   }, [papers, resolvedUrls, fetchReaderUrl, highlights, highlightsSource, restoredPage]);
 
   useEffect(() => { onPageChange?.(currentPage); }, [currentPage, onPageChange]);
@@ -918,7 +925,7 @@ function PaperViewerPanelContent({
 
     scrollEl.addEventListener('click', handleClick);
     return () => scrollEl.removeEventListener('click', handleClick);
-  }, [canAnnotate, pdfHighlights, selectedPaper]);
+  }, [canAnnotate, pdfHighlights, selectedPaper, pdfSrc]);
 
   const handleDocumentLoadSuccess = useCallback((pdf: any) => {
     const page = Math.min(restoredPage, pdf.numPages);
@@ -930,10 +937,34 @@ function PaperViewerPanelContent({
     pdfDocRef.current = pdf;
   }, [restoredPage]);
 
-  const handleDocumentLoadError = useCallback(() => {
+  const handleDocumentLoadError = async () => {
+    const requestIndex = selectionRef.current;
+    if (selectedPaper && effectivePdfUrl && !sourcesExhausted.current) {
+      const failed = [...failedUrls, effectivePdfUrl];
+      setFailedUrls(failed);
+      setPdfLoading(true);
+      const known = resolvedUrls[selectedPaper.title]?.pdf_url;
+      if (known && !failed.includes(known)) return; // found on an earlier visit; already showing
+      let next: ResolvedUrl | null = null;
+      if (failed.length < MAX_PDF_SOURCES) {
+        next = await resolvePdfUrl(selectedPaper.title, selectedPaper.doi || undefined,
+          selectedPaper.arxiv_id || undefined, failed).catch(() => null);
+        if (selectionRef.current !== requestIndex) return;
+      }
+      if (next?.pdf_url && !failed.includes(next.pdf_url)) {
+        const found = next;
+        setResolvedUrls(prev => ({ ...prev, [selectedPaper.title]: found }));
+        return;
+      }
+      // Nothing else to open: give the first link one more chance, then report.
+      sourcesExhausted.current = true;
+      setFailedUrls([]);
+      setDocumentKey(k => k + 1);
+      return;
+    }
     setPdfLoading(false);
     setPdfError('이 뷰어에서 PDF를 열 수 없습니다. 다시 시도하거나 원문 링크를 이용해 주세요.');
-  }, []);
+  };
 
   const scrollToPage = useCallback((page: number) => {
     if (!pageRefs.current.has(page)) return;
@@ -1173,13 +1204,6 @@ function PaperViewerPanelContent({
               );
             })}
           </Document>
-
-          {pdfLoading && numPages === null && (
-            <div className="paper-viewer-loading">
-              <div className="paper-viewer-spinner" />
-              <span>PDF 불러오는 중...</span>
-            </div>
-          )}
         </div>
 
         <div className="paper-viewer-toolbar">

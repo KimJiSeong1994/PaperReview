@@ -2,6 +2,7 @@ from typing import Callable, Dict, List, Any, Optional, TypeVar
 import asyncio
 import concurrent.futures
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 import logging
@@ -25,6 +26,7 @@ from src.collector.paper.text_extractor import TextExtractor
 from src.collector.paper.similarity_calculator import SimilarityCalculator
 from src.collector.paper.deduplicator import PaperDeduplicator
 from src.collector.paper.github_client import GitHubClient
+from src.storage.papers_json import papers_lock, write_json_atomic
 
 
 def _contains_korean(text: str) -> bool:
@@ -53,6 +55,9 @@ except ImportError:
     QueryAnalyzer = None
 
 logger = logging.getLogger(__name__)
+
+# paper_graph.pkl and the embedding files are also read, extended and rewritten whole.
+_derived_files_lock = threading.Lock()
 
 _LLM_CONTEXT_SEARCH_TIMEOUT_SECONDS = 60.0
 _SEARCH_OPERATION_TIMEOUT_SECONDS = 60.0
@@ -1331,6 +1336,28 @@ class SearchAgent:
         except Exception:
             return {}
 
+    @contextmanager
+    def _modify_papers(self):
+        """Yield the current papers by id under the shared lock, then write them back.
+
+        An unreadable file raises instead of counting as empty: writing after
+        that would replace the whole corpus. Raising in the block skips the write.
+        """
+        with papers_lock:
+            papers: Dict[str, Dict[str, Any]] = {}
+            if os.path.exists(self.papers_file):
+                with open(self.papers_file, 'r', encoding='utf-8') as f:
+                    papers = {self._generate_paper_id(p): p for p in json.load(f).get('papers', [])}
+            yield papers
+            write_json_atomic(self.papers_file, {
+                'metadata': {
+                    'last_updated': datetime.now().isoformat(),
+                    'total_papers': len(papers),
+                    'sources': list({p.get('source', 'Unknown') for p in papers.values()}),
+                },
+                'papers': list(papers.values()),
+            })
+
     def _generate_paper_id(self, paper: Dict[str, Any]) -> str:
         """논문 고유 ID 생성 (DOI 우선, 없으면 정규화 제목)"""
         from src.utils.paper_utils import generate_paper_id
@@ -1378,44 +1405,28 @@ class SearchAgent:
         Returns:
             저장 결과 정보 (저장된 수, 중복 수, embedding 생성 수, 그래프 업데이트 정보 등)
         """
-        # 기존 논문 로드
-        existing_papers = self._load_existing_papers()
-
-        # 새로운 논문 추가
         new_papers_list = []
         new_count = 0
         duplicate_count = 0
 
-        for source, papers in results.items():
-            for paper in papers:
-                # 검색 메타데이터 추가
-                paper['collected_at'] = datetime.now().isoformat()
-                paper['search_query'] = query
-
-                # 고유 ID 생성
-                paper_id = self._generate_paper_id(paper)
-
-                # 중복 체크
-                if paper_id in existing_papers:
-                    duplicate_count += 1
-                else:
-                    existing_papers[paper_id] = paper
-                    new_papers_list.append(paper)
-                    new_count += 1
-
-        # 전체 데이터 저장
-        save_data = {
-            'metadata': {
-                'last_updated': datetime.now().isoformat(),
-                'total_papers': len(existing_papers),
-                'sources': list(set(paper.get('source', 'Unknown') for paper in existing_papers.values()))
-            },
-            'papers': list(existing_papers.values())
-        }
-
         try:
-            with open(self.papers_file, 'w', encoding='utf-8') as f:
-                json.dump(save_data, f, ensure_ascii=False, indent=2)
+            with self._modify_papers() as existing_papers:
+                for papers in results.values():
+                    for paper in papers:
+                        # 검색 메타데이터 추가
+                        paper['collected_at'] = datetime.now().isoformat()
+                        paper['search_query'] = query
+
+                        # 고유 ID 생성
+                        paper_id = self._generate_paper_id(paper)
+
+                        # 중복 체크
+                        if paper_id in existing_papers:
+                            duplicate_count += 1
+                        else:
+                            existing_papers[paper_id] = paper
+                            new_papers_list.append(paper)
+                            new_count += 1
 
             result = {
                 'success': True,
@@ -1435,12 +1446,11 @@ class SearchAgent:
                     new_embeddings = embedding_generator.generate_batch_embeddings(new_papers_list)
 
                     if new_embeddings:
-                        # 기존 embedding 로드 및 병합
-                        existing_embeddings = self._load_existing_embeddings()
-                        existing_embeddings.update(new_embeddings)
-
-                        # 저장
-                        embedding_generator.save_embeddings(existing_embeddings, self.embeddings_dir)
+                        # 기존 embedding 로드, 병합, 저장
+                        with _derived_files_lock:
+                            existing_embeddings = self._load_existing_embeddings()
+                            existing_embeddings.update(new_embeddings)
+                            embedding_generator.save_embeddings(existing_embeddings, self.embeddings_dir)
                         result['embeddings_generated'] = len(new_embeddings)
                         logger.info("[Embedding] %d개 embedding 생성 및 저장 완료", len(new_embeddings))
                 except Exception as e:
@@ -1451,7 +1461,9 @@ class SearchAgent:
             if update_graph and new_papers_list:
                 try:
                     logger.info("[Graph] %d개 새 논문을 그래프에 추가 중...", len(new_papers_list))
-                    graph_info = self._update_graph(new_papers_list)
+                    citations = self._fetch_citations(new_papers_list)  # minutes of network: before the lock
+                    with _derived_files_lock:
+                        graph_info = self._update_graph(new_papers_list, citations)
                     result['graph_updated'] = True
                     result['graph_info'] = graph_info
                     logger.info("[Graph] 그래프 업데이트 완료")
@@ -1478,8 +1490,9 @@ class SearchAgent:
     def clear_saved_papers(self) -> bool:
         """저장된 논문 초기화"""
         try:
-            if os.path.exists(self.papers_file):
-                os.remove(self.papers_file)
+            with papers_lock:
+                if os.path.exists(self.papers_file):
+                    os.remove(self.papers_file)
             return True
         except Exception:
             return False
@@ -1500,12 +1513,28 @@ class SearchAgent:
             logger.warning("[WARNING] Embedding 로드 중 오류: %s", e)
             return {}
 
-    def _update_graph(self, new_papers: List[Dict[str, Any]]) -> Dict[str, Any]:
+    def _fetch_citations(self, new_papers: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
+        """새 논문(최대 10편)을 인용한 논문을 Semantic Scholar에서 수집."""
+        citations: Dict[str, List[Dict[str, Any]]] = {}
+        for paper in new_papers[:10]:
+            try:
+                citations[self._generate_paper_id(paper)] = self.reference_collector.get_citations(
+                    paper, max_citations=CITATION_MAX_PER_PAPER
+                )
+                time.sleep(CITATION_COLLECTION_DELAY)
+            except Exception:
+                continue
+        return citations
+
+    def _update_graph(
+        self, new_papers: List[Dict[str, Any]], citations_by_paper: Dict[str, List[Dict[str, Any]]]
+    ) -> Dict[str, Any]:
         """
         기존 그래프에 새 논문 추가 및 병합
 
         Args:
             new_papers: 추가할 새 논문 리스트
+            citations_by_paper: _fetch_citations 결과
 
         Returns:
             그래프 업데이트 정보
@@ -1618,42 +1647,32 @@ class SearchAgent:
 
         logger.info("%d개 Similarity 엣지 추가", similarity_count)
 
-        # 7. Semantic Scholar 외부 인용 엣지 수집
+        # 7. Semantic Scholar 외부 인용 엣지 추가
         ext_citation_count = 0
-        citation_batch_size = min(10, len(new_papers))
-        for paper in new_papers[:citation_batch_size]:
+        for paper in new_papers:
             node_id = self._find_node_in_graph(paper, existing_graph)
             if not node_id:
                 continue
-            try:
-                citations = self.reference_collector.get_citations(
-                    paper, max_citations=CITATION_MAX_PER_PAPER
-                )
-                for cit in citations:
-                    cit_title = cit.get('title', '')
-                    if not cit_title:
-                        continue
-                    cit_node_id = self._find_node_by_title(cit_title, existing_graph)
-                    if cit_node_id and cit_node_id != node_id and not existing_graph.has_edge(cit_node_id, node_id):
-                        existing_graph.add_edge(
-                            cit_node_id, node_id,
-                            edge_type="CITES",
-                            weight=1.0,
-                            is_influential=cit.get('isInfluential', False),
-                            source_api="semantic_scholar",
-                        )
-                        ext_citation_count += 1
-                time.sleep(CITATION_COLLECTION_DELAY)
-            except Exception:
-                continue
+            for cit in citations_by_paper.get(self._generate_paper_id(paper), []):
+                cit_node_id = self._find_node_by_title(cit.get('title', ''), existing_graph)
+                if cit_node_id and cit_node_id != node_id and not existing_graph.has_edge(cit_node_id, node_id):
+                    existing_graph.add_edge(
+                        cit_node_id, node_id,
+                        edge_type="CITES",
+                        weight=1.0,
+                        is_influential=cit.get('isInfluential', False),
+                        source_api="semantic_scholar",
+                    )
+                    ext_citation_count += 1
 
         if ext_citation_count > 0:
             logger.info("%d개 외부 인용(Citation) 엣지 추가", ext_citation_count)
 
         # 8. 그래프 저장
         try:
-            with open(self.graph_path, 'wb') as f:
+            with open(self.graph_path + '.tmp', 'wb') as f:
                 pickle.dump(existing_graph, f)
+            os.replace(self.graph_path + '.tmp', self.graph_path)
 
             # 메타데이터 저장
             metadata = {
@@ -1709,6 +1728,7 @@ class SearchAgent:
 
         # 참고문헌 수집 및 각 논문에 추가
         total_references_found = 0
+        collected: Dict[str, List[Dict[str, Any]]] = {}
 
         for i, (paper_id, paper) in enumerate(existing_papers.items()):
             if max_papers and i >= max_papers:
@@ -1734,32 +1754,24 @@ class SearchAgent:
                     except Exception as e:
                         logger.warning("유사도 계산 실패: %s", e)
 
-                # 논문에 references 필드 추가
-                existing_papers[paper_id]['references'] = references
+                collected[paper_id] = references
                 total_references_found += len(references)
                 logger.info("%d개 참고문헌 발견", len(references))
             else:
-                existing_papers[paper_id]['references'] = []
+                collected[paper_id] = []
                 logger.info("참고문헌 없음")
 
-        # 업데이트된 데이터 저장
-        save_data = {
-            'metadata': {
-                'last_updated': datetime.now().isoformat(),
-                'total_papers': len(existing_papers),
-                'sources': list(set(paper.get('source', 'Unknown') for paper in existing_papers.values()))
-            },
-            'papers': list(existing_papers.values())
-        }
-
+        # 수집하는 동안 바뀐 파일을 다시 읽어 결과만 더한다 (삭제된 논문은 되살리지 않는다)
         try:
-            with open(self.papers_file, 'w', encoding='utf-8') as f:
-                json.dump(save_data, f, ensure_ascii=False, indent=2)
+            with self._modify_papers() as current:
+                for paper_id, references in collected.items():
+                    if paper_id in current and not current[paper_id].get('references'):
+                        current[paper_id]['references'] = references
 
             return {
                 'papers_processed': min(max_papers or len(papers_list), len(papers_list)),
                 'references_found': total_references_found,
-                'total_papers': len(existing_papers)
+                'total_papers': len(current)
             }
 
         except Exception:
@@ -1810,30 +1822,26 @@ class SearchAgent:
 
         logger.info("[INFO] %d개 논문의 본문 추출 시작...", len(papers_list))
 
-        # 본문 추출
+        # 본문 추출 (papers_list의 논문에 full_text를 채운다)
+        had_text = {id(paper) for paper in papers_list if paper.get('full_text')}
         extract_results = self.text_extractor.extract_batch(papers_list, max_papers)
 
-        # 업데이트된 논문 저장
-        # papers_list가 참조이므로 자동으로 existing_papers에 반영됨
-        save_data = {
-            'metadata': {
-                'last_updated': datetime.now().isoformat(),
-                'total_papers': len(existing_papers),
-                'sources': list(set(paper.get('source', 'Unknown') for paper in existing_papers.values()))
-            },
-            'papers': list(existing_papers.values())
-        }
-
+        # 추출하는 동안 바뀐 파일을 다시 읽어 본문만 더한다 (삭제된 논문은 되살리지 않는다)
+        processed = {id(paper) for paper in papers_list} - had_text
         try:
-            with open(self.papers_file, 'w', encoding='utf-8') as f:
-                json.dump(save_data, f, ensure_ascii=False, indent=2)
+            with self._modify_papers() as current:
+                for paper_id, paper in existing_papers.items():
+                    if (id(paper) in processed and paper.get('full_text')
+                            and paper_id in current and not current[paper_id].get('full_text')):
+                        current[paper_id]['full_text'] = paper['full_text']
+                        current[paper_id]['full_text_length'] = paper['full_text_length']
 
             return {
                 'papers_processed': extract_results['total'] + extract_results['already_exists'],
                 'texts_extracted': extract_results['success'],
                 'already_exists': extract_results['already_exists'],
                 'failed': extract_results['failed'],
-                'total_papers': len(existing_papers)
+                'total_papers': len(current)
             }
 
         except Exception:

@@ -1,12 +1,17 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import PaperViewerPanel from '../components/mypage/PaperViewerPanel';
+import * as client from '../api/client';
 import type { HighlightItem } from '../api/client';
 
 // pdf.js does not run in jsdom: the document is a stub that records what it was asked to load.
 vi.mock('react-pdf', () => ({
-  Document: ({ file, children }: { file: string; children?: unknown }) => (
-    <div data-testid="pdf-document" data-file={file}>{children as never}</div>
+  Document: ({ file, children, onLoadError, error }: { file: string; children?: unknown; onLoadError: () => void; error: unknown }) => (
+    <div data-testid="pdf-document" data-file={file}>
+      <button type="button" onClick={onLoadError}>fail load</button>
+      {error as never}
+      {children as never}
+    </div>
   ),
   Page: () => <div data-testid="pdf-page" />,
   pdfjs: { GlobalWorkerOptions: {}, version: 'test' },
@@ -161,6 +166,73 @@ describe('PaperViewerPanel with tool-made highlights', () => {
     rerender(<PaperViewerPanel bookmarkDetail={detail} loadingDetail={false}
       hasSelectedBookmark autoSelectFirst bookmarkId="bm" initialPage={7} />);
     expect(await screen.findByRole('textbox', { name: '페이지 번호' })).toHaveValue('7');
+  });
+
+  it('opens the next source when the publisher refuses the PDF, and reports only when none is left', async () => {
+    const publisher = 'https://publisher.example/a.pdf';
+    const arxiv = 'https://arxiv.org/pdf/1710.10903.pdf';
+    vi.mocked(client.resolvePdfUrl)
+      .mockResolvedValueOnce({ pdf_url: arxiv, source: 'arxiv' })
+      .mockResolvedValueOnce({ pdf_url: null, source: null });
+    render(<PaperViewerPanel bookmarkDetail={{ papers: [{ title: 'GAT', authors: [], arxiv_id: '1710.10903', pdf_url: publisher }] }}
+      loadingDetail={false} hasSelectedBookmark autoSelectFirst />);
+    const fail = async () => fireEvent.click(await screen.findByRole('button', { name: 'fail load' }));
+    const openFile = async (url: string) => waitFor(() => expect(screen.getByTestId('pdf-document').dataset.file)
+      .toContain(encodeURIComponent(url)));
+
+    await openFile(publisher);
+    await fail();
+    await openFile(arxiv);
+    expect(client.resolvePdfUrl).toHaveBeenLastCalledWith('GAT', undefined, '1710.10903', [publisher]);
+
+    await fail();
+    await openFile(publisher); // nothing else: one retry of the paper's own link
+    expect(client.resolvePdfUrl).toHaveBeenLastCalledWith('GAT', undefined, '1710.10903', [publisher, arxiv]);
+    expect(screen.queryByText(/이 뷰어에서 PDF를 열 수 없습니다/)).toBeNull();
+    await fail();
+    expect(await screen.findByText(/이 뷰어에서 PDF를 열 수 없습니다/)).toBeTruthy();
+    expect(client.resolvePdfUrl).toHaveBeenCalledTimes(2);
+    expect(client.getS2ReaderUrl).not.toHaveBeenCalled();
+  });
+
+  it('keeps a fallback it already found when the reader returns to the paper', async () => {
+    const [publisher, arxiv, other] = ['https://publisher.example/a.pdf', 'https://arxiv.org/pdf/1.pdf', 'https://arxiv.org/pdf/2.pdf'];
+    vi.mocked(client.resolvePdfUrl).mockResolvedValueOnce({ pdf_url: arxiv, source: 'arxiv' });
+    render(<PaperViewerPanel bookmarkDetail={{ papers: [
+      { title: 'First', authors: [], pdf_url: publisher }, { title: 'Second', authors: [], pdf_url: other }] }}
+      loadingDetail={false} hasSelectedBookmark autoSelectFirst />);
+    const openFile = async (url: string) => waitFor(() => expect(screen.getByTestId('pdf-document').dataset.file)
+      .toContain(encodeURIComponent(url)));
+    await openFile(publisher);
+    fireEvent.click(screen.getByRole('button', { name: 'fail load' }));
+    await openFile(arxiv);
+    fireEvent.click(screen.getByTitle('Second'));
+    await openFile(other);
+    fireEvent.click(screen.getByTitle('First'));
+    await openFile(publisher);
+    fireEvent.click(screen.getByRole('button', { name: 'fail load' }));
+    await openFile(arxiv);
+    await act(async () => {});
+    await openFile(arxiv);
+    expect(client.resolvePdfUrl).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the open fallback when a slow batch lookup returns the link that failed', async () => {
+    const [dead, arxiv] = ['https://publisher.example/a.pdf', 'https://arxiv.org/pdf/1.pdf'];
+    let finishBatch: (value: unknown) => void = () => {};
+    vi.mocked(client.batchResolvePdfUrls).mockReturnValueOnce(new Promise(resolve => { finishBatch = resolve as never; }));
+    vi.mocked(client.resolvePdfUrl)
+      .mockResolvedValueOnce({ pdf_url: dead, source: 'unpaywall' })
+      .mockResolvedValueOnce({ pdf_url: arxiv, source: 'arxiv' });
+    render(<PaperViewerPanel bookmarkDetail={{ papers: [{ title: 'First', authors: [] }] }}
+      loadingDetail={false} hasSelectedBookmark autoSelectFirst />);
+    const openFile = async (url: string) => waitFor(() => expect(screen.getByTestId('pdf-document').dataset.file)
+      .toContain(encodeURIComponent(url)));
+    await openFile(dead);
+    fireEvent.click(screen.getByRole('button', { name: 'fail load' }));
+    await openFile(arxiv);
+    await act(async () => finishBatch({ results: [{ pdf_url: dead, source: 'unpaywall' }] }));
+    await openFile(arxiv);
   });
 
   it('offers an article link when no open PDF can be resolved', async () => {
