@@ -7,6 +7,12 @@ import re
 import time
 from itertools import islice, zip_longest
 
+from app.SearchAgent.graph_identity import (
+    conflicted,
+    content_key,
+    identifiers,
+    identity_index,
+)
 from app.SearchAgent.react_search_agent import ReActSearchAgent, _operation
 from app.SearchAgent.graph_evidence import MAX_SCAN, Focus, locate, review_reasons
 from src.light_rag.paper_identity import source_facts
@@ -114,37 +120,48 @@ def _interleave(rows, calls):
     ]
 
 
-def _anchor(graph, paper):
-    # Probe known key formats only. A title alias needs independent corroboration.
-    key = generate_paper_id(paper)
-    title = paper.get("title", "")
+def _anchor(graph, paper, *, index=None):
+    """Resolve a single node without guessing between aliases or editions."""
     facts = source_facts(paper)
-    if facts["arxiv_conflict"]:
+    if conflicted(facts):
         return None
-    matches = []
-    for alias in {
-        key,
-        title.lower().strip()[:100],
-        title[:100].lower().strip().replace(" ", "_"),
-    }:
-        if not alias or alias not in graph:
-            continue
-        node = graph.nodes[alias]
-        actual = source_facts(node)
-        if actual["arxiv_conflict"] or any(
+    if index is None:
+        index = identity_index(graph)
+    keys = list(identifiers(facts))
+    if keys:
+        # Index entries for duplicated identifiers are None. Every supplied
+        # identifier must resolve to the same node, even for a canonical key.
+        matches = {index.get(token) for token in keys}
+        if len(matches) != 1:
+            return None
+        node_id = matches.pop()
+    else:
+        # Preserve the legacy exact-text check only at known title keys.
+        # Duplicate content in another part of the graph makes this unsafe.
+        node_id = index.get(content_key(paper, facts))
+        title = paper["title"]
+        if node_id not in {
+            generate_paper_id(paper),
+            title.lower().strip()[:100],
+            title[:100].lower().strip().replace(" ", "_"),
+        }:
+            return None
+    if node_id is None or node_id not in graph:
+        return None
+    node = graph.nodes[node_id]
+    actual = source_facts(node)
+    if (
+        conflicted(actual, node_id)
+        or actual["title"] != facts["title"]
+        or any(
             facts[k] and actual[k] and facts[k] != actual[k]
             for k in ("doi", "arxiv_id", "version", "year")
-        ):
-            continue
-        same_id = any(facts[k] and facts[k] == actual[k] for k in ("doi", "arxiv_id"))
-        same_text = (
-            facts["title"] == actual["title"]
-            and len(str(paper.get("abstract") or "").strip()) >= 128
-            and paper.get("abstract") == node.get("abstract")
         )
-        if same_id or same_text:
-            matches.append(alias)
-    return matches[0] if len(matches) == 1 else None
+        or (keys and not set(keys).issubset(identifiers(actual)))
+        or (not keys and paper.get("abstract") != node.get("abstract"))
+    ):
+        return None
+    return node_id
 
 
 def neighbors(
@@ -153,7 +170,10 @@ def neighbors(
     """One directed step. Edges are leads, never proof of adoption or agreement."""
     if graph is None:
         return [], "index_unavailable"
-    key = _anchor(graph, paper)
+    index = identity_index(graph, stop, deadline)
+    if index is None:
+        return [], "deadline"
+    key = _anchor(graph, paper, index=index)
     if key is None:
         return [], "unresolved_seed"
     incoming = action == "citing"
@@ -177,8 +197,10 @@ def neighbors(
             or dest in ancestors
             or dest == _key(paper)
             or (dest in seen and existing is None)
-            or (existing is not None and _edition_conflict(existing, other))
-            or _anchor(graph, other) != target
+            or (
+                existing is not None and _anchor(graph, existing, index=index) != target
+            )
+            or _anchor(graph, other, index=index) != target
         ):
             continue
         if existing is not None:

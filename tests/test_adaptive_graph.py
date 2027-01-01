@@ -128,7 +128,7 @@ def test_upper_bounds_and_graph_load_once():
         g.add_edge(f"doi:10.1000/{i}", "doi:10.1000/1", edge_type="CITES")
     result = run("graph 후속 연구", [paper(1)], load_graph=load)
     assert len(result["additions"]) == 6
-    assert result["stop_reason"] == "sufficient" and len(result["steps"]) == 1
+    assert result["stop_reason"] == "candidates_found" and len(result["steps"]) == 1
 
 
 def test_missing_or_failed_index_does_not_erase_initial_evidence():
@@ -231,3 +231,98 @@ def test_only_verified_public_targets_are_linked():
 def test_no_progress_stops_before_consuming_all_actions():
     result = run("graph 후속 논문", [paper(i) for i in (4, 5, 3)], load_graph=graph)
     assert len(result["steps"]) == 2 and result["stop_reason"] == "no_progress"
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("Graph method 1 후속연구", "citing"),
+        ("Graph method 1의 선행연구", "references"),
+        ("Graph method 1의 참고 문헌", "references"),
+        ("Graph method 1의 피인용 논문", "citing"),
+    ],
+)
+def test_spacing_and_aliases_never_switch_direction(query, expected):
+    result = run(query, [paper(1)])
+    assert result["additions"]
+    assert {step["action"] for step in result["steps"]} == {expected}
+    assert {row["via"] for row in result["additions"]} == {expected}
+
+
+def test_explicit_id_and_version_constrain_eligible_seed():
+    found = run("10.1000/1의 후속연구", [paper(3), paper(1)])
+    assert [item["seed_rank"] for item in found["additions"]] == [2]
+    assert found["reason"] == "citing"
+    for missing in (
+        "10.1000/10의 후속연구",
+        "arXiv:2401.12345v2의 선행연구",
+        "ART000000001의 피인용 논문",
+    ):
+        load = Mock()
+        result = run(missing, [paper(1, arxiv_id="2401.12345v1")], load_graph=load)
+        assert result["stop_reason"] == "unresolved_seed" and result["needs_external"]
+        assert not result["steps"] and not result["additions"]
+        load.assert_not_called()
+
+
+def test_both_directions_have_room_and_a_link_is_not_text_evidence():
+    g = graph()
+    for n in range(7, 17):
+        g.add_node(f"doi:10.1000/{n}", **paper(n))
+        g.add_edge("doi:10.1000/1", f"doi:10.1000/{n}", edge_type="CITES")
+    result = run("선행연구 및 후속연구", [paper(1)], load_graph=lambda: g)
+    assert result["reason"] == "both"
+    assert {item["via"] for item in result["additions"]} == {"citing", "references"}
+    assert len(result["additions"]) <= 6
+    assert result["stop_reason"] == "candidates_found" and not result["needs_external"]
+    result = run("선행연구 및 후속연구", [paper(2)], load_graph=lambda: g)
+    assert result["needs_external"] and result["stop_reason"] != "sufficient"
+
+
+def test_recent_comparison_only_follows_requested_direction():
+    g = graph()
+    for i in (6, 7):
+        g.add_node(f"doi:10.1000/{i}", **paper(i, abstract=""))
+        g.add_edge(f"doi:10.1000/{i}", "doi:10.1000/1", edge_type="CITES", weight=7 - i)
+    result = run("최신 후속연구의 방법 비교", [paper(1)], load_graph=lambda: g)
+    assert [p["year"] for p in result["additions"]] == ["2027", "2026", "2022"]
+    assert all(step["action"] == "citing" for step in result["steps"])
+    assert result["needs_external"]
+
+
+def test_preference_applies_only_to_unconstrained_first_seed():
+    for query in ("graph", "graph 관련 연구"):
+        result = run(query, [paper(1)], preferred_relation="references")
+        assert result["steps"][0]["action"] == "references"
+    for query, expected in [
+        ("graph 후속연구", "citing"),
+        ("graph 비교", "similar"),
+        ("최근 연구", "citing"),
+        ('"graph retrieval"', "similar"),
+        ("graph 2023", "similar"),
+    ]:
+        assert (
+            run(query, [paper(1)], preferred_relation="references")["steps"][0][
+                "action"
+            ]
+            == expected
+        )
+    for extra in (
+        {"preferred_relation": "invalid"},
+        {"preferred_relation": "citing", "year_end": 2027},
+    ):
+        assert run("graph", [paper(1)], **extra)["steps"][0]["action"] == "similar"
+
+
+def test_unmatched_ids_do_not_force_a_stop_before_third_seed():
+    result = run("후속 연구", [paper(6), paper(7), paper(1)])
+    assert [row["seed_rank"] for row in result["additions"]] == [3]
+    assert len(result["steps"]) == 3
+
+
+def test_unsupported_preference_and_incomplete_evidence_do_not_leak():
+    result = run("graph", [paper(1)], preferred_relation="kci_references")
+    assert result["steps"][0]["action"] == "similar"
+    result = run('후속연구에서 "not in the abstract" 검증', [paper(1)])
+    assert result["needs_external"] and result["stop_reason"] != "sufficient"
+    assert all("excerpt" not in row for row in result["additions"])
