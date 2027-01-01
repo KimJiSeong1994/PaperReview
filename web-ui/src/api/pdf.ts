@@ -1,9 +1,11 @@
 import { api } from './base';
 
-export async function resolvePdfUrl(title: string, doi?: string, arxivId?: string): Promise<{pdf_url: string | null; source: string | null}> {
-  const params: Record<string, string> = { title };
-  if (doi) params.doi = doi;
-  if (arxivId) params.arxiv_id = arxivId;
+/** `exclude`: URLs the viewer already failed to open, so the next candidate comes back. */
+export async function resolvePdfUrl(title: string, doi?: string, arxivId?: string, exclude: string[] = []): Promise<{pdf_url: string | null; source: string | null}> {
+  const params = new URLSearchParams({ title });
+  if (doi) params.set('doi', doi);
+  if (arxivId) params.set('arxiv_id', arxivId);
+  exclude.forEach(url => params.append('exclude', url));
   const { data } = await api.get('/api/pdf/resolve', { params });
   return data;
 }
