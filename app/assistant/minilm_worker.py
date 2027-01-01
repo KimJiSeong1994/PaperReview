@@ -13,7 +13,9 @@ def _checked_snapshot(path: str, revision: str) -> Path:
     folder = Path(path).resolve(strict=True)
     root = folder.parent.parent
     if (not re.fullmatch("[0-9a-f]{40}", revision) or folder.name != revision
-            or folder.parent.name != "snapshots" or root.name != "models--cross-encoder--ms-marco-MiniLM-L-6-v2"):
+            or folder.parent.name != "snapshots" or root.name not in {
+                "models--cross-encoder--ms-marco-MiniLM-L-6-v2", "models--intfloat--multilingual-e5-small",
+            }):
         raise ValueError
     for name in ("config.json", "tokenizer.json", "tokenizer_config.json", "model.safetensors"):
         asset = (folder / name).resolve(strict=True)
@@ -34,22 +36,63 @@ def _choose(model, batch):
     return max(range(len(scores)), key=scores.__getitem__)
 
 
+class _Multilingual:
+    """Index once, score shortlisted passages by cosine similarity to the query."""
+    def __init__(self, folder):
+        from transformers import AutoModel, AutoTokenizer
+
+        self.tokenizer = AutoTokenizer.from_pretrained(str(folder), local_files_only=True, trust_remote_code=False)
+        self.model = AutoModel.from_pretrained(str(folder), local_files_only=True, trust_remote_code=False,
+                                               use_safetensors=True).eval()
+        self.vectors = {}
+
+    def _encode(self, texts):
+        import torch
+
+        tokens = self.tokenizer(texts, max_length=512, padding=True, truncation=True, return_tensors="pt")
+        with torch.inference_mode():
+            hidden = self.model(**tokens).last_hidden_state
+            mask = tokens["attention_mask"].unsqueeze(-1)
+            mean = (hidden * mask).sum(1) / mask.sum(1)
+            return torch.nn.functional.normalize(mean, p=2, dim=1)
+
+    def index(self, texts):
+        if (self.vectors or not isinstance(texts, list) or not 2 <= len(texts) <= 100
+                or not all(isinstance(t, str) and 1 <= len(t) <= 2000 for t in texts)):
+            raise ValueError
+        for start in range(0, len(texts), 8):
+            batch = texts[start:start+8]
+            embeddings = self._encode(["passage: " + t for t in batch])
+            self.vectors.update(zip(batch, embeddings, strict=True))
+        return len(self.vectors)
+
+    def predict(self, pairs, **kwargs):
+        import torch
+
+        vector = self._encode(["query: " + pairs[0][0]])[0]
+        return (torch.stack([self.vectors[text] for _, text in pairs]) @ vector).tolist()
+
+
 def main():
     # Reserve a private descriptor for JSON. Libraries cannot corrupt the protocol with stdout logs.
     with os.fdopen(os.dup(1), "wb", buffering=0) as replies:
         os.dup2(2, 1)
         folder = _checked_snapshot(*sys.argv[1:])
         import torch
-        from sentence_transformers import CrossEncoder
-
         torch.set_num_threads(1)
         torch.set_num_interop_threads(1)
-        model = CrossEncoder(
-            str(folder), device="cpu", local_files_only=True, trust_remote_code=False, max_length=512,
-        )
+        if folder.parent.parent.name == "models--intfloat--multilingual-e5-small":
+            model = _Multilingual(folder)
+        else:
+            from sentence_transformers import CrossEncoder
+            model = CrossEncoder(
+                str(folder), device="cpu", local_files_only=True, trust_remote_code=False, max_length=512,
+            )
         replies.write(json.dumps(folder.name).encode() + b"\n")
         for line in sys.stdin.buffer:
-            replies.write(json.dumps(_choose(model, json.loads(line))).encode() + b"\n")
+            batch = json.loads(line)
+            answer = model.index(batch[1]) if batch[0] is None else _choose(model, batch)
+            replies.write(json.dumps(answer).encode() + b"\n")
 
 
 if __name__ == "__main__":

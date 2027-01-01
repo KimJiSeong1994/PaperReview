@@ -259,3 +259,20 @@ def test_file_and_row_limits_are_checked_before_scoring():
         ref.append({**ref[0], "query_id": str(i)})
     with pytest.raises(ValueError, match="5,000"):
         prepare_search(_csv(ref), _csv(pred), PROGRAM)
+
+
+def test_canonical_question_cannot_appear_in_both_partitions():
+    import unicodedata
+
+    ref, pred = _files()
+    ref[0]["query_id"] = pred[0]["query_id"] = "질문-1"
+    ref[3]["query_id"] = pred[3]["query_id"] = unicodedata.normalize("NFD", "질문-1")
+    with pytest.raises(ValueError, match="중복"):
+        _prepare((ref, pred))
+
+
+def test_routing_success_requires_an_observed_gain_even_when_the_target_is_zero():
+    rows = _prepare(_files())[1]["explore"]
+    summary = score_threshold(rows, "0.90", {**PROGRAM, "minimum_gain": "0"})
+    assert summary["routed"] == 0 and summary["delta"] == "0%p"
+    assert summary["verdict"] == "missed" and "accuracy" in summary["violations"]

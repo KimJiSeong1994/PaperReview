@@ -12,9 +12,10 @@ import time
 import unicodedata
 from collections.abc import Callable
 
-from .research_replay import MAX_FILE_BYTES, _SCALE, _records, _scaled
+from .research_replay import MAX_FILE_BYTES, _SCALE, _records, _scaled, normalize_query_id
 
 _MINILM = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+_E5 = "intfloat/multilingual-e5-small"
 _WORKER = Path(__file__).resolve().with_name("minilm_worker.py")
 _WORKER_ENV = {
     "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1",
@@ -62,9 +63,11 @@ def _rows(text: str, fields: tuple[str, ...]):
                     or not raw.translate({9: 32, 10: 32, 13: 32}).isprintable()
                     or (key.endswith("_id") and not raw.isprintable())):
                 raise ValueError(f"{n}번째 행의 {key} 값과 길이를 확인하세요.")
-            row[key] = raw.strip()
+            row[key] = normalize_query_id(raw) if key.endswith("_id") else raw.strip()
         key, value = row[fields[0]], row[fields[1]]
         label = _normalize(value)
+        if fields[0] == "query_id":
+            label = label.rstrip(" ?!.。…")
         if not _tokens(value):
             raise ValueError(f"{n}번째 행에 검색 가능한 단어가 없습니다.")
         if key in seen or label in labels:
@@ -85,12 +88,12 @@ def prepare_inputs(corpus: str, queries: str) -> tuple[list[tuple[str, str]], li
     return docs, questions
 
 
-def _snapshot() -> Path | None:
+def _snapshot(name: str = _MINILM) -> Path | None:
     """Resolve a server-chosen safetensors snapshot locally. Never resolve a URL or fetch."""
     try:
         from huggingface_hub import try_to_load_from_cache
 
-        weights = try_to_load_from_cache(_MINILM, "model.safetensors")
+        weights = try_to_load_from_cache(name, "model.safetensors")
         if isinstance(weights, str):
             folder = Path(weights).parent
             if (re.fullmatch("[a-f0-9]{40}", folder.name)
@@ -107,6 +110,10 @@ def minilm_available() -> bool:
     return _snapshot() is not None
 
 
+def e5_available() -> bool:
+    return _snapshot(_E5) is not None
+
+
 def model_version(mode: str) -> str:
     if mode == "tfidf":
         return "tfidf-char-wb-2-4-v1"
@@ -114,6 +121,11 @@ def model_version(mode: str) -> str:
         from src.utils.model_defaults import DEFAULT_EMBEDDING_MODEL
 
         return DEFAULT_EMBEDDING_MODEL
+    if mode == "e5":
+        folder = _snapshot(_E5)
+        if folder is None:
+            raise ValueError("다국어 E5 모델이 서버에 준비되어 있지 않습니다.")
+        return _E5 + "@" + folder.name
     if mode != "minilm":
         raise ValueError("지원하는 검색 모델을 선택하세요.")
     folder = _snapshot()
@@ -122,13 +134,14 @@ def model_version(mode: str) -> str:
     return _MINILM + "@" + folder.name
 
 
-class _MiniLM:
+class _LocalReranker:
     """One fixed local subprocess per benchmark. Never hold server state inside native inference."""
 
     def __init__(self, version: str, deadline: float | None):
-        folder = _snapshot()
-        if not folder or version != _MINILM + "@" + folder.name:
-            raise ValueError("MiniLM 모델 판본을 다시 확인하세요.")
+        name = version.split("@", 1)[0]
+        folder = _snapshot(_E5) if name == _E5 else _snapshot()
+        if not folder or version != name + "@" + folder.name:
+            raise ValueError("로컬 모델 판본을 다시 확인하세요.")
         self.deadline = deadline
         self.process = None
         try:
@@ -146,7 +159,7 @@ class _MiniLM:
                 raise ValueError
         except Exception:
             self.close()
-            raise RuntimeError("로컬 MiniLM 모델을 불러올 수 없습니다.") from None
+            raise RuntimeError("로컬 모델을 불러올 수 없습니다.") from None
 
     def _exchange(self, data: bytes, timeout: int):
         # Both directions have deadlines, including payloads larger than the pipe buffer.
@@ -180,6 +193,15 @@ class _MiniLM:
                 response += chunk
         return json.loads(response)
 
+    def index(self, texts):
+        try:
+            payload = json.dumps([None, texts], ensure_ascii=False).encode() + b"\n"
+            if self._exchange(payload, 60) != len(texts):
+                raise ValueError
+        except Exception:
+            self.close()
+            raise RuntimeError("다국어 문서 색인을 준비하지 못했습니다.") from None
+
     def predict(self, query, texts):
         try:
             data = json.dumps([query, texts], ensure_ascii=False).encode() + b"\n"
@@ -189,7 +211,7 @@ class _MiniLM:
             return winner
         except Exception:
             self.close()
-            raise RuntimeError("로컬 MiniLM 평가 결과를 확인할 수 없습니다.") from None
+            raise RuntimeError("로컬 모델 평가 결과를 확인할 수 없습니다.") from None
 
     def close(self):
         proc, self.process = self.process, None
@@ -222,39 +244,58 @@ class RetrievalEngine:
         # positive IDF for those words and an exact zero for absent words.
         self._ids, self._texts = zip(*sorted(docs), strict=True)
         self._bm25 = BM25Plus([_tokens(t) for t in self._texts], delta=0)
-        if mode == "tfidf":
+        self.lexical_ids = ()
+        self.shortlist_ids = ()
+        self.reranked = False
+        if mode != "embedding":
             from sklearn.feature_extraction.text import TfidfVectorizer
 
             self._vectorizer = TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 4), lowercase=False)
             self._vectors = self._vectorizer.fit_transform([_normalize(t) for t in self._texts])
-        elif mode == "minilm":
-            self._model = _MiniLM(self.model_version, deadline)
+        if mode in ("minilm", "e5"):
+            self._model = _LocalReranker(self.model_version, deadline)
+            if mode == "e5":
+                self._model.index(self._texts)
 
     def close(self):
-        if self._mode == "minilm":
+        if self._mode in ("minilm", "e5"):
             self._model.close()
 
     def _search(self, query: str) -> tuple[str | None, list[int]]:
         scores = self._bm25.get_scores(_tokens(query))
         ranked = sorted(range(len(scores)), key=scores.__getitem__, reverse=True)[:self._top_k]
         best = self._ids[ranked[0]] if scores[ranked[0]] > 0 else None
-        if self._mode == "embedding":
-            ranked = [i for i in ranked if scores[i] > 0]
-        return best, ranked
+        return best, [i for i in ranked if scores[i] > 0]
 
     def baseline(self, query_text: str) -> str | None:
         return self._search(query_text)[0]
 
     def candidate(self, query_text: str, route_score: str) -> str | None:
         lexical, ranked = self._search(query_text)
-        if _probability(route_score) < self._threshold or not ranked:
+        self.lexical_ids = tuple(self._ids[i] for i in ranked)
+        self.shortlist_ids = (lexical,) if lexical is not None else ()
+        self.reranked = False
+        if _probability(route_score) < self._threshold:
             return lexical
-        if self._mode == "tfidf":
+        # Local candidates come from two positive-signal lists. Never fill an empty
+        # shortlist with the first document IDs. Remote transfer remains lexical only.
+        if self._mode != "embedding":
             query = self._vectorizer.transform([_normalize(query_text)])
-            scores = (self._vectors[ranked] @ query.T).toarray().ravel()
-            if not scores.max():
-                return lexical
-            return self._ids[ranked[int(scores.argmax())]]
+            scores = (self._vectors @ query.T).toarray().ravel()
+            char = sorted((i for i, score in enumerate(scores) if score > 0),
+                          key=scores.__getitem__, reverse=True)[:self._top_k]
+            fusion = {}
+            for indices in (ranked, char):
+                for pos, i in enumerate(indices, 1):
+                    fusion[i] = fusion.get(i, 0.0) + 1 / (self._top_k + pos)
+            ranked = sorted(fusion, key=fusion.__getitem__, reverse=True)[:self._top_k]
+        if not ranked:
+            return lexical
+        self.reranked = True
+        self.shortlist_ids = tuple(self._ids[i] for i in ranked)
+        if self._mode == "tfidf":
+            winner = max(ranked, key=scores.__getitem__)
+            return self._ids[winner] if scores[winner] > 0 else lexical
         texts = [self._texts[i] for i in ranked]
         if self._mode == "embedding":
             winner = self._rerank(query_text, texts)

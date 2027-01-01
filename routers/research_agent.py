@@ -12,8 +12,9 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
 from app.assistant.research_comparison import inspect_pair
-from app.assistant.research_planner import propose_design
+from app.assistant.research_planner import evidence_locations, propose_design
 from app.assistant.research_replay import MAX_FILE_BYTES, evaluate_replay
+from src.storage.research_runs import Conflict
 from .bookmarks import _account_guard
 from .deps.middleware import limiter
 from .deps.storage import _get_conversation_db
@@ -82,12 +83,15 @@ def _current(project_id, principal, body):
     return state
 
 
-def _stage(project_id, principal, state, kind, details):
+def _stage(project_id, principal, state, kind, details, *, replay_ids=None):
     with _account_guard(principal):
         try:
             saved = _get_conversation_db().create_proposal(
                 project_id, *_owner(principal), state["project_revision"], state["revision"], kind, details,
+                replay_ids=replay_ids,
             )
+        except Conflict as exc:
+            raise HTTPException(409, str(exc)) from None
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
     if not saved:
@@ -115,11 +119,46 @@ async def _resolve_pair(principal, state, keys):
     return cards
 
 
+def _matches_review(cards, details):
+    # Comparing arithmetic alone misses changed row names and table locations.
+    return (all(c and c["passage"] for c in cards)
+            and evidence_locations([c["passage"] for c in cards]) == details["locations"]
+            and inspect_pair(*cards) == details["pair"])
+
+
+async def _visible_proposal(proposal, current):
+    if proposal["kind"] != "review" or proposal["status"] == "approved":
+        return proposal
+    details = proposal["details"]
+    keys = details["source_keys"]
+    if _matches_review([current.get(k) for k in keys], details):
+        return proposal
+    # Do not return a stale comparison or its derived plan after loss of a
+    # reference. Keep the stored proposal immutable, including its audit keys.
+    unavailable = [{"key": k, "passage": {}} for k in keys]
+    held = await propose_design(
+        unavailable, inspect_pair(*unavailable), goal=details["goal"], direction="", minimum_gain="",
+        repetitions=details["plan"]["experiment"]["repetitions"], use_ai=False,
+    )
+    return {**proposal, "details": held}
+
+
 @router.get("")
 async def list_proposals(project_id: Label, principal: Principal, response: Response):
     _private(response)
-    _state(project_id, principal)
-    return {"proposals": _proposals(project_id, principal)}
+    state = _state(project_id, principal)
+    proposals = _proposals(project_id, principal)
+    # Resolve the union once; even a full history cannot exceed the notebook's 40 live cards.
+    keys = {k for p in proposals if p["kind"] == "review" and p["status"] != "approved"
+            for k in p["details"]["source_keys"]}
+    if keys:
+        data = state["data"]
+        subset = {"cards": [c for c in data.get("cards", []) if c["key"] in keys],
+                  "document_ids": data.get("document_ids", [])}
+        book = await _render(principal, state, subset, state["revision"])
+        current = {c["key"]: c for c in book["cards"]}
+        proposals = [await _visible_proposal(p, current) for p in proposals]
+    return {"proposals": proposals}
 
 
 @router.post("/review")
@@ -141,6 +180,11 @@ async def review_project(request: Request, response: Response, project_id: Label
         cards, pair, goal=body.goal.strip(), direction=body.direction, minimum_gain=body.minimum_gain,
         repetitions=body.repetitions, use_ai=body.use_ai,
     )
+    if details["advice"]["mode"] != "rules":
+        # A model request can outlive the permissions or contents of a review.
+        fresh = await _resolve_pair(principal, state, body.source_keys)
+        if not _matches_review(fresh, details):
+            raise HTTPException(409, CONFLICT)
     return _stage(project_id, principal, state, "review", details)
 
 
@@ -152,16 +196,17 @@ async def replay_results(request: Request, response: Response, project_id: Label
     state = _current(project_id, principal, body)
     if body.baseline == body.candidate:
         raise HTTPException(422, "서로 다른 기준과 후보 이름을 지정하세요.")
+    sample_ids = []
     try:
         result = await asyncio.to_thread(
             evaluate_replay, body.reference, body.predictions, minimum_gain=body.minimum_gain,
-            max_null_drop=body.max_null_drop, max_latency_increase=body.max_latency_increase,
+            max_null_drop=body.max_null_drop, max_latency_increase=body.max_latency_increase, sample_ids=sample_ids,
         )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
     return _stage(project_id, principal, state, "replay", {
         "baseline": body.baseline, "candidate": body.candidate, "result": result,
-    })
+    }, replay_ids=sample_ids)
 
 
 async def _apply_review(principal, state, details):
@@ -169,7 +214,7 @@ async def _apply_review(principal, state, details):
     cards = await _resolve_pair(principal, state, keys)
     if not details["can_apply"]:
         raise HTTPException(422, "원문 표와 대조된 서로 다른 두 행이 필요합니다.")
-    if inspect_pair(*cards) != details["pair"]:
+    if not _matches_review(cards, details):
         raise HTTPException(409, CONFLICT)
     data = state["data"]
     design = details["plan"]
@@ -179,8 +224,15 @@ async def _apply_review(principal, state, details):
     comparison = keys + [k for k in data.get("comparison", []) if k not in keys]
     updated = {**data, **design, "comparison": comparison[:4]}
     evidence = [{k: c[k] for k in ("kind", "id", "key")} for c in cards]
+    advice = details["advice"]
+    mode = {"model": "AI 검토", "rules": "규칙 검토", "fallback": "AI 응답 제외 후 규칙 검토"}[advice["mode"]]
+    comparison_note = ("직접 비교 보류 · " + details["pair"]["reason"] if details["pair"]["status"] == "hold"
+                       else "동일 조건의 논문 보고값 대조 · 자체 검증 전")
     decision = {
-        "status": "proposed", "text": "설계 승인 · " + details["goal"] + "\n" + details["advice"]["next_step"],
+        "status": "proposed", "text": "\n".join([
+            "설계 승인 · " + details["goal"], mode + " · " + comparison_note,
+            "주의할 점 · " + advice["risk"], "다음 행동 · " + advice["next_step"],
+        ]),
         "plan": {k: design[k] for k in ("baseline", "hypothesis", "controls", "success_criteria")},
         "experiment": design["experiment"], "evidence": evidence,
     }
@@ -227,7 +279,9 @@ async def _resolve(project_id, proposal_id, principal, body, approve):
         if proposal["status"] != status:
             raise HTTPException(409, "이미 처리된 제안입니다.")
         # Lost responses can be retried without adding a second decision.
-        return {"proposal": proposal, "workspace": await _render(principal, state, data, revision)}
+        book = await _render(principal, state, data, revision)
+        return {"proposal": await _visible_proposal(proposal, {c["key"]: c for c in book["cards"]}),
+                "workspace": book}
     if approve:
         if revision != body.revision or proposal["revision"] != revision:
             raise HTTPException(409, CONFLICT)
@@ -250,7 +304,9 @@ async def _resolve(project_id, proposal_id, principal, body, approve):
             ok = _get_conversation_db().reject_proposal(project_id, *_owner(principal), proposal_id)
     if not ok:
         raise HTTPException(409, CONFLICT)
-    return {"proposal": {**proposal, "status": status}, "workspace": await _render(principal, state, data, revision)}
+    book = await _render(principal, state, data, revision)
+    item = await _visible_proposal({**proposal, "status": status}, {c["key"]: c for c in book["cards"]})
+    return {"proposal": item, "workspace": book}
 
 
 @router.post("/{proposal_id}/approve")

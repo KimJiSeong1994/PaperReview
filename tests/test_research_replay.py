@@ -240,3 +240,30 @@ def test_limits_on_rows_types_metadata_and_answers():
         with pytest.raises(ValueError):
             _evaluate(truth, predictions, **{key: "100.000000000001"})
     assert _evaluate(truth, predictions, max_latency_increase="250")["verdict"] == "met"
+
+
+def test_canonical_question_identity_is_unique_across_csv_and_json():
+    import unicodedata
+
+    ref, pred = _sample()
+    ref[0]["query_id"] = "질문-1"
+    pred[0]["query_id"] = unicodedata.normalize("NFD", "질문-1")
+    assert _evaluate(_csv(ref), pred)["count"] == 3
+    ref[1]["query_id"] = pred[1]["query_id"] = "질문-1"
+    with pytest.raises(ValueError, match="중복"):
+        _evaluate(_csv(ref), pred)
+
+
+def test_private_membership_receipt_is_filled_only_after_successful_validation():
+    import unicodedata
+
+    truth, predictions = _sample()
+    truth[0]["query_id"] = predictions[0]["query_id"] = unicodedata.normalize("NFD", "질문-1")
+    receipt = ["existing"]
+    with pytest.raises(ValueError):
+        _evaluate(truth, predictions[:-1], sample_ids=receipt)
+    assert receipt == ["existing"]
+    result = _evaluate(truth, predictions, sample_ids=receipt)
+    assert receipt == ["existing", "질문-1", "sample-1", "sample-2"]
+    assert "sample_ids" not in result and "질문-1" not in json.dumps(result, ensure_ascii=False)
+    assert result == _evaluate(truth, predictions)

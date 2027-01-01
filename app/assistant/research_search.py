@@ -7,7 +7,7 @@ import json
 
 from .research_replay import (
     MAX_FILE_BYTES, MAX_ROWS, _LATENCY, _LENGTH, _PREDICTIONS, _REFERENCE,
-    _SCALE, _milliseconds, _percentage, _records, _scaled,
+    _SCALE, _milliseconds, _percentage, _records, _scaled, normalize_query_id, query_id_digests,
 )
 
 _SPLITS = ("explore", "confirm")
@@ -70,7 +70,7 @@ def _load_file(text: str, columns: set[str]):
                 raw.encode("utf-8")
             except UnicodeEncodeError:
                 raise ValueError(f"{n}번째 행의 {key} 문자를 확인하세요.") from None
-            row[key] = raw.strip()
+            row[key] = normalize_query_id(raw) if key == "query_id" else raw.strip()
         if row["split"] not in _SPLITS:
             raise ValueError("split 열에는 explore 또는 confirm을 지정하세요.")
         if row["query_id"] in rows:
@@ -124,7 +124,11 @@ def prepare_search(reference: str, predictions: str, program: dict) -> tuple[dic
         canonical = json.dumps(ids, ensure_ascii=False, separators=(",", ":")).encode()
         manifest[split + "_count"] = len(rows)
         manifest[split + "_digest"] = hashlib.sha256(canonical).hexdigest()
-        payload[split + "_ids"] = sorted(hashlib.sha256(key.encode()).hexdigest() for key in ids)
+        digests = [query_id_digests(key) for key in ids]
+        payload[split + "_ids"] = sorted(group[0] for group in digests)
+        aliases = [item for group in digests for item in group[1:]]
+        if aliases:
+            payload[split + "_aliases"] = sorted(aliases)
         # Do not preserve file order or the lexicographic order of identifiers.
         payload[split] = sorted(rows)
     return manifest, payload
@@ -161,9 +165,15 @@ def score_threshold(rows: list, threshold: str, program: dict) -> dict:
     reasons = []
     count = len(rows)
     delta = routed_correct - base_correct
-    if delta * 100 * _SCALE < count * gain:
+    # Both selection and independent confirmation require strict improvement.
+    if delta <= 0 or delta * 100 * _SCALE < count * gain:
         violations.append("accuracy")
-        reasons.append("전체 정확도 개선 폭이 목표에 미치지 못했습니다.")
+        if not routed:
+            reasons.append("후보 경로를 사용한 문항이 없습니다.")
+        elif not delta:
+            reasons.append("기준과 정답 수가 같아 개선을 확인할 수 없습니다.")
+        else:
+            reasons.append("전체 정확도 개선 폭이 목표에 미치지 못했습니다.")
     if -null_gain * 100 * _SCALE > null_count * drop:
         violations.append("null")
         reasons.append("근거 없는 질문의 정확도 하락이 한도를 초과했습니다.")

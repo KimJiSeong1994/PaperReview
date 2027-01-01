@@ -63,6 +63,10 @@ Use the agent tab's third action for offline threshold search. Preview the exact
 
 A fourth agent action compares top-1 retrieval on fresh queries with a server-selected reranker. Keep raw inputs in browser memory between cost review and approval. Display the scope of external transmission, price, token ceiling and pending receipts. Default to local processing. Expose the parent threshold, document and query counts, model identity, paired changes, statistical uncertainty and latency limits. A follow-up hypothesis becomes a new draft only by explicit action. Never treat a completed run as an adoption decision.
 
+### Argument review and traceable retrieval errors
+
+The agent panel has five modes. Let a researcher review the logical consequences of a hypothesis or of recorded benchmark conditions. Always show the boundaries of formal proof, including exact premises, counterexamples and unavailable verification. Persist a verified record only on explicit confirmation. Provide a portable Lean certificate and separate annotated JSON. Separate shortlist coverage from final-ranking errors and require opt-in for row-level diagnoses. Locally reattach only the exact original question file and keep its contents out of exported reports.
+
 ## Admin operations
 
 The six destinations in `web-ui/src/components/AdminPage.tsx` share a grouped, collapsible navigation rail and a compact mobile menu. Show one title per view. Keep the period and refresh action beside it and use underlined navigation for sections within a view. Place comparable figures in a single row with dividers. Use the indigo activity chart and quiet white panels from `AdminConsole.css` and `AdminOverviewTab.css`. Show the underlying counts with percentages and make the day inspector available to keyboard and touch users. Open an account’s row before showing role and deletion actions. Keep active navigation, the most recent successful snapshot and the selected KST window legible. Reports retain their light reading surface in both themes. At 320px the menu stays visible and only wide tables scroll sideways. Use native dialogs and explicit confirmation for account changes.

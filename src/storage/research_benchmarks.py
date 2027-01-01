@@ -27,6 +27,10 @@ CREATE TABLE IF NOT EXISTS retrieval_benchmarks (
 );
 CREATE INDEX IF NOT EXISTS benchmark_active ON retrieval_benchmarks(status,deadline);
 CREATE INDEX IF NOT EXISTS benchmark_history ON retrieval_benchmarks(project_id,created_at);
+CREATE TABLE IF NOT EXISTS retrieval_case_reviews (
+    benchmark_id TEXT PRIMARY KEY REFERENCES retrieval_benchmarks(id) ON DELETE CASCADE,
+    cases TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS retrieval_daily_budget (
     day TEXT PRIMARY KEY, reserved_microusd INTEGER NOT NULL CHECK(reserved_microusd >= 0)
 );
@@ -57,7 +61,7 @@ def listing(db, project_id, owner):
         try:
             item = _public(row)
             d = item["details"]
-            if (d["protocol"] == "paired-top1-v1" and d["program"]["title"]
+            if (d["protocol"] in ("paired-top1-v1", "paired-top1-v2") and d["program"]["title"]
                     and isinstance(d["usage"], dict) and isinstance(d["budget"], dict)):
                 results.append(item)
         except (ValueError, TypeError, KeyError, RecursionError):
@@ -83,12 +87,42 @@ def stale(row):
     return row["current_project"] != row["project_revision"] or row["current_workspace"] != row["revision"]
 
 
+def scoped_id(project, digest):
+    return hashlib.sha256((project + ":" + digest).encode()).hexdigest()
+
+
 def sample_keys(project_id, queries):
-    # Same ID domain as P2, plus normalized query text to catch re-labelled P3 repeats.
+    # Old ledgers did not normalize decomposed Hangul or trailing question punctuation.
+    from app.assistant.research_replay import query_id_digests
+
     for identity, text, _, _ in queries:
-        for key in (identity, "query-text\x00" + " ".join(unicodedata.normalize("NFKC", text).casefold().split())):
-            digest = hashlib.sha256(key.encode()).hexdigest()
-            yield hashlib.sha256((project_id + ":" + digest).encode()).hexdigest()
+        for digest in query_id_digests(identity):
+            yield scoped_id(project_id, digest)
+        raw = " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+        for value in dict.fromkeys([raw.rstrip(" ?!.。…"), raw]):
+            yield scoped_id(project_id, hashlib.sha256(("query-text\x00" + value).encode()).hexdigest())
+
+
+def register_replay(conn, project, identities):
+    """P1 sees labels. Never let those same questions become a fresh P2/P3 holdout."""
+    from app.assistant.research_replay import query_id_digests
+
+    if conn.execute("SELECT 1 FROM research_runs WHERE project_id=? AND status IN ('queued','running','paused')",
+                    (project,)).fetchone():
+        raise Conflict("반복 실험이 진행 중입니다. 종료 후 파일을 재평가하세요.")
+    samples = [scoped_id(project, digest) for key in identities for digest in query_id_digests(key)]
+    for start in range(0, len(samples), 400):
+        batch = samples[start:start + 400]
+        marks = ",".join("?" for _ in batch)
+        if conn.execute(
+            f"SELECT 1 FROM research_sample_usage WHERE project_id=? AND role='confirm' AND sample IN ({marks})",
+            (project, *batch),
+        ).fetchone():
+            raise Conflict("이미 최종 확인에 사용한 질문이 있습니다. 새 탐색 표본을 준비하세요.")
+    conn.executemany(
+        "INSERT OR IGNORE INTO research_sample_usage(project_id,sample,role) VALUES (?,?,'explore')",
+        ((project, sample) for sample in samples),
+    )
 
 
 def _reserve(conn, day, amount):
@@ -172,7 +206,7 @@ def expire(db):
             conn.execute("SAVEPOINT expire_one")
             try:
                 d = json.loads(row["details"])
-                if d["protocol"] != "paired-top1-v1" or d["usage"]["cost_microusd"] < 0:
+                if d["protocol"] not in ("paired-top1-v1", "paired-top1-v2") or d["usage"]["cost_microusd"] < 0:
                     raise ValueError("invalid receipt")
                 d["reason"] = "기한 만료 또는 실행 중단으로 자동 재시도하지 않았습니다."
                 save(conn, row, d, "expired")

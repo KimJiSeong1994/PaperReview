@@ -64,7 +64,7 @@ export function ReplayForm({ book, blocked, submit }: {
         <input type="file" aria-label={fileLabels[key]} accept=".csv,.json,text/csv,application/json"
           onChange={e => { setError(''); setUploads({ ...uploads, [key]: e.target.files?.[0] }); }} />
       </label>)}</div>
-    <p className="ew-caption">UTF-8 · 파일당 1 MiB, 최대 5,000문항. 서버에서 일치 여부를 계산하고 집계와 파일 식별값만 저장합니다. AI에는 보내지 않습니다.</p>
+    <p className="ew-caption">UTF-8 · 파일당 1 MiB, 최대 5,000문항. 원문은 저장하지 않습니다. 집계와 파일·문항 식별값을 보관하며 재평가한 문항은 새 독립 검증에서 제외합니다. AI 전송은 없습니다.</p>
     <div className="ra-fields ra-trio">{limits.map(([key, label, unit]) =>
       <label key={key}>{label}<span className="xp-with-unit">
         <input type="text" aria-label={label} inputMode="decimal" maxLength={29} value={thresholds[key]}

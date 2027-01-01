@@ -423,3 +423,144 @@ async def test_live_run_stays_visible_before_archived_runs(client, auth_headers,
     assert visible["status"] == "queued"
     paused = await _act(client, auth_headers, workspace, visible, "pause")
     await _act(client, auth_headers, workspace, paused, "start", 409)
+
+
+@pytest.mark.parametrize("no_route", [False, True])
+async def test_confirmation_tie_is_not_reported_as_improvement(client, auth_headers, workspace, no_route):
+    body = _input(minimum_gain="0")
+    predictions = json.loads(body["predictions"])
+    for row in predictions:
+        if row["split"] == "confirm":
+            if no_route:
+                row["route_score"] = "0.1"
+            else:
+                row["candidate"] = row["baseline"]
+    body["predictions"] = json.dumps(predictions)
+    response = await client.post(workspace + AGENT, headers=auth_headers, json=body)
+    assert response.status_code == 200
+    item = response.json()
+    await _act(client, auth_headers, workspace, item, "start")
+    _drain(_get_conversation_db())
+    d = (await _read(client, auth_headers, workspace, item))["details"]
+    assert d["best_threshold"] == "0.4"
+    assert d["confirmation"]["delta"] == "0%p"
+    assert d["confirmation"]["verdict"] == "missed"
+    assert "충족했습니다" not in d["reason"]
+
+
+async def test_legacy_decomposed_holdout_is_not_recyclable(client, auth_headers, workspace):
+    import hashlib
+    import unicodedata
+
+    db = _get_conversation_db()
+    project = workspace.split("/")[-2]
+    old = unicodedata.normalize("NFD", "질문-private-confirm-0")
+    digest = hashlib.sha256(old.encode()).hexdigest()
+    old_key = hashlib.sha256((project + ":" + digest).encode()).hexdigest()
+    with db._connect() as conn:
+        conn.execute("INSERT INTO research_sample_usage VALUES (?,?,'confirm')", (project, old_key))
+    draft = await _draft(client, auth_headers, workspace, prefix="질문-")
+    await _act(client, auth_headers, workspace, draft, "start", 409)
+
+
+async def test_confirmation_requires_a_previously_selected_finalist(client, auth_headers, workspace):
+    db = _get_conversation_db()
+    draft = await _draft(client, auth_headers, workspace)
+    await _act(client, auth_headers, workspace, draft, "start")
+    with db._connect() as conn:
+        details = json.loads(conn.execute("SELECT details FROM research_runs WHERE id=?", (draft["id"],)).fetchone()[0])
+        details.update(phase="confirm", best_threshold="0.4")
+        conn.execute("UPDATE research_runs SET details=? WHERE id=?", (json.dumps(details), draft["id"]))
+    assert advance_once(db)
+    row, = db._read("SELECT status, confirmation FROM research_runs WHERE id=?", (draft["id"],))
+    assert row["status"] == "failed" and row["confirmation"] is None
+    assert not db._read("SELECT * FROM research_sample_usage WHERE role='confirm'")
+
+
+async def test_truncated_sample_ledger_cannot_bypass_partition_check(client, auth_headers, workspace):
+    db = _get_conversation_db()
+    draft = await _draft(client, auth_headers, workspace)
+    with db._connect() as conn:
+        conn.execute("UPDATE research_runs SET sample_keys=? WHERE id=?",
+                     (json.dumps({"explore": [], "confirm": []}), draft["id"]))
+    await _act(client, auth_headers, workspace, draft, "start", 409)
+    assert not advance_once(db)
+
+
+async def test_usage_is_rechecked_after_approval_before_scoring_the_locked_candidate(client, auth_headers, workspace):
+    draft = await _draft(client, auth_headers, workspace, max_candidates=1)
+    await _act(client, auth_headers, workspace, draft, "start")
+    db = _get_conversation_db()
+    assert advance_once(db)
+    with db._connect() as conn:
+        row = conn.execute("SELECT project_id, sample_keys FROM research_runs WHERE id=?", (draft["id"],)).fetchone()
+        key = json.loads(row["sample_keys"])["confirm"][0]
+        # Model a concurrent import or legacy writer consuming one of the proposed holdout IDs.
+        conn.execute("INSERT INTO research_sample_usage VALUES (?,?,'explore')", (row["project_id"], key))
+    assert advance_once(db)
+    item = await _read(client, auth_headers, workspace, draft)
+    assert item["status"] == "failed" and item["details"]["confirmation"] is None
+    assert not db._read("SELECT * FROM research_sample_usage WHERE role='confirm'", ())
+    _assert_erased(db, item)
+
+
+@pytest.mark.parametrize("old_status", ["draft", "queued", "running", "paused"])
+async def test_legacy_incomplete_runs_expire_visibly_and_release_capacity(client, auth_headers, workspace, old_status):
+    db = _get_conversation_db()
+    item = await _draft(client, auth_headers, workspace)
+    assert item["details"]["evaluator"] == "offline-routing-v2"
+    with db._connect() as conn:
+        old = {**item["details"], "evaluator": "offline-routing-v1"}
+        conn.execute("UPDATE research_runs SET status=?,details=? WHERE id=?",
+                     (old_status, json.dumps(old), item["id"]))
+    if old_status in ("paused", "running"):
+        assert advance_once(db)
+    retired = await _read(client, auth_headers, workspace, item)
+    assert retired["status"] == "expired" and "새 실험" in retired["details"]["reason"]
+    assert retired["details"]["evaluator"] == "offline-routing-v1"
+    _assert_erased(db, item)
+    fresh = await _draft(client, auth_headers, workspace)
+    assert fresh["id"] != item["id"]
+    await _act(client, auth_headers, workspace, fresh, "start")
+
+
+async def test_completed_legacy_remains_readable_and_legacy_run_can_be_stopped(client, auth_headers, workspace):
+    db = _get_conversation_db()
+    item = await _draft(client, auth_headers, workspace)
+    await _act(client, auth_headers, workspace, item, "start")
+    _drain(db)
+    completed = await _read(client, auth_headers, workspace, item)
+    other = await _draft(client, auth_headers, workspace, prefix="other-")
+    with db._connect() as conn:
+        for run in (completed, other):
+            details = {**run["details"], "evaluator": "offline-routing-v1"}
+            conn.execute("UPDATE research_runs SET details=? WHERE id=?", (json.dumps(details), run["id"]))
+    stopped = await _act(client, auth_headers, workspace, other, "stop")
+    assert stopped["status"] == "stopped"
+    legacy = await _read(client, auth_headers, workspace, item)
+    assert legacy["status"] == "completed"
+    assert legacy["details"] == {**completed["details"], "evaluator": "offline-routing-v1"}
+    assert not advance_once(db)
+
+
+async def test_decomposed_korean_id_cannot_move_from_routing_to_live_validation(client, auth_headers, workspace):
+    import unicodedata
+
+    from tests.test_research_benchmarks import PATH, _input as benchmark_input
+
+    initial = await _draft(client, auth_headers, workspace, prefix="질문-")
+    await _act(client, auth_headers, workspace, initial, "start")
+    db = _get_conversation_db()
+    _drain(db)
+    original = "질문-private-confirm-1"
+    benchmark = benchmark_input()
+    questions = json.loads(benchmark["queries"])
+    questions[0]["query_id"] = unicodedata.normalize("NFD", original)
+    benchmark["queries"] = json.dumps(questions)
+    quote = await client.post(workspace + PATH + "/quote", headers=auth_headers, json=benchmark)
+    assert quote.status_code == 200
+    start = await client.post(workspace + PATH + "/start", headers=auth_headers,
+                              json={**benchmark, "quote_id": quote.json()["quote_id"], "confirm": True})
+    assert start.status_code == 409
+    assert "private-" not in start.text
+    assert not db._read("SELECT * FROM retrieval_benchmarks")

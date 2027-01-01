@@ -4,6 +4,40 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import unicodedata
+
+# Model prose may propose a falsifiable test. Only the deterministic verifier
+# can report a result. These checks are conservative, not a factuality proof.
+_RESULT_LANGUAGE = re.compile(
+    r"[%％]|https?://|기준\s*(?:충족|미달)|채택\s*(?:확정|하세요|한다)|"
+    r"(?:입증|증명|확인)되(?:었|어|는 사실)|(?:유의미?|우수)했|통계적으로\s*유의하(?:다|였)|"
+    r"statistically\s+significant|outperformed|proven\s+superior",
+    re.I,
+)
+
+
+def evidence_locations(passages: list[dict]) -> list[dict]:
+    return [{k: p[k] for k in ("table", "page", "row", "column") if k in p} for p in passages]
+
+
+def _safe_advice(text, cells):
+    if not isinstance(text, str) or not 0 < len(text.strip()) <= 300:
+        return False
+    normalized = unicodedata.normalize("NFKC", text)
+    if _RESULT_LANGUAGE.search(normalized):
+        return False
+    # Preserve names such as Recall@5 and 8B that occur in the selected
+    # references, without treating a bare number as a supported measurement.
+    if re.search(r"\d", normalized):
+        for cell in cells:
+            labels = [cell.get(k) for k in ("table", "row", "column")]
+            labels.extend(cell.get("conditions", {}).values())
+            for label in labels:
+                if isinstance(label, str) and any(c.isalpha() for c in label):
+                    normalized = normalized.replace(unicodedata.normalize("NFKC", label), "")
+        if re.search(r"\d", normalized):
+            return False
+    return True
 
 
 async def _ask_planner(goal: str, cells: list[dict], pair: dict) -> dict | None:
@@ -28,11 +62,8 @@ async def _ask_planner(goal: str, cells: list[dict], pair: dict) -> dict | None:
         if (not isinstance(result, dict) or set(result) != expected | {"citations"}
                 or result["citations"] != [1, 2] or any(type(i) is not int for i in result["citations"])):
             return None
-        for key in expected:
-            text = result[key]
-            if (not isinstance(text, str) or not 0 < len(text.strip()) <= 300
-                    or re.search(r"[%％]|https?://|기준 충족|기준 미달|채택 확정|\d+(?:\.\d+)?\s*(?:ms|점|초|배)", text)):
-                return None
+        if not all(_safe_advice(result[key], cells) for key in expected):
+            return None
         return result
     except Exception:
         # Do not record prompts, model output or exception text containing private data.
@@ -104,5 +135,5 @@ async def propose_design(cards: list[dict], pair: dict, *, goal: str, direction:
     return {
         "goal": goal, "source_keys": keys, "pair": pair, "plan": plan, "advice": advice,
         "can_apply": can_apply, "checks": checks,
-        "locations": [{k: p[k] for k in ("table", "page", "row", "column") if k in p} for p in passages],
+        "locations": evidence_locations(passages),
     }

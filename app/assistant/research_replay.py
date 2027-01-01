@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import re
+import unicodedata
 
 MAX_FILE_BYTES = 1_048_576
 MAX_ROWS = 5_000
@@ -17,6 +18,18 @@ _PREDICTIONS = _SHARED | {"baseline", "candidate"}
 _LATENCY = {"baseline_ms", "candidate_ms"}
 _LENGTH = {"query_id": 128, "dataset_version": 80, "split": 48, "question_type": 48}
 _SCALE = 10**12
+
+
+def normalize_query_id(value: str) -> str:
+    """Preserve case and internal spacing, but collapse equivalent Unicode spellings."""
+    return unicodedata.normalize("NFC", value.strip())
+
+
+def query_id_digests(value: str) -> tuple[str, ...]:
+    """Canonical first, followed by legacy spellings still present in older ledgers."""
+    canonical = normalize_query_id(value)
+    forms = dict.fromkeys([canonical, unicodedata.normalize("NFD", canonical), value.strip()])
+    return tuple(hashlib.sha256(form.encode()).hexdigest() for form in forms)
 
 
 class _JsonNumber(str):
@@ -94,7 +107,7 @@ def _load(text: str, *, reference: bool):
                 raise ValueError(f"{index}번째 행의 {key} 값과 길이를 확인하세요. 빈 답은 NO_ANSWER처럼 명시하세요.")
             if "\x00" in raw or re.search(r"[\ud800-\udfff]", raw) or (key in _LENGTH and not raw.isprintable()):
                 raise ValueError(f"{index}번째 행의 {key}에 지원하지 않는 문자가 있습니다.")
-            row[key] = raw.strip()
+            row[key] = normalize_query_id(raw) if key == "query_id" else raw.strip()
         if row["query_id"] in rows:
             raise ValueError("같은 파일에 중복된 query_id가 있습니다.")
         current = row["dataset_version"], row["split"]
@@ -144,8 +157,9 @@ def _milliseconds(value: int) -> str:
 
 
 def evaluate_replay(reference: str, predictions: str, *, minimum_gain: str,
-                    max_null_drop: str, max_latency_increase: str) -> dict:
-    """Compare trimmed text by exact match and nearest-rank p95 at fixed precision."""
+                    max_null_drop: str, max_latency_increase: str,
+                    sample_ids: list[str] | None = None) -> dict:
+    """Re-evaluate exact matches. The optional ID receipt is private to the caller's ledger."""
     gain = _scaled(minimum_gain, "최소 개선 폭")
     drop = _scaled(max_null_drop, "Null 정확도 하락 한도")
     increase = _scaled(max_latency_increase, "지연 시간 증가 한도")
@@ -195,6 +209,8 @@ def evaluate_replay(reference: str, predictions: str, *, minimum_gain: str,
     else:
         pending.append("두 방법의 지연 시간이 없어 p95를 확인할 수 없습니다.")
 
+    if sample_ids is not None:
+        sample_ids.extend(truth)
     return {
         "dataset_version": version[0], "split": version[1], "count": overall.count,
         "overall": overall.summary("전체"),

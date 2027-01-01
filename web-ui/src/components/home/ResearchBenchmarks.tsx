@@ -8,10 +8,11 @@ import type { Notebook } from '../../api/projectWorkspace';
 import { message, readFile } from '../../utils/researchInputs';
 import corpus from '../../data/retrieval-corpus.csv?raw';
 import queries from '../../data/retrieval-queries.csv?raw';
+import RetrievalAudit from './RetrievalAudit';
 import { Mark } from './EvidenceArt';
 import './ResearchBenchmarks.css';
 
-const methods = { tfidf: '문자 TF-IDF', minilm: 'MiniLM · 로컬', embedding: 'OpenAI 임베딩' };
+const methods = { e5: '다국어 E5 · 로컬', tfidf: '문자 TF-IDF', minilm: 'MiniLM · 로컬', embedding: 'OpenAI 임베딩' };
 const statuses = { running: '실측 중', completed: '실측 완료', stopped: '중단됨', expired: '기한 만료', failed: '실측 실패' };
 const outcomes = { supported: '목표 지지', missed: '기준 미달', inconclusive: '근거 부족' };
 const demo = { corpus, queries };
@@ -25,7 +26,7 @@ export type Transfer = { id: string; threshold: string; title: string };
 type Props = {
   id: string; book: Notebook; dirty: boolean; bar: HTMLElement | null; rail: HTMLElement | null;
   onBusy: (v: boolean) => void; updated: (b: Notebook, feedback: string) => void;
-  parent: Transfer | null; openPlan: () => void;
+  logic?: (item: Benchmark) => void; parent: Transfer | null; openPlan: () => void;
 };
 
 function Summary({ quote: q }: { quote: Quote }) {
@@ -50,6 +51,7 @@ function Approval({ quote: q, disabled, approve, back, bar }: {
   return <>
     <p className="ra-eyebrow">실측 전 확인</p><h3 className="ew-title">{q.program.title}</h3>
     <Summary quote={q} />
+    {q.program.case_review && <p className="ew-caption">문항별 진단을 선택했습니다. 행 번호와 정오·검색 단계 표시를 프로젝트에 저장합니다. 질문 내용과 정답 ID는 저장하지 않습니다.</p>}
     {remote ? <div className="rb-budget">
       <b>최대 {q.budget.max_calls}회 · {q.budget.max_tokens.toLocaleString()}토큰 · {usd(q.budget.max_cost_microusd)}</b>
       <p className="ew-caption">서버 설정 단가는 100만 입력 토큰당 USD {q.budget.usd_per_million}입니다. UTF-8 바이트 수로 상한을 계산하고 호출별로 올림합니다. 실제 청구액은 공급자 명세를 확인하세요.</p>
@@ -72,7 +74,7 @@ function Approval({ quote: q, disabled, approve, back, bar }: {
   </>;
 }
 
-function Result({ item, next }: { item: Benchmark; next: (plan: BenchmarkPlan) => void }) {
+function Result({ id, item, next, logic }: { id: string; logic?: (item: Benchmark) => void; item: Benchmark; next: (plan: BenchmarkPlan) => void }) {
   const d = item.details;
   const r = d.result;
   const usage = d.usage;
@@ -99,6 +101,9 @@ function Result({ item, next }: { item: Benchmark; next: (plan: BenchmarkPlan) =
       <p className="ew-caption">양측 McNemar p = {r.p_value.toPrecision(3)} · p95 변화 {pct(r.candidate_p95_ms - r.baseline_p95_ms)}ms
         {r.latency_change_pct !== null && ' (' + pct(r.latency_change_pct) + '%)'}</p>
       <div className="rb-explain">{r.reasons.map(s => <p key={s}>{s}</p>)}</div>
+      {logic && <button className="ew-secondary" type="button" onClick={() => logic(item)}>
+        <Mark name="notebook" size={15} />실측 기준을 Lean으로 검증</button>}
+      <RetrievalAudit id={id} item={item} />
       <div className="rb-next">
         <div className="ew-row"><b>후속 가설</b><Mark name="spark" /></div>
         <p>{r.hypothesis.question}</p>
@@ -108,7 +113,7 @@ function Result({ item, next }: { item: Benchmark; next: (plan: BenchmarkPlan) =
           <div><dt>보류 기준</dt><dd>{r.hypothesis.falsifier}</dd></div>
         </dl>
         <button className="ew-secondary" type="button" onClick={() => next({
-          ...d.program, title: r.hypothesis.question.slice(0, 140), source_run_id: null,
+          ...d.program, case_review: false, title: r.hypothesis.question.slice(0, 140), source_run_id: null,
         })}>후속 실측 준비<Mark name="next" size={15} /></button>
       </div>
     </>}
@@ -118,7 +123,9 @@ function Result({ item, next }: { item: Benchmark; next: (plan: BenchmarkPlan) =
       <Summary quote={d} />
       <p>같은 질문에서 첫 검색 문서 ID가 지정된 정답과 일치하는지 평가합니다. 사용자 제공 분류 점수가 임계값 미만이면 기준 결과를 사용합니다. p95는 각 방식의 검색과 재정렬 시간이며, 분류 점수 생성 및 답변 생성 시간은 제외합니다.</p>
       {d.program.mode === 'embedding' && <p>외부 경로의 p95에는 전송, 응답 대기, 비용 기록 시간이 포함됩니다. 어휘가 일치하지 않으면 외부 요청을 보내지 않습니다.</p>}
-      {d.program.mode !== 'embedding' && <p>어휘 점수가 동점이면 문서 ID 순으로 후보를 채웁니다. 검색어와 겹치는 단어가 없어도 로컬 모델은 문서를 고를 수 있습니다.</p>}
+      {d.program.mode !== 'embedding' && <p>{d.protocol === 'paired-top1-v2'
+        ? '어휘와 문자 단위 검색에서 점수가 있는 후보를 결합합니다. 두 검색에서 모두 후보가 없으면 응답을 보류하고 오답으로 셉니다.'
+        : '이전 방식에서는 어휘 점수 동점일 때 문서 ID 순으로 후보를 채웠습니다.'}</p>}
       {r && <p>독립적인 질문에 대한 사전 지정 비교 한 건을 가정합니다. 후보만 맞힌 비율과 기준만 맞힌 비율의 정확 구간을 결합합니다. 여러 후보를 검증한 뒤 가장 좋은 결과만 보고하면 해석이 달라집니다. 모델과 색인 준비 시간 {d.setup_ms}ms는 별도입니다.</p>}
       <p>문서 SHA-256 · {d.corpus_sha256}</p><p>질문 SHA-256 · {d.queries_sha256}</p>
     </details>
@@ -133,7 +140,7 @@ function initialPlan(parent: Transfer | null): BenchmarkPlan {
   };
 }
 
-export default function ResearchBenchmarks({ id, book, dirty, bar, rail, onBusy, updated, openPlan, parent }: Props) {
+export default function ResearchBenchmarks({ id, book, dirty, bar, rail, onBusy, updated, openPlan, parent, logic }: Props) {
   const [providers, setProviders] = useState<Providers>();
   const [items, setItems] = useState<Benchmark[]>([]);
   const [selected, setSelected] = useState<string | undefined>(parent ? '' : undefined);
@@ -261,8 +268,8 @@ export default function ResearchBenchmarks({ id, book, dirty, bar, rail, onBusy,
     {item?.status === 'completed' && !item.details.recorded && book.revision !== item.revision &&
       <p className="ra-warning">근거표가 변경되어 이 결과를 자동으로 추가할 수 없습니다. 실측 기록에서 다시 검토하세요.</p>}
     {item ? <>
-      <Result item={item} next={p => {
-        const unavailable = (p.mode === 'minilm' && !providers?.minilm) || (p.mode === 'embedding' && !providers?.embedding.enabled);
+      <Result key={item.id} id={id} item={item} logic={logic} next={p => {
+        const unavailable = (p.mode === 'e5' && !providers?.e5) || (p.mode === 'minilm' && !providers?.minilm) || (p.mode === 'embedding' && !providers?.embedding.enabled);
         show('', unavailable ? { ...p, mode: 'tfidf' } : p);
         if (unavailable) setError('이전 모델을 사용할 수 없습니다. 로컬 TF-IDF로 바꿨으니 실행 전에 모델을 검토하세요.');
       }} />
@@ -280,7 +287,7 @@ export default function ResearchBenchmarks({ id, book, dirty, bar, rail, onBusy,
       <div className="ra-fields">
         <label>후보 재정렬 모델<select aria-label="후보 재정렬 모델" value={plan.mode} onChange={e => setPlan({ ...plan, mode: e.target.value as Mode })}>
           {Object.entries(methods).map(([k, label]) => <option key={k} value={k}
-            disabled={(k === 'minilm' && !providers?.minilm) || (k === 'embedding' && !providers?.embedding.enabled)}>{label}</option>)}
+            disabled={(k === 'e5' && !providers?.e5) || (k === 'minilm' && !providers?.minilm) || (k === 'embedding' && !providers?.embedding.enabled)}>{label}</option>)}
         </select></label>
         {field('top_k', '상위 문서 수 (2~10)')}
       </div>
@@ -299,6 +306,11 @@ export default function ResearchBenchmarks({ id, book, dirty, bar, rail, onBusy,
           onChange={e => setFiles({ ...files, [k]: e.target.files?.[0] })} />
       </label>)}</div>
       <div className="ra-fields ra-trio">{field('threshold', '분류 임계값 (0~1)')}{field('minimum_gain', '최소 개선 폭 (%p)')}{field('max_latency_increase', 'p95 증가 한도 (%)')}</div>
+      <div className="ra-opt"><label className="ew-check">
+        <input type="checkbox" checked={!!plan.case_review}
+          onChange={e => setPlan({ ...plan, case_review: e.target.checked })} />문항별 진단 저장
+      </label>
+      <p className="ew-caption">행 번호와 정오·검색 단계만 저장합니다. 오답을 읽으려면 실측 후 원본 질문 파일을 브라우저에서 연결하세요.</p></div>
       <details className="ra-guide"><summary>시간 한도 · {plan.max_seconds}초<Mark name="down" size={15} /></summary>
         <div className="ra-fields">{field('max_seconds', '제한 시간 (5~300초)')}</div>
       </details>

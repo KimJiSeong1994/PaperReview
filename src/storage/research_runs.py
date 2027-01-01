@@ -5,6 +5,8 @@ from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
+import re
+import time
 from uuid import uuid4
 
 SCHEMA = """
@@ -33,6 +35,10 @@ CREATE TABLE IF NOT EXISTS research_sample_usage (
     PRIMARY KEY(project_id, sample)
 );
 """
+EVALUATOR = "offline-routing-v2"
+LEGACY = "offline-routing-v1"
+LEGACY_REASON = "표본 식별과 개선 판정 기준이 변경됐습니다. 새 실험에서 원본 파일을 다시 검토하세요."
+_LEGACY_ROW = "CASE WHEN json_valid(r.details) THEN json_extract(r.details, '$.evaluator') END = ?"
 ACTIVE = ("queued", "running", "paused")
 TERMINAL = ("completed", "stopped", "expired", "failed")
 _PUBLIC = "r.id,r.revision,r.status,r.created_at,r.updated_at,r.details"
@@ -65,7 +71,29 @@ def public(row):
             "details": json.loads(row["details"])}
 
 
+def retire_legacy(db, project, owner):
+    """Old drafts lack the original IDs needed to reconstruct normalized membership."""
+    query = f"""SELECT {_PUBLIC},r.expires {_JOIN}
+                WHERE p.id=? AND p.username=? AND p.account_incarnation=?
+                AND r.status IN ('draft','queued','running','paused') AND {_LEGACY_ROW}"""
+    params = (project, *owner, LEGACY)
+    if not db._read(query, params):
+        return
+    with write(db) as conn:
+        now = time.time()
+        for row in conn.execute(query, params).fetchall():
+            d = json.loads(row["details"])
+            if not isinstance(d.get("events"), list) or type(d.get("version")) is not int:
+                update(conn, row, {"reason": "지원하지 않는 실행 상태입니다."}, "failed", now)
+                continue
+            d["reason"] = LEGACY_REASON
+            d["version"] += 1
+            d["events"] = [*d["events"][-99:], {"at": stamp(now), "action": "expired"}]
+            update(conn, row, d, "expired", now)
+
+
 def listing(db, project, owner):
+    retire_legacy(db, project, owner)
     rows = db._read(
         f"""SELECT {_PUBLIC} {_JOIN}
             WHERE p.id=? AND p.username=? AND p.account_incarnation=?
@@ -94,6 +122,7 @@ def fetch(conn, project, owner, run_id):
 
 
 def create(db, project, owner, state, program, manifest, payload, now):
+    retire_legacy(db, project, owner)
     revision = state["revision"]
     with write(db) as conn:
         if not conn.execute(
@@ -123,12 +152,15 @@ def create(db, project, owner, state, program, manifest, payload, now):
             "program": program, "manifest": manifest, "version": 1, "trials": [], "confirmation": None,
             "best_threshold": None, "evaluated_rows": 0, "non_improvements": 0, "phase": "explore",
             "reason": "", "recorded": False, "started_at": None, "deadline_at": None,
-            "draft_expires_at": stamp(expires), "evaluator": "offline-routing-v1",
+            "draft_expires_at": stamp(expires), "evaluator": EVALUATOR,
             "events": [{"at": stamp(now), "action": "draft"}],
         }
         # Only project-scoped pseudonyms are needed to reject reuse of an independent sample.
-        keys = {part: [hashlib.sha256((project + ":" + k).encode()).hexdigest()
-                       for k in payload[part + "_ids"]] for part in ("explore", "confirm")}
+        keys = {}
+        for part in ("explore", "confirm"):
+            for group, digests in ((part, payload[part + "_ids"]), (part + "_aliases", payload.get(part + "_aliases"))):
+                if digests:
+                    keys[group] = [hashlib.sha256((project + ":" + k).encode()).hexdigest() for k in digests]
         conn.execute(
             """INSERT INTO research_runs
                (id,project_id,project_revision,revision,status,created_at,updated_at,expires,
@@ -139,14 +171,33 @@ def create(db, project, owner, state, program, manifest, payload, now):
         return public(fetch(conn, project, owner, run_id))
 
 
-def samples(conn, run_id):
-    return json.loads(conn.execute("SELECT sample_keys FROM research_runs WHERE id=?", (run_id,)).fetchone()[0])
+def samples(conn, row):
+    """Fail closed on missing, overlapping or truncated sample membership records."""
+    try:
+        keys = json.loads(conn.execute("SELECT sample_keys FROM research_runs WHERE id=?", (row["id"],)).fetchone()[0])
+        manifest = json.loads(row["details"])["manifest"]
+        groups = {}
+        for part in ("explore", "confirm"):
+            ids, aliases = keys[part], keys.get(part + "_aliases", [])
+            count = manifest[part + "_count"]
+            if (not isinstance(ids, list) or not isinstance(aliases, list)
+                    or len(ids) != count or count < 1 or len(aliases) > count
+                    or any(not re.fullmatch("[a-f0-9]{64}", key) for key in ids + aliases)
+                    or len(set(ids + aliases)) != len(ids) + len(aliases)):
+                raise ValueError
+            groups[part] = ids + aliases
+        if set(groups["explore"]).intersection(groups["confirm"]):
+            raise ValueError
+        return keys, groups
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        raise Conflict("질문별 표본 기록을 확인할 수 없습니다. 새 실험을 준비하세요.") from None
 
 
 def check_samples(conn, row):
     project = row["project_id"]
-    keys = samples(conn, row["id"])
-    for role, group in keys.items():
+    # Query aliases for historical IDs, but only register canonical IDs for new runs.
+    keys, groups = samples(conn, row)
+    for role, group in groups.items():
         for start in range(0, len(group), 400):
             batch = group[start:start + 400]
             placeholders = ",".join("?" for _ in batch)
@@ -156,12 +207,15 @@ def check_samples(conn, row):
             ).fetchone()
             if conflict:
                 raise Conflict("이전에 확인한 질문을 재사용하거나 탐색 질문을 확인용으로 바꿀 수 없습니다. 새 확인 표본을 준비하세요.")
+    return keys
 
 
 def mark_samples(conn, row, role):
+    # Recheck in the scoring transaction; an approval may predate a restart or import.
+    keys = check_samples(conn, row)
     conn.executemany(
         "INSERT OR IGNORE INTO research_sample_usage(project_id,sample,role) VALUES (?,?,?)",
-        ((row["project_id"], sample, role) for sample in samples(conn, row["id"])[role]),
+        ((row["project_id"], sample, role) for sample in keys[role]),
     )
 
 
@@ -179,9 +233,9 @@ def update(conn, row, details, status, now, *, expires=None):
 
 def next_job(db, now):
     rows = db._read(
-        """SELECT r.project_id,r.id,p.username,p.account_incarnation FROM research_runs r
+        f"""SELECT r.project_id,r.id,p.username,p.account_incarnation FROM research_runs r
            JOIN research_projects p ON r.project_id=p.id WHERE r.status IN ('queued','running')
-           OR (r.status IN ('draft','paused') AND r.expires<=?)
-           ORDER BY r.updated_at,r.rowid LIMIT 1""", (now,),
+           OR (r.status IN ('draft','paused') AND (r.expires<=? OR {_LEGACY_ROW}))
+           ORDER BY r.updated_at,r.rowid LIMIT 1""", (now, LEGACY),
     )
     return rows[0] if rows else None

@@ -10,7 +10,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-from app.assistant.research_loop import result_decision, step
+from app.assistant.research_loop import result_decision, step, validate_progress
 from app.assistant.research_replay import MAX_FILE_BYTES
 from app.assistant.research_search import prepare_search
 from src.storage import research_benchmarks
@@ -91,6 +91,8 @@ def _record(conn, row, details, now):
 
 
 def _command(db, project_id, owner, run_id, action, body):
+    if action != "stop":
+        store.retire_legacy(db, project_id, owner)
     with store.write(db) as conn:
         now = time.time()
         row = store.fetch(conn, project_id, owner, run_id)
@@ -103,6 +105,8 @@ def _command(db, project_id, owner, run_id, action, body):
         if retry and ((action == "record" and d["recorded"]) or (action == "stop" and status == "stopped")
                       or (action == "start" and status in ("queued", "running") and body.version == 1)):
             return run
+        if d.get("evaluator") == store.LEGACY and status == "expired":
+            raise store.Conflict(store.LEGACY_REASON)
         if action == "record" and d["recorded"]:
             raise store.Conflict("이미 판단 이력에 기록했습니다.")
         if body.version != d["version"]:
@@ -150,7 +154,7 @@ def _advance(db, job, now, *, unauthorized=False):
         when = time.time() if now is None else now
         try:
             d = json.loads(row["details"])
-            if (d["evaluator"] != "offline-routing-v1" or d["phase"] not in ("explore", "confirm")
+            if (d["evaluator"] not in (store.EVALUATOR, store.LEGACY) or d["phase"] not in ("explore", "confirm")
                     or not isinstance(d["events"], list) or not isinstance(d["trials"], list)
                     or not isinstance(d["version"], int)):
                 raise ValueError("unreadable run")
@@ -158,6 +162,9 @@ def _advance(db, job, now, *, unauthorized=False):
             # Never feed an unrecognized program to a new evaluator or stall the queue.
             logger.error("Quarantined an unreadable offline research run")
             store.update(conn, row, {"reason": "지원하지 않는 실행 상태입니다."}, "failed", when)
+            return True
+        if d["evaluator"] == store.LEGACY:
+            _finish(conn, row, d, "expired", store.LEGACY_REASON, when)
             return True
         if unauthorized or _stale(row) or when >= row["expires"]:
             reason = "실행 시간이 만료되었습니다." if when >= row["expires"] else "프로젝트 또는 접근 권한이 변경되었습니다."
@@ -170,6 +177,7 @@ def _advance(db, job, now, *, unauthorized=False):
         query = ("SELECT confirmation FROM research_runs WHERE id=?" if phase == "confirm"
                  else "SELECT exploration FROM research_runs WHERE id=?")
         try:
+            validate_progress(d)
             if not d["trials"] or phase == "confirm":
                 store.mark_samples(conn, row, phase)
             rows = json.loads(conn.execute(query, (row["id"],)).fetchone()[0])

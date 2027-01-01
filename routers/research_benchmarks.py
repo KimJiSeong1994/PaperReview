@@ -14,8 +14,9 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from app.assistant import research_embedding as embeddings
 from app.assistant.research_inference import analyze_pairs
+from app.assistant.research_audit import review_case, summarize_cases
 from app.assistant.research_replay import MAX_FILE_BYTES, _SCALE, _scaled
-from app.assistant.research_retrieval import RetrievalEngine, minilm_available, model_version, prepare_inputs
+from app.assistant.research_retrieval import RetrievalEngine, e5_available, minilm_available, model_version, prepare_inputs
 from src.storage import research_benchmarks as ledger
 from src.storage.research_runs import Conflict, encode, stamp, write
 from .bookmarks import _account_guard
@@ -34,7 +35,8 @@ _jobs: set[asyncio.Task] = set()
 class RetrievalPlan(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     title: Label
-    mode: Literal["tfidf", "minilm", "embedding"]
+    mode: Literal["tfidf", "minilm", "embedding", "e5"]
+    case_review: StrictBool = False
     top_k: int = Field(ge=2, le=10)
     threshold: Gain
     minimum_gain: Gain
@@ -93,7 +95,7 @@ def _prepare(body, project_id, state):
         "documents": len(docs), "questions": len(questions), "routed": routed, "budget": budget,
         "corpus_sha256": hashlib.sha256(body.corpus.encode()).hexdigest(),
         "queries_sha256": hashlib.sha256(body.queries.encode()).hexdigest(),
-        "protocol": "paired-top1-v1",
+        "protocol": "paired-top1-v2",
     }
     binding = [project_id, state["project_revision"], state["revision"], quote]
     quote["quote_id"] = hashlib.sha256(encode(binding).encode()).hexdigest()
@@ -173,14 +175,15 @@ def _measure(db, key, docs, questions):
         start = time.perf_counter()
         engine = RetrievalEngine(docs, mode=p["mode"], top_k=p["top_k"], threshold=p["threshold"],
                                  rerank=lambda query, batch: _remote(db, key, query, batch),
-                                 **({"deadline": deadline} if p["mode"] == "minilm" else {}))
+                                 **({"deadline": deadline} if p["mode"] in ("minilm", "e5") else {}))
         if engine.model_version != data["model_version"]:
             raise ValueError("model changed")
         setup = round((time.perf_counter() - start) * 1000, 3)
-        outcomes, before, after = [], [], []
+        outcomes, before, after, cases = [], [], [], []
         for i, (_, query, expected, score) in enumerate(questions):
             # Alternate execution order on the same query. No labels reach the retriever.
             correct = [False, False]
+            choices = [None, None]
             for use_candidate in (i % 2, 1 - i % 2):
                 with _live(db, key):
                     pass
@@ -188,14 +191,20 @@ def _measure(db, key, docs, questions):
                 choice = engine.candidate(query, score) if use_candidate else engine.baseline(query)
                 elapsed = max(time.perf_counter_ns() - t, 1) / 1e6
                 (after if use_candidate else before).append(elapsed)
+                choices[use_candidate] = choice
                 correct[use_candidate] = choice == expected
+            cases.append(review_case(i, expected, score, p, engine, choices))
             outcomes.append(tuple(correct))
             with _live(db, key) as (conn, row, d):
                 d["completed_pairs"] = i + 1
                 ledger.save(conn, row, d, "running")
         report = analyze_pairs(outcomes, minimum_gain=p["minimum_gain"], baseline_ms=before,
                                candidate_ms=after, max_latency_increase=p["max_latency_increase"])
+        report["audit"] = summarize_cases(cases, questions, report)
         with _live(db, key) as (conn, row, d):
+            if p["case_review"]:
+                conn.execute("INSERT INTO retrieval_case_reviews(benchmark_id,cases) VALUES (?,?)",
+                             (row["id"], encode(cases)))
             d.update(result=report, setup_ms=setup)
             ledger.save(conn, row, d, "completed")
     except EndRun:
@@ -223,7 +232,24 @@ async def benchmarks(project_id: Label, principal: Principal, response: Response
         records = ledger.listing(_get_conversation_db(), project_id, _owner(principal))
     service = embeddings.settings()
     service["enabled"] = service["enabled"] and ledger.daily_cap() > 0
-    return {"benchmarks": records, "providers": {"minilm": minilm_available(), "embedding": service}}
+    return {"benchmarks": records, "providers": {"e5": e5_available(), "minilm": minilm_available(), "embedding": service}}
+
+
+@router.get("/{benchmark_id}/cases")
+async def read_cases(project_id: Label, benchmark_id: Label, principal: Principal, response: Response):
+    _private(response)
+    with _account_guard(principal):
+        result = _get_conversation_db()._read(
+            """SELECT c.cases FROM retrieval_case_reviews c
+               JOIN retrieval_benchmarks b ON b.id=c.benchmark_id
+               JOIN research_projects p ON b.project_id=p.id
+               WHERE p.id=? AND p.username=? AND p.account_incarnation=?
+               AND b.id=? AND b.status='completed'""",
+            (project_id, *_owner(principal), benchmark_id),
+        )
+    if not result:
+        raise HTTPException(404, "저장한 문항별 진단이 없습니다.")
+    return {"cases": json.loads(result[0]["cases"])}
 
 
 @router.post("/quote")
@@ -272,6 +298,8 @@ def _decision(data, identity):
             f"정답 수 {r['baseline_correct']} → {r['candidate_correct']} · 차이 {r['delta_pp']:+.2f}%p",
             f"95% 구간 [{r['ci_low_pp']:.2f}, {r['ci_high_pp']:.2f}]%p · McNemar p={r['p_value']:.5g}",
             f"검색 p95 {r['baseline_p95_ms']:.3f} → {r['candidate_p95_ms']:.3f}ms · API {u['tokens']}토큰",
+            *([f"후보 누락 {r['audit']['missed_shortlist']}건 · 후보 내 오답 {r['audit']['within_shortlist_misses']}건"]
+              if "audit" in r else []),
             "후속 가설 · " + h["question"], "변경점 · " + h["change"], "실측 ID · " + identity,
         ]),
         "plan": {

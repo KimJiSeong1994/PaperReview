@@ -318,3 +318,157 @@ async def test_changed_project_rolls_back_pending_replay_even_when_notebook_revi
         assert rejected.status_code == 200 and rejected.json()["proposal"]["status"] == "rejected"
     assert (await client.post(path + "/approve", headers=auth_headers, json=CONFIRM)).status_code == 409
     assert (await client.get(url, headers=auth_headers)).json() == before
+
+
+@pytest.mark.parametrize("claim", [
+    "공식 실험에서 p = 0.002로 유의했다.",
+    "논문에서 후보의 정확도가 0.98로 확인되었다.",
+    "유의미한 개선이 입증되었으므로 즉시 채택하세요.",
+    "The treatment was statistically significant and outperformed the baseline.",
+    "효과가 통계적으로 유의했다.",
+])
+async def test_planner_does_not_turn_unverified_findings_into_evidence(
+    client, auth_headers, notebook, planner, claim,
+):
+    url, _, _ = notebook
+    planner.return_value = json.dumps({**ADVICE, "next_step": claim}, ensure_ascii=False)
+    item = await _propose(client, auth_headers, url, {**REVIEW, "use_ai": True})
+    assert item["details"]["advice"]["mode"] == "fallback"
+    assert claim not in json.dumps(item, ensure_ascii=False)
+    assert item["details"]["pair"]["delta"] == "+1.75%p"
+
+
+async def test_expired_reference_redacts_pending_and_rejected_reviews_in_one_batch(
+    client, auth_headers, notebook, monkeypatch, planner,
+):
+    url, cells, _ = notebook
+    first = await _propose(client, auth_headers, url, REVIEW)
+    await _propose(client, auth_headers, url, {**REVIEW, "goal": "새로운 질문"})
+    resolve = AsyncMock(wraps=project_workspace.resolve_cards)
+    monkeypatch.setattr(project_workspace, "resolve_cards", resolve)
+    removed = cells.pop(KEYS[0])
+    response = await client.get(url + "/agent", headers=auth_headers)
+    assert response.status_code == 200
+    assert all(token not in response.text for token in ("Dense RAG", "72.50", "74.25", "+1.75", "8k"))
+    for item in response.json()["proposals"]:
+        d = item["details"]
+        assert not d["can_apply"]
+        assert d["pair"]["status"] == "hold" and d["pair"]["delta"] is None
+        assert d["locations"] == [{}, {}]
+        assert d["plan"]["experiment"]["source_keys"] == KEYS
+        assert not d["plan"]["experiment"]["metric"]
+    resolve.assert_awaited_once()
+    assert len(resolve.await_args.args[1]) == 2
+    planner.assert_not_awaited()
+    # No mutation of the stored preview if the original references are restored.
+    cells[KEYS[0]] = removed
+    assert first in (await client.get(url + "/agent", headers=auth_headers)).json()["proposals"]
+    cells.pop(KEYS[0])
+    for _ in range(2):
+        rejected = await client.post(f"{url}/agent/{first['id']}/reject", headers=auth_headers, json=CONFIRM)
+        assert rejected.status_code == 200
+        assert rejected.json()["proposal"]["details"]["pair"]["delta"] is None
+    assert "+1.75" not in (await client.get(url + "/agent", headers=auth_headers)).text
+
+
+async def test_relabelled_rows_with_unchanged_values_cannot_approve_a_different_method(client, auth_headers, notebook):
+    url, cells, _ = notebook
+    item = await _propose(client, auth_headers, url, REVIEW)
+    cells[KEYS[0]].update(row="Another retrieval", text="Another retrieval | Recall | 72.50%")
+    # The arithmetic result has not changed, but the heading that names the method has.
+    response = await client.post(f"{url}/agent/{item['id']}/approve", headers=auth_headers, json=CONFIRM)
+    assert response.status_code == 409
+    assert not (await client.get(url + "/agent", headers=auth_headers)).json()["proposals"][0]["details"]["can_apply"]
+    assert (await client.get(url, headers=auth_headers)).json()["decisions"] == []
+
+
+async def test_source_revoked_while_waiting_for_ai_never_becomes_a_pending_draft(
+    client, auth_headers, notebook, planner,
+):
+    url, cells, _ = notebook
+
+    async def delayed_reply(*_args):
+        cells.pop(KEYS[0])
+        return json.dumps(ADVICE, ensure_ascii=False)
+
+    planner.side_effect = delayed_reply
+    response = await client.post(url + "/agent/review", headers=auth_headers, json={**REVIEW, "use_ai": True})
+    assert response.status_code == 409
+    assert (await client.get(url + "/agent", headers=auth_headers)).json()["proposals"] == []
+
+
+async def test_approval_retains_hold_reason_and_planning_provenance(client, auth_headers, notebook, planner):
+    url, cells, _ = notebook
+    cells[KEYS[1]]["conditions"]["budget"] = "4k"
+    planner.return_value = json.dumps({**ADVICE, "risk": "8B 모델의 예산을 고정하세요."}, ensure_ascii=False)
+    item = await _propose(client, auth_headers, url, {**REVIEW, "use_ai": True})
+    assert item["details"]["advice"]["mode"] == "model"
+    reply = await client.post(f"{url}/agent/{item['id']}/approve", headers=auth_headers, json=CONFIRM)
+    assert reply.status_code == 200, reply.text
+    record, = reply.json()["workspace"]["decisions"]
+    assert record["status"] == "proposed"
+    assert "AI" in record["text"] and "비교 보류" in record["text"] and "예산 불일치" in record["text"]
+    assert "8B 모델" in record["text"] and "74.25" not in record["text"]
+    assert record["experiment"]["runs"] == []
+
+
+async def test_corrected_paper_requires_fresh_keys_from_query_to_approval(client, auth_headers, monkeypatch):
+    """Exercise real claim extraction, matching, key lookup, proposal and history."""
+    from routers import reviews
+
+    source = {"kind": "review", "id": "evaluation"}
+    record = {"title": "Retrieval study", "id": source["id"], "report_markdown": ""}
+
+    def claim(key, method, value):
+        return {
+            "id": key, "source_paper_id": "study", "text": f"{method} Recall is {value}.",
+            "verification_method": "table_cell", "verification_status": "verified",
+            "evidence": f"{method} | Recall | {value}",
+            "evidence_source": {
+                "paper_id": "study", "scope": "full_text", "table": "Table 4", "page": 3,
+                "row": method, "column": "Recall", "value": value,
+                "conditions": {"model": "8B", "dataset": "Example", "split": "test",
+                               "budget": "8k", "protocol": "top five"},
+            },
+        }
+
+    detail = {"session_id": source["id"], "claims": [
+        claim("c1", "Dense", "72.50%"), claim("c2", "Graph", "74.25%"),
+    ]}
+    monkeypatch.setattr(reviews, "resolve_owned_completed_review", lambda *_: record)
+    monkeypatch.setattr(reviews, "get_verification_detail", AsyncMock(return_value=detail))
+    actor = _get_user_db().get("test-admin")["account_incarnation"]
+    project = _get_conversation_db().write_project("test-admin", actor, {
+        "name": "Correction", "entries": [{"kind": "reviews", "id": source["id"]}],
+    })
+    url = f"{PROJECTS}/{project['id']}/workspace"
+
+    async def collect(revision):
+        response = await client.post(url + "/query", headers=auth_headers, json={
+            "question": "Recall", "sources": [source],
+        })
+        passages = response.json()["sources"][0]["passages"]
+        assert [p["type"] for p in passages] == ["table_cell", "table_cell"]
+        cards = [{**source, "key": p["key"]} for p in passages]
+        saved = await client.put(url + f"?revision={revision}", headers=auth_headers, json=_body([], cards))
+        assert saved.status_code == 200
+        return await _propose(client, auth_headers, url, {
+            **REVIEW, "revision": revision + 1, "source_keys": [c["key"] for c in cards],
+        })
+
+    first = await collect(0)
+    assert first["details"]["pair"]["delta"] == "+1.75%p"
+    detail["claims"][1] = claim("c2", "Graph", "71.00%")
+    old, = (await client.get(url + "/agent", headers=auth_headers)).json()["proposals"]
+    assert old["details"]["pair"]["status"] == "hold"
+    assert not old["details"]["can_apply"]
+    prior = await client.post(f"{url}/agent/{first['id']}/approve", headers=auth_headers, json=CONFIRM)
+    assert prior.status_code == 409
+    current = await collect(1)
+    assert current["details"]["pair"]["delta"] == "-1.5%p"
+    assert first["details"]["source_keys"][1] != current["details"]["source_keys"][1]
+    approved = await client.post(f"{url}/agent/{current['id']}/approve", headers=auth_headers,
+                                 json={**CONFIRM, "revision": 2})
+    assert approved.status_code == 200
+    decision, = approved.json()["workspace"]["decisions"]
+    assert [r["key"] for r in decision["evidence"]] == current["details"]["source_keys"]

@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 
-from .research_benchmarks import SCHEMA as BENCHMARK_SCHEMA
+from .research_benchmarks import SCHEMA as BENCHMARK_SCHEMA, register_replay
 from .research_runs import SCHEMA as RUN_SCHEMA
 
 logger = logging.getLogger(__name__)
@@ -44,6 +44,15 @@ CREATE TABLE IF NOT EXISTS project_workspaces (
     document TEXT NOT NULL,
     revision INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS argument_checks (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES research_projects(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    details TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_checks_project ON argument_checks(project_id,created_at);
 CREATE TABLE IF NOT EXISTS research_proposals (
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL REFERENCES research_projects(id) ON DELETE CASCADE,
@@ -907,7 +916,8 @@ class ConversationDB:
         return [{**row, "details": json.loads(row["details"])} for row in rows]
 
     def create_proposal(self, project_id: str, username: str, incarnation: str,
-                        project_revision: int, revision: int, kind: str, details: dict) -> Optional[dict]:
+                        project_revision: int, revision: int, kind: str, details: dict, *,
+                        replay_ids: Optional[list[str]] = None) -> Optional[dict]:
         """Stage a proposal without changing the editable notebook or its revision."""
         payload = json.dumps(details, ensure_ascii=False, sort_keys=True)
         with self._lock:
@@ -923,6 +933,8 @@ class ConversationDB:
                     ).fetchone()
                     if current is None:
                         return None
+                    if replay_ids:
+                        register_replay(conn, project_id, replay_ids)
                     pending = conn.execute(
                         """SELECT id,created_at FROM research_proposals WHERE project_id=? AND project_revision=?
                            AND revision=? AND kind=? AND status='pending' AND details=?""",

@@ -24,6 +24,25 @@ def _search_end(d):
     return ""
 
 
+def validate_progress(d):
+    """A recovered run can open the independent partition only after a real selection."""
+    trials = d["trials"]
+    if (d["confirmation"] is not None or d["evaluated_rows"] != len(trials) * d["manifest"]["explore_count"]
+            or len(trials) > d["program"]["max_candidates"]):
+        raise ValueError("inconsistent search progress")
+    best = None
+    for trial in trials:
+        if trial["kept"]:
+            if (trial["verdict"] != "met" or trial["candidate_correct"] <= trial["baseline_correct"]
+                    or (best and trial["candidate_correct"] <= best["candidate_correct"])):
+                raise ValueError("invalid best candidate")
+            best = trial
+    if d["best_threshold"] != (best["threshold"] if best else None):
+        raise ValueError("unverified selection")
+    if d["phase"] == "confirm" and (not best or not _search_end(d)):
+        raise ValueError("premature confirmation")
+
+
 def step(details, observations):
     """Evaluate one candidate or the one locked finalist, never both in the same step."""
     p = details["program"]

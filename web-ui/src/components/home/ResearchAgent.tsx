@@ -1,3 +1,5 @@
+import ArgumentReview from './ArgumentReview';
+import type { Benchmark } from '../../api/researchBenchmarks';
 import { message } from '../../utils/researchInputs';
 import ResearchRuns from './ResearchRuns';
 import ResearchBenchmarks, { type Transfer } from './ResearchBenchmarks';
@@ -117,19 +119,21 @@ function ReviewResult({ review, book, pending }: { review: Review; book: Noteboo
   </>;
 }
 
-function ProposalDetail({ proposal, book, bar, busy, resolve, openPlan }: {
-  proposal: Proposal; book: Notebook; bar: HTMLElement | null; busy: boolean; resolve: (p: Proposal, approve: boolean) => void; openPlan: () => void;
+function ProposalDetail({ proposal, book, bar, busy, resolve, openPlan, logic }: {
+  logic: (seed: string, criterion: string) => void; proposal: Proposal; book: Notebook; bar: HTMLElement | null; busy: boolean; resolve: (p: Proposal, approve: boolean) => void; openPlan: () => void;
 }) {
   const review = proposal.kind === 'review';
   const pending = proposal.status === 'pending';
   const replacing = review && !!(book.baseline || book.hypothesis || book.controls || book.success_criteria || book.experiment);
   const blocked = proposal.revision !== book.revision ? '저장된 근거표가 변경됐습니다. 새 검토를 시작하세요.'
-    : review && !proposal.details.can_apply ? '원문에서 대조된 서로 다른 두 행이 있어야 설계를 적용할 수 있습니다.'
+    : review && !proposal.details.can_apply ? proposal.details.pair.reason || '원문에서 대조된 서로 다른 두 행이 있어야 설계를 적용할 수 있습니다.'
       : review && book.experiment && hasRuns(book.experiment) ? '기존 측정값이 있어 적용할 수 없습니다. 먼저 판단 이력에 보관한 뒤 측정값을 비우고 다시 검토하세요.' : '';
   return <>
     <div className="ew-row ra-heading"><span>{review ? '실험 설계 제안' : '파일 재평가'} · {new Date(proposal.created_at).toLocaleDateString('ko-KR')}</span>
       <span role="status" className="xp-status" data-verdict={pending ? 'pending' : proposal.status === 'rejected' ? 'missed' : 'met'}>{statuses[proposal.status]}</span></div>
     {review ? <ReviewResult review={proposal.details} book={book} pending={pending} /> : <ReplayResult details={proposal.details} />}
+    {review && proposal.details.can_apply && <button type="button" className="ew-secondary"
+      onClick={() => logic(proposal.details.plan.hypothesis, proposal.details.plan.success_criteria)}>가설을 논증으로 검토<Mark name="next" size={16} /></button>}
     {pending ? <>
       <p className={blocked ? 'ra-warning' : 'ew-caption'}>{blocked || (review
         ? '승인하면 제안한 계획을 적용하고 판단 이력에 추가합니다. 논문 보고값은 측정값으로 사용하지 않습니다.'
@@ -154,7 +158,8 @@ export default function ResearchAgent({ start, id, book, question, dirty, onBusy
   updated: (book: Notebook, feedback: string) => void; go: (n: number) => void;
 }) {
   const [proposals, setProposals] = useState<Proposal[]>([]);
-  const [panel, setPanel] = useState<'review' | 'replay' | 'runs' | 'benchmarks' | Proposal>(start);
+  const [panel, setPanel] = useState<'review' | 'replay' | 'runs' | 'benchmarks' | 'logic' | Proposal>(start);
+  const [argument, setArgument] = useState<{ item: Benchmark | null; seed: string; criterion?: string }>({ item: null, seed: '' });
   const [transfer, setTransfer] = useState<Transfer | null>(null);
   const [runRail, setRunRail] = useState<HTMLDivElement | null>(null);
   const [error, setError] = useState('');
@@ -215,17 +220,17 @@ export default function ResearchAgent({ start, id, book, question, dirty, onBusy
     });
   }
   return <section className="ew-split ra-panel" aria-label="연구 에이전트">
-    {bar && typeof panel === 'string' && panel !== 'runs' && panel !== 'benchmarks' && createPortal(<>
+    {bar && typeof panel === 'string' && panel !== 'runs' && panel !== 'benchmarks' && panel !== 'logic' && createPortal(<>
       <div className="ew-state"><span role="status"><Mark name="lock" size={15} />검토 기록은 내 프로젝트에만 저장됩니다.</span></div>
       <button className="ew-reload" disabled={!!progress} type="button" aria-label="검토 기록 새로고침"
         onClick={() => { setError(''); setRefresh(n => n + 1); }}><Mark name="refresh" size={16} /><span>기록 새로고침</span></button>
     </>, bar)}
     <aside className="ew-rail">
-      <div className="ra-options">{(['review', 'replay', 'runs', 'benchmarks'] as const).map(key =>
-        <button type="button" key={key} aria-pressed={panel === key} onClick={() => { setTransfer(null); show(key); }}>
-          <Mark name={key === 'review' ? 'spark' : key === 'runs' ? 'flask' : key === 'benchmarks' ? 'check' : 'grid'} />{key === 'review' ? '설계 제안' : key === 'runs' ? '반복 실험' : key === 'benchmarks' ? '검색 실측' : '파일 재평가'}
+      <div className="ra-options">{(['review', 'replay', 'runs', 'benchmarks', 'logic'] as const).map(key =>
+        <button type="button" key={key} aria-pressed={panel === key} onClick={() => { if (key !== panel) { setTransfer(null); setArgument({ item: null, seed: '' }); show(key); } }}>
+          <Mark name={key === 'review' ? 'spark' : key === 'runs' ? 'flask' : key === 'benchmarks' ? 'check' : key === 'logic' ? 'notebook' : 'grid'} />{key === 'review' ? '설계 제안' : key === 'runs' ? '반복 실험' : key === 'benchmarks' ? '검색 실측' : key === 'logic' ? '논증 검증' : '파일 재평가'}
         </button>)}</div>
-      {panel === 'runs' || panel === 'benchmarks' ? <div ref={setRunRail} /> : <details className="ra-history" ref={history} open={window.matchMedia?.('(min-width:821px)').matches ?? true}>
+      {panel === 'runs' || panel === 'benchmarks' || panel === 'logic' ? <div ref={setRunRail} /> : <details className="ra-history" ref={history} open={window.matchMedia?.('(min-width:821px)').matches ?? true}>
         <summary>검토 기록 <span className="ew-total">{proposals.length}</span><Mark name="down" size={16} /></summary>
         {!proposals.length && <p className="ew-caption">제안과 파일 재평가 결과가 여기에 남습니다.</p>}
         {proposals.map(p => <button type="button" key={p.id} aria-pressed={typeof panel !== 'string' && panel.id === p.id}
@@ -237,13 +242,15 @@ export default function ResearchAgent({ start, id, book, question, dirty, onBusy
     </aside>
     <div ref={main} tabIndex={-1} className="ew-main">
       {dirty && <p className="ra-warning">먼저 하단에서 변경한 근거표를 저장하세요. 저장된 내용만 검토합니다.</p>}
-      {panel === 'benchmarks' ? <ResearchBenchmarks id={id} book={book} bar={bar} rail={runRail} dirty={dirty}
+      {panel === 'logic' ? <ArgumentReview id={id} book={book} bar={bar} rail={runRail} dirty={dirty}
+        selected={argument.item} seed={argument.seed} criterion={argument.criterion} onBusy={onBusy} updated={updated} openPlan={() => go(2)} /> :
+        panel === 'benchmarks' ? <ResearchBenchmarks logic={item => { setArgument({ item, seed: '' }); show('logic'); }} id={id} book={book} bar={bar} rail={runRail} dirty={dirty}
         parent={transfer} onBusy={onBusy} updated={updated} openPlan={() => go(2)} /> :
         panel === 'runs' ? <ResearchRuns measure={source => { setTransfer(source); show('benchmarks'); }} id={id} book={book} bar={bar} rail={runRail} dirty={dirty}
         onBusy={onBusy} updated={updated} openPlan={() => go(2)} /> :
         panel === 'review' ? <ReviewForm book={book} question={question} blocked={dirty} submit={submit}
         openNotes={() => go(0)} /> : panel === 'replay' ? <ReplayForm book={book} blocked={dirty} submit={submit} /> :
-        <ProposalDetail proposal={panel} book={book} bar={bar} busy={!!progress} resolve={resolve} openPlan={() => go(2)} />}
+        <ProposalDetail logic={(seed, criterion) => { setArgument({ seed, criterion, item: null }); show('logic'); }} proposal={panel} book={book} bar={bar} busy={!!progress} resolve={resolve} openPlan={() => go(2)} />}
       {progress && <p role="status">{progress}</p>}
       {error && <p role="alert">{error}</p>}
     </div>
