@@ -1,6 +1,7 @@
 import type { ResearchSource } from '../types';
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Suspense, lazy, type ReactNode } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { projectScope } from './home/useProjects';
 import PaperList from './PaperList';
 import DetailPanel from './DetailPanel';
 import LazyLoadErrorBoundary from './LazyLoadErrorBoundary';
@@ -782,7 +783,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
       const created = reference ? await createConversation(trimmed, reference) : await createConversation(trimmed);
       if (openingRef.current !== attempt) return;
       trackConversationStart(blog ?? 'home');
-      navigate(`/c/${created.id}`, { state: { run: true } });
+      navigate(`/c/${created.id}`, { state: { run: true, ...projectScope(location.state) } });
     } catch (error) {
       const failure = requestFailure(error);
       if (failure === 'unauthorized' || failure === 'cancelled') {

@@ -15,7 +15,7 @@
   --ws-danger: #ff9c9c;
   --home-ease: 160ms ease;
   --home-line: 1px solid var(--ws-line);
-  --ws-width: clamp(214px, 16.8vw, 267px);
+  --ws-width: clamp(228px, 16.8vw, 267px);
   --ws-bar: 64px;
   --ws-pad: clamp(24px, 3.2vw, 65px);
   --ws-material: clamp(380px, 31.8vw, 560px);
@@ -170,7 +170,7 @@
   .home-shell > .ws-fold[aria-expanded=false] ~ .home-sidebar { display: none; }
 }
 @media (max-width: 1240px) {
-  .app .home-shell { --ws-pad: 23px; --ws-width: 210px; --ws-material: 365px; }
+  .app .home-shell { --ws-pad: 23px; --ws-material: 365px; }
   .ws-brand a { font-size: 18px; }
 }
 @media (max-width: 860px) {
@@ -184,6 +184,12 @@
   .home-shell .ws-links a, .home-shell .home-sidebar .home-row, .home-shell .theme-toggle,
   .ws-more-links a, .ws-recent-head a, .home-sidebar .home-empty button { min-height: 44px; }
   .ws-link-pair button { width: 44px; }
+}
+/* On its side a phone is wide but low: two columns of destinations leave room for the recent list. */
+@media (max-width: 860px) and (max-height: 520px) and (orientation: landscape) {
+  .home-shell .home-sidebar { width: min(420px, 84vw); gap: 8px; }
+  .ws-links { display: grid; grid-template-columns: 1fr 1fr; }
+  #home-courses { grid-column: 1 / -1; }
 }
 /* Small phones and phones on their side: one scroll for the whole menu, with 메뉴 닫기 kept in view. */
 @media (max-height: 640px) {

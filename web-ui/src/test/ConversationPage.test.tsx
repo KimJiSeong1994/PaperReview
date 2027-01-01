@@ -335,6 +335,12 @@ describe('ConversationPage', () => {
     expect(streamTurn).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the chosen project while clearing the one-shot draft', async () => {
+    renderPage({ projectId: 'p2', libraryDraft: '이 자료의 한계는?' });
+    await waitFor(() => expect(screen.getByTestId('navigation-state')).toHaveTextContent('{"projectId":"p2"}'));
+    expect(screen.getByRole('textbox', { name: '이어서 물어보세요' })).toHaveValue('이 자료의 한계는?');
+  });
+
   it('detaches a suggested source before the user submits', async () => {
     renderPage({ libraryDraft: '자료 질문', researchRef: { kind: 'review', id: 'r4', title: '고른 리뷰' } });
     const input = await screen.findByRole('textbox', { name: '이어서 물어보세요' });

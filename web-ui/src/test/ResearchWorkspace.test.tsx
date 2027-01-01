@@ -398,7 +398,7 @@ describe('research workspace', () => {
     const expected = preview.value;
     fireEvent.click(open);
     expect(JSON.parse(screen.getByTestId('project-draft').textContent!)).toEqual(['/', {
-      researchDraft: expected, researchRef: { kind: 'review', id: 'rev-a', title: '첫 리뷰' },
+      projectId: 'pr-1', researchDraft: expected, researchRef: { kind: 'review', id: 'rev-a', title: '첫 리뷰' },
     }]);
     expect(saveProject).not.toHaveBeenCalled();
   });

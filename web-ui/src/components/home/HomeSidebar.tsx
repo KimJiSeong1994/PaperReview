@@ -11,6 +11,7 @@ import type { ConversationSummary } from '../../types';
 import type { CurriculumSummary } from '../curriculum/types';
 import { Icon, Row, type IconName } from './HomeRow';
 import { relativeLabel } from './homeTime';
+import { projectScope } from './useProjects';
 import { readRecentSearches } from './recentSearches';
 import { userInitials } from './userInitials';
 import './HomeWorkspace.css';
@@ -27,6 +28,8 @@ interface HomeSidebarProps {
   activeConversationId?: string;
   /** Latest title of that conversation (the first answer renames it), shown without a refetch. */
   activeConversationTitle?: string;
+  /** Project that conversation belongs to. */
+  activeProjectId?: string;
   /** Pages that already fetch these pass them, with their status; otherwise the sidebar asks itself. */
   reviewSessions?: ReviewSessionSummary[];
   conversationList?: ConversationSummary[];
@@ -74,12 +77,6 @@ function readFolded(): boolean {
   try { return localStorage.getItem(FOLD_KEY) === '1'; } catch { return false; }
 }
 
-/** The project the reader chose, also while reading something opened from it. */
-function projectOf(state: unknown): string | undefined {
-  const from = state as { projectId?: string; libraryContext?: { projectId?: string } } | null;
-  return from?.projectId ?? from?.libraryContext?.projectId;
-}
-
 /**
  * Navigation shared by every signed-in page: where to go stays put at the top,
  * the latest few conversations and reviews follow, the account closes it.
@@ -90,6 +87,7 @@ function HomeSidebar({
   onAsk,
   activeConversationId,
   activeConversationTitle,
+  activeProjectId,
   reviewSessions: givenSessions,
   conversationList,
   historyStatus,
@@ -105,8 +103,8 @@ function HomeSidebar({
   const library = !onLibrary ? null
     : params.get('library') ?? (params.has('bookmark') ? 'saved' : params.has('review') ? 'reviews' : null);
   // The same name must lead to the same scope as the tabs beside it: a chosen project stays chosen.
-  const projectId = projectOf(state);
-  const scope = projectId ? { projectId } : undefined;
+  // A conversation that belongs to a project names it itself, also after a reload.
+  const scope = activeProjectId ? { projectId: activeProjectId } : projectScope(state);
   const username = readUsername();
   const [fetchedThreads, setConversations] = useState<ConversationSummary[]>([]);
   const conversations = conversationList ?? fetchedThreads;

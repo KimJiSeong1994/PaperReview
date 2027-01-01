@@ -13,6 +13,7 @@ import GuestHome from './GuestHome';
 import { relativeLabel } from './homeTime';
 import { readRecentSearches } from './recentSearches';
 import { readShelf, writeShelf, type ShelvedDraft } from './shelvedDraft';
+import { projectScope } from './useProjects';
 import { useHomeData } from './useHomeData';
 import { blogOrigin, type BlogOrigin } from '../../analytics/events';
 
@@ -123,8 +124,8 @@ function HomeWorkspace({
 
   useEffect(() => {
     if (!locationDraft) return;
-    navigate(location.pathname, { replace: true, state: null });
-  }, [location.pathname, locationDraft, navigate]);
+    navigate(location.pathname, { replace: true, state: projectScope(location.state) ?? null });
+  }, [location.pathname, location.state, locationDraft, navigate]);
 
   const latestThread = data.conversations[0];
   const threadDraft = (() => {

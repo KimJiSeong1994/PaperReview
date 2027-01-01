@@ -295,7 +295,7 @@ export default function ResearchLibrary() {
       ? `「${item.title}」 리뷰를 바탕으로 처음 질문에서 놓친 조건과 근거를 정리해 줘.`
       : `북마크 "${item.title}"의 논문은 앞에서 이야기한 내용과 어떤 점이 달라?`;
     chooseThread(key, item, id => navigate('/c/' + encodeURIComponent(id), {
-      state: { libraryDraft, researchRef: { kind: review ? 'review' : 'bookmark', id: item.id, title: item.title }, ...(review && { openReview: item.id, openReviewTitle: item.title }) },
+      state: { projectId, libraryDraft, researchRef: { kind: review ? 'review' : 'bookmark', id: item.id, title: item.title }, ...(review && { openReview: item.id, openReviewTitle: item.title }) },
     }));
   }
 
@@ -373,7 +373,7 @@ export default function ResearchLibrary() {
             : '이전 연결 대화를 찾을 수 없어요.'}</span>}
         {!checking && !edges.history.size && (key === 'saved' || item.status === '완료') && (
           <button type="button" onClick={() => navigate('/', { state: {
-            researchDraft: `「${item.title}」의 핵심 내용과 한계를 근거와 함께 설명해 줘.`,
+            projectId, researchDraft: `「${item.title}」의 핵심 내용과 한계를 근거와 함께 설명해 줘.`,
             researchRef: { kind: key === 'saved' ? 'bookmark' : 'review', id: item.id, title: item.title },
           } })}>
             <Icon name="chat" />새 질문 작성 →
@@ -554,7 +554,7 @@ export default function ResearchLibrary() {
             <ProjectOverview key={projects.active.id + ':' + projects.active.revision}
               project={projects.active} items={projectItems} incomplete={incomplete.length > 0}
               savedById={savedById} clear={() => selectProject()} open={() => projects.setPicker(true)}
-              onQuestion={(researchDraft, researchRef) => navigate('/', { state: { researchDraft, researchRef } })} />
+              onQuestion={(researchDraft, researchRef) => navigate('/', { state: { projectId, researchDraft, researchRef } })} />
           )}
           {projectItems && projectId && !incomplete.length && (
             <ProjectMap projectId={projectId} items={projectItems} connections={links} follow={jump}
