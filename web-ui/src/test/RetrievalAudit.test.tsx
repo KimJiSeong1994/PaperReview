@@ -133,6 +133,22 @@ describe('retrieval case audit', () => {
     expect(text).not.toMatch(/비공개 문항|개인 실험명|hidden-|3번/);
   });
 
+  it('separates close score experiments from the primary verdict and validates changed ranks', async () => {
+    const { study, ranked, result } = hybridFixture();
+    result.discovery!.near_ties = { version: 'ko-bigram-v1', swaps: 1, wins: 1, losses: 0, top1: 2 };
+    ranked.forEach((row, index) => { row.near_tie_swap = index === 2; });
+    vi.mocked(getBenchmarkCases).mockResolvedValue(ranked);
+    render(<RetrievalAudit id="test" item={study} />);
+    expect(screen.getByText(/한국어 근접 순위 실험/)).toBeVisible();
+    expect(auditMarkdown(study)).toContain('1위 정답 1건 → 2건');
+    fireEvent.click(screen.getByText('문항별 진단 보기'));
+    expect(await screen.findByText(/실험에서 2위 → 1위/)).toBeVisible();
+    ranked[1].near_tie_swap = true;
+    expect(() => checkedCases(ranked, result)).toThrow();
+    result.discovery!.near_ties.top1 = 3;
+    expect(() => auditMarkdown(study)).toThrow();
+  });
+
   it('rejects incomplete, out-of-depth and inconsistent rank receipts before attaching text', () => {
     const { study, result, ranked } = hybridFixture();
     expect(checkedCases(ranked, result)).toEqual(ranked);

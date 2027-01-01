@@ -121,8 +121,8 @@ function Measurements({ exp, update, baseline, replay }: {
   </section>;
 }
 
-export default function ExperimentEditor({ book, edit, children, replay }: {
-  book: Notebook; edit: Edit; children: ReactNode; replay: () => void;
+export default function ExperimentEditor({ book, edit, children, replay, openClaim }: {
+  book: Notebook; edit: Edit; children: ReactNode; replay: () => void; openClaim: () => void;
 }) {
   const exp = book.experiment ?? blankExperiment();
   function update(patch: Partial<Experiment>) {
@@ -171,6 +171,7 @@ export default function ExperimentEditor({ book, edit, children, replay }: {
     </nav>
     <section id="xp-step-0" tabIndex={-1}>
       <div className="xp-row"><h3 className="ew-title">실험 설계</h3>
+        <button type="button" className="ew-secondary" onClick={openClaim}>가설과 원문 대조</button>
         <span className="xp-caption">{exp.source_keys.length === 2 ? '근거 2건 연결됨' : '직접 작성'}</span>
       </div>
       <label className="ew-field">연구 가설

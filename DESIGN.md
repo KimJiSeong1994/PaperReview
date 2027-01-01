@@ -67,6 +67,12 @@ A fourth agent action compares top-1 retrieval on fresh queries with a server-se
 
 In the evidence workspace, offer server-local meaning search independently of answer generation. Show the actual path, candidate count or fallback reason. Preserve the document, page and excerpt key across ranking changes. In the agent's search evaluation, show the raw lexical path, incumbent E5 at five and configured depth, and full-corpus hybrid ranks. Distinguish first place, first five and the configured cutoff. Keep additional related papers in a separate disclosure. They never determine adoption or the Lean result. Export aggregates only. Validate on narrow screens and with unavailable local weights.
 
+### Reviewing a hypothesis against the text
+
+Under experiment design, let the researcher inspect and explicitly select up to four saved, available PDF passages or verified citations and table cells. Keep the claim, stance, supporting rationale and limitations together. Keep other drafts intact. A stance records a proposal or deferral and leaves adoption to the researcher. Lean checks only the submitted logical premises and conclusion.
+
+When meaning search is enabled, start local preparation without transmitting any question or document. The query response alone identifies the actual route. In a hybrid benchmark, keep the Korean close-score experiment in its own disclosure. The diagnostic cannot change serving rank, official accuracy, timing or the adoption decision.
+
 ### Argument review and traceable retrieval errors
 
 The agent panel has five modes. Let a researcher review the logical consequences of a hypothesis or of recorded benchmark conditions. Always show the boundaries of formal proof, including exact premises, counterexamples and unavailable verification. Persist a verified record only on explicit confirmation. Provide a portable Lean certificate and separate annotated JSON. Separate shortlist coverage from final-ranking errors and require opt-in for row-level diagnoses. Locally reattach only the exact original question file and keep its contents out of exported reports.

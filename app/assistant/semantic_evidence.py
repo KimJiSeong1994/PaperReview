@@ -1,8 +1,10 @@
 """Opt-in, bounded reranking of already authorized excerpts on the server CPU."""
 import asyncio
+from functools import partial
 import threading
 import time
 
+from .semantic_runtime import runtime
 from .project_evidence import _MAX_PASSAGES, _features, collect_evidence
 from .research_retrieval import RetrievalEngine, _normalize, _tokens, e5_available
 
@@ -10,7 +12,7 @@ from .research_retrieval import RetrievalEngine, _normalize, _tokens, e5_availab
 _slot = threading.BoundedSemaphore(1)
 
 
-def _rerank(sources, question):
+def _rerank(sources, question, scope=None):
     docs = {}
     for row in sources:
         for passage in row["passages"]:
@@ -34,8 +36,10 @@ def _rerank(sources, question):
     if not _slot.acquire(blocking=False):
         return finish("busy")
     try:
+        deadline = time.time() + 60
+        scorer = partial(runtime.score, scope, deadline) if scope is not None else None
         engine = RetrievalEngine(list(docs.values()), mode="hybrid", top_k=count, threshold="0",
-                                 deadline=time.time() + 60)
+                                 deadline=deadline, project_scores=scorer)
         try:
             engine.candidate(question, "1")
             ranks = {key: i for i, key in enumerate(engine.candidate_ranking_ids)}
@@ -60,6 +64,6 @@ def _rerank(sources, question):
         _slot.release()
 
 
-async def semantic_evidence(principal, refs, question):
+async def semantic_evidence(principal, refs, question, scope):
     sources = await collect_evidence(principal, refs, question, limit=24)
-    return await asyncio.to_thread(_rerank, sources, question)
+    return await asyncio.to_thread(_rerank, sources, question, scope)

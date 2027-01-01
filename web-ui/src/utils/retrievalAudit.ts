@@ -36,6 +36,11 @@ export function validDiscovery(item: Benchmark) {
       || !Number.isFinite(p.mrr) || p.mrr < 0 || p.mrr > 1) return false;
   }
   const { lexical, incumbent5, hybrid } = summary.paths;
+  const t = summary.near_ties;
+  if (t !== undefined && (!t || t.version !== 'ko-bigram-v1' || ![t.swaps, t.wins, t.losses, t.top1].every(count)
+    || t.swaps > r.audit.reranked || t.wins + t.losses > t.swaps || t.losses > hybrid.top1
+    || t.wins > hybrid.top5 - hybrid.top1 || t.swaps - t.losses > r.count - hybrid.top1
+    || t.top1 !== hybrid.top1 + t.wins - t.losses)) return false;
   return lexical.top1 === r.baseline_correct && lexical.topk === r.count - r.audit.lexical_misses
     && hybrid.top1 === r.candidate_correct && hybrid.topk === r.audit.retrieved
     && paired.wins - paired.losses === hybrid.top1 - incumbent5.top1
@@ -59,6 +64,13 @@ function discoveryLines(summary: Discovery) {
       + '%p · 양측 McNemar p = ' + paired.p_value.toPrecision(6),
     '- 통합 검색 p95에는 기존 E5 순위 비교 계산이 포함됩니다.',
   ];
+  if (summary.near_ties) {
+    const t = summary.near_ties;
+    lines.push('', '### 한국어 근접 순위 실험', '',
+      '통합 검색 기준 1위 정답 ' + scores.hybrid.top1 + '건 → ' + t.top1 + '건 · 순위 교환 ' + t.swaps
+      + '건 · 정답으로 변경 ' + t.wins + '건 · 오답으로 변경 ' + t.losses + '건',
+      '점수 차이가 0.005 이하인 1·2위의 한국어 표현을 비교했습니다. 사후 실험으로 실측 시간과 채택 판정에서 제외합니다.');
+  }
   if (multiple) lines.push('', '### 추가 관련 문헌 포함', '',
     multiple + '문항에 추가 문헌을 지정했습니다. 아래는 전체 문항의 참고 집계이며 판정에는 지정 정답만 사용합니다.', '',
     '| 경로 | 1위 | 5위 이내 | 후보 포함 |', '|---|---:|---:|---:|',
@@ -221,6 +233,12 @@ function ranksMatch(rows: CaseReview[], discovery: Discovery) {
     if (old && !current) losses++;
     if (paths.some(name => ranking[name].rank !== ranking[name].relevant_rank)) changed++;
   }
+  const t = discovery.near_ties;
+  const swaps = rows.filter(c => c.near_tie_swap);
+  if (t && (rows.some(c => typeof c.near_tie_swap !== 'boolean' || (c.near_tie_swap && !c.reranked))
+    || swaps.length !== t.swaps || swaps.filter(c => c.ranking!.hybrid.rank === 2).length !== t.wins
+    || swaps.filter(c => c.ranking!.hybrid.rank === 1).length !== t.losses)) return false;
+  if (!t && rows.some(c => c.near_tie_swap !== undefined)) return false;
   return wins === discovery.paired.wins && losses === discovery.paired.losses && changed <= discovery.judged_multiple;
 }
 

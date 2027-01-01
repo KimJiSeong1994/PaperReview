@@ -59,6 +59,7 @@ function Approval({ quote: q, disabled, approve, back, bar }: {
   return <>
     <p className="ra-eyebrow">실측 전 확인</p><h3 className="ew-title">{q.program.title}</h3>
     <Summary quote={q} />
+    {q.program.mode === 'hybrid' && <p className="ew-caption">1·2위가 근접한 문항은 한국어 표현으로 순위를 바꿨을 때의 결과도 따로 비교합니다. 공식 판정은 통합 검색의 원래 순위로 계산합니다.</p>}
     {q.program.case_review && <p className="ew-caption">문항별 진단을 선택했습니다. 행 번호와 정오·검색 단계{q.program.mode === 'hybrid' && '·경로별 순위'}를 프로젝트에 저장합니다. 질문 내용과 정답 ID는 저장하지 않습니다.</p>}
     {remote ? <div className="rb-budget">
       <b>최대 {q.budget.max_calls}회 · {q.budget.max_tokens.toLocaleString()}토큰 · {usd(q.budget.max_cost_microusd)}</b>

@@ -282,6 +282,8 @@ async def lifespan(app: FastAPI):
         if document_purge is not None:
             document_purge.cancel()
         await drain_measurements()
+        from app.assistant.semantic_runtime import runtime as semantic_runtime
+        await asyncio.to_thread(semantic_runtime.close)
         try:
             if not stop_search_background_workers():
                 logger.warning("search background workers did not stop before timeout")

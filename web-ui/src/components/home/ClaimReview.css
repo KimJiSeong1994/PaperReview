@@ -1,0 +1,17 @@
+.ew-shell .cr-review .ew-row { flex-wrap: wrap; }
+.ew-shell .cr-review .ew-main > p { margin-top: 10px; }
+.ew-shell .cr-review .ew-field, .ew-shell .cr-review .cr-stance {
+  display: grid; gap: 7px; margin-top: 18px; font-size: 14px; color: var(--ws-body); font-weight: 600;
+}
+.ew-shell .cr-stance legend { margin-bottom: 6px; }
+.ew-shell .cr-stance label {
+  display: flex; align-items: center; gap: 7px; cursor: pointer; padding: 9px 13px;
+  border: var(--home-line); border-radius: 10px; min-height: 44px; font-weight: 540;
+}
+.ew-shell .cr-stance input { margin: 0; accent-color: var(--ws-brand); }
+.ew-shell .cr-stance label:has(:checked) { background: var(--ws-wash); border-color: var(--ws-accent); color: var(--ws-accent); }
+.ew-shell .cr-review .ew-rail > :is([role=alert], .xp-warning) { margin-top: 14px; font-size: 14px; color: var(--ws-amber); }
+.ew-shell .cr-review .ew-card small { color: var(--ws-muted); font-size: 12px; }
+@media (max-width: 820px) {
+  .ew-shell .cr-review .cr-sources { max-height: 37dvh; overflow-y: auto; }
+}

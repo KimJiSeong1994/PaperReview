@@ -90,9 +90,13 @@ def discovery_summary(cases, top_k, multiple):
         new = row["ranking"]["hybrid"]["rank"] == 1
         wins += new and not earlier
         losses += earlier and not new
+    swapped = [row["ranking"]["hybrid"]["rank"] for row in cases if row["near_tie_swap"]]
+    gained, lost = swapped.count(2), swapped.count(1)
     low, high, p = _inference(wins, losses, count)
     return {
         "k": top_k, "judged_multiple": multiple, "paths": paths,
+        "near_ties": {"version": "ko-bigram-v1", "swaps": len(swapped), "wins": gained, "losses": lost,
+                      "top1": paths["hybrid"]["top1"] + gained - lost},
         "paired": {"wins": wins, "losses": losses, "delta_pp": (wins - losses) * 100 / count,
                    "ci_low_pp": low, "ci_high_pp": high, "p_value": p},
     }

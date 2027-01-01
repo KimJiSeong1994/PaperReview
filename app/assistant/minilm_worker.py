@@ -1,4 +1,4 @@
-"""Isolated CPU inference for a single benchmark. No application or provider imports."""
+"""Isolated CPU inference for one benchmark or one private project. No application or provider imports."""
 from __future__ import annotations
 
 import json
@@ -59,9 +59,10 @@ class _Multilingual:
     def index(self, texts):
         import torch
 
-        if (self.matrix is not None or not isinstance(texts, list) or not 2 <= len(texts) <= 100
+        if (not isinstance(texts, list) or not 2 <= len(texts) <= 100
                 or not all(isinstance(t, str) and 1 <= len(t) <= 2000 for t in texts)):
             raise ValueError
+        self.matrix = None  # Replacing the candidate set invalidates its entire old index.
         batches = [self._encode(["passage: " + t for t in texts[start:start+8]])
                    for start in range(0, len(texts), 8)]
         self.matrix = torch.cat(batches, dim=0)
@@ -103,7 +104,9 @@ def main():
                 answer = model.score_all(batch[0])
             else:
                 answer = _choose(model, batch)
+            del batch, line  # Do not keep the last query or passages between requests.
             replies.write(json.dumps(answer).encode() + b"\n")
+            del answer
 
 
 if __name__ == "__main__":

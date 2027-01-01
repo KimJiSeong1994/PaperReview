@@ -40,6 +40,11 @@ const url = (id: string) => '/api/me/research-projects/' + encodeURIComponent(id
 export const readWorkspace = async (id: string, signal: AbortSignal) =>
   (await api.get<Notebook>(url(id), { signal })).data;
 
+// This endpoint only prepares local weights. It receives neither the question nor the sources.
+export async function prepareWorkspaceSearch(id: string, signal: AbortSignal) {
+  await api.post(url(id) + '/prepare-semantic', {}, { signal });
+}
+
 export const askWorkspace = async (
   id: string, sources: EvidenceRef[], question: string, synthesize: boolean, signal: AbortSignal, semantic = false,
 ) => (await api.post<EvidenceResults>(url(id) + '/query', {

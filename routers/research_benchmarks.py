@@ -208,6 +208,7 @@ def _measure(db, key, docs, questions, alternatives=None):
                 if (ranking["hybrid"]["rank"] == 1) != correct[1]:
                     raise ValueError("inconsistent candidate ranking")
                 cases[-1]["ranking"] = ranking
+                cases[-1]["near_tie_swap"] = engine.experimental_swap(query)
             outcomes.append(tuple(correct))
             with _live(db, key) as (conn, row, d):
                 d["completed_pairs"] = i + 1

@@ -63,7 +63,9 @@ describe('private project evidence', () => {
     fireEvent.click(await dialog.findByRole('checkbox', { name: /첫 논문/ }));
     const toggle = dialog.getByRole('checkbox', { name: '의미 검색' });
     expect(toggle).not.toBeChecked();
+    expect(api.post).not.toHaveBeenCalled();
     fireEvent.click(toggle);
+    expect(api.post).toHaveBeenCalledWith(path + '/prepare-semantic', {}, expect.anything());
     const data = {
       question: project.questions, sources: [{ ...source, title: '첫 논문', status: 'ready', passages: [passage] }], answers: [],
     };

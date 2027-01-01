@@ -28,6 +28,7 @@ const signed = (v: number) => (v > 0 ? '+' : '') + v.toFixed(2);
 
 function DiscoveryReview({ summary, count, routed }: { summary: Discovery; count: number; routed: number }) {
   const { k, judged_multiple: multiple, paired } = summary;
+  const trial = summary.near_ties;
   return <section className="audit-paths" aria-label="검색 경로 비교">
     <b>검색 경로별 정답 순위</b>
     <p className="ew-caption">전체 {count}문항 중 지정 정답을 찾은 문항 수입니다. 후보 포함은 각 경로의 상위 문서 수까지 셉니다.</p>
@@ -44,6 +45,12 @@ function DiscoveryReview({ summary, count, routed }: { summary: Discovery; count
     {routed < count && <p className="ew-caption">{thresholdNote}</p>}
     <p className="audit-paired">기존 E5 후보 5개 대비 통합 검색 1위 정확도 <b>{signed(paired.delta_pp)}%p</b></p>
     <p className="ew-caption">통합만 정답 {paired.wins}건 · 기존만 정답 {paired.losses}건 · 탐색 비교 95% 신뢰구간 {signed(paired.ci_low_pp)} ~ {signed(paired.ci_high_pp)}%p · 양측 McNemar p = {paired.p_value.toPrecision(3)}</p>
+    {trial && <details className="ra-guide">
+      <summary>한국어 근접 순위 실험 · 1위 정답 {summary.paths.hybrid.top1}건 → {trial.top1}건<Mark name="down" size={15} /></summary>
+      <p>1·2위가 바뀐 {trial.swaps}건 중 정답으로 바뀐 문항은 {trial.wins}건, 오답으로 바뀐 문항은 {trial.losses}건입니다.</p>
+      <p>두 점수의 차이가 0.005 이하일 때 질문과 겹치는 한국어 두 글자 표현을 비교합니다. 다른 문서에 드문 표현에 더 큰 비중을 둡니다.</p>
+      <p>같은 문항을 이용한 탐색 결과입니다. 검색 결과와 지연 시간, 채택 판정에는 반영하지 않습니다.</p>
+    </details>}
     {multiple > 0 && <details className="ra-guide">
       <summary>추가 관련 문헌 포함 · {multiple}문항에 지정<Mark name="down" size={15} /></summary>
       <p>지정 정답 또는 추가 관련 문헌을 찾은 전체 문항 수입니다. 실측 판정에는 지정 정답만 사용합니다.</p>
@@ -134,6 +141,9 @@ function Cases({ id, item }: Props) {
         <div>
           {questions && <p>{questions[row.position - 1]}</p>}
           <b>{outcomes[row.outcome]}</b> · {cause(row)}
+          {row.near_tie_swap && row.ranking && <p className="ew-caption">근접 순위 실험에서 {
+            row.ranking.hybrid.rank === 2 ? '2위 → 1위' : row.ranking.hybrid.rank === 1 ? '1위 → 2위' : '1·2위 교환 후에도 오답'
+          }</p>}
           {row.ranking && <CaseRanks ranking={row.ranking} k={item.details.program.top_k} />}
         </div>
       </li>)}</ol>

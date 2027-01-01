@@ -5,12 +5,14 @@ export type Mode = 'tfidf' | 'minilm' | 'e5' | 'hybrid' | 'embedding';
 export type SearchPath = 'lexical' | 'incumbent5' | 'incumbent' | 'hybrid';
 export type Discovery = {
   k: number; judged_multiple: number;
+  near_ties?: { version: 'ko-bigram-v1'; swaps: number; wins: number; losses: number; top1: number };
   paths: Record<SearchPath, {
     depth: number; top1: number; top5: number; topk: number; any1: number; any5: number; anyk: number; mrr: number;
   }>;
   paired: { wins: number; losses: number; delta_pp: number; ci_low_pp: number; ci_high_pp: number; p_value: number };
 };
 export type CaseReview = {
+  near_tie_swap?: boolean;
   ranking?: Record<SearchPath, { rank: number | null; relevant_rank: number | null }>;
   position: number; outcome: 'both' | 'win' | 'loss' | 'neither';
   eligible: boolean; reranked: boolean; lexical_hit: boolean; shortlist_hit: boolean;

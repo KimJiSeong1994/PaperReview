@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from app.assistant.project_evidence import collect_evidence, resolve_cards
 from app.assistant.semantic_evidence import semantic_evidence
+from app.assistant.semantic_runtime import identity as search_identity, prepare_semantic, runtime
 from .bookmarks import _account_guard
 from .deps.middleware import limiter
 from .deps.storage import _get_conversation_db
@@ -250,6 +251,8 @@ async def save_workspace(
         )
     if not ok:
         raise HTTPException(409, CONFLICT)
+    if set(old.get("document_ids", [])) - set(body.document_ids):
+        await asyncio.to_thread(runtime.discard, search_identity(principal, project_id))
     return result
 
 
@@ -319,6 +322,16 @@ async def _check_sources(project_id, principal, state, refs, sources):
         raise HTTPException(409, "선택한 자료가 변경되었습니다. 다시 검색하세요.")
 
 
+@router.post("/prepare-semantic")
+@limiter.limit("4/minute")
+async def prepare_workspace_search(request: Request, response: Response, project_id: Label, principal: Principal):
+    _private(response)
+    _state(project_id, principal)
+    await prepare_semantic()
+    # Do not expose the shared worker's occupancy. A query reports its actual route.
+    return {"accepted": True}
+
+
 @router.post("/query")
 @limiter.limit("10/minute")
 async def query_workspace(
@@ -330,12 +343,20 @@ async def query_workspace(
         raise HTTPException(404, "선택한 자료가 없거나 프로젝트에 연결되지 않았습니다.")
     refs = [ref.model_dump() for ref in body.sources]
     meta = {}
-    if body.semantic:
-        sources, meta["search_info"] = await semantic_evidence(principal, refs, body.question)
-        await _check_sources(project_id, principal, state, body.sources, sources)
-    else:
-        sources = await collect_evidence(principal, refs, body.question)
-    answers = await _summarize(body.question, sources) if body.synthesize else []
-    if body.semantic and body.synthesize:
-        await _check_sources(project_id, principal, state, body.sources, sources)
-    return {"question": body.question, "sources": sources, "answers": answers, **meta}
+    scope = search_identity(principal, project_id)
+    try:
+        if body.semantic:
+            sources, meta["search_info"] = await semantic_evidence(principal, refs, body.question, scope)
+        else:
+            sources = await collect_evidence(principal, refs, body.question)
+        if body.semantic or body.synthesize:
+            await _check_sources(project_id, principal, state, body.sources, sources)
+        answers = []
+        if body.synthesize:
+            answers = await _summarize(body.question, sources)
+            await _check_sources(project_id, principal, state, body.sources, sources)
+        return {"question": body.question, "sources": sources, "answers": answers, **meta}
+    except HTTPException:
+        if body.semantic:
+            await asyncio.to_thread(runtime.discard, scope)
+        raise

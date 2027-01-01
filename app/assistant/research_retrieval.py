@@ -262,7 +262,8 @@ class RetrievalEngine:
     """BM25+ with positive IDF, then optional top-k reranking. Ties retain lexical order."""
 
     def __init__(self, docs: list[tuple[str, str]], *, mode: str, top_k: int, threshold: str,
-                 rerank: Callable[[str, list[str]], int] | None = None, deadline: float | None = None):
+                 rerank: Callable[[str, list[str]], int] | None = None, deadline: float | None = None,
+                 project_scores: Callable[[str, tuple[str, ...], str], list[float]] | None = None):
         from rank_bm25 import BM25Plus
 
         if type(top_k) is not int or not 1 <= top_k <= 100 or not 2 <= len(docs) <= 100:
@@ -274,6 +275,9 @@ class RetrievalEngine:
         self._threshold = _probability(threshold)
         self._top_k = min(top_k, len(docs))
         self._rerank = rerank
+        self._project_scores = project_scores
+        if project_scores is not None and mode != "hybrid":
+            raise ValueError("프로젝트 점수는 통합 검색에서만 사용할 수 있습니다.")
         # Stable on reordered files. A two-document corpus gives zero IDF to
         # unique words in unmodified BM25Okapi. BM25Plus with delta=0 retains
         # positive IDF for those words and an exact zero for absent words.
@@ -295,13 +299,13 @@ class RetrievalEngine:
 
             self._vectorizer = TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 4), lowercase=False)
             self._vectors = self._vectorizer.fit_transform([_normalize(t) for t in self._texts])
-        if mode in ("minilm", "e5", "hybrid"):
+        if mode in ("minilm", "e5", "hybrid") and project_scores is None:
             self._model = _LocalReranker(self.model_version, deadline)
             if mode in ("e5", "hybrid"):
                 self._model.index(self._texts)
 
     def close(self):
-        if self._mode in ("minilm", "e5", "hybrid"):
+        if self._mode in ("minilm", "e5", "hybrid") and self._project_scores is None:
             self._model.close()
 
     def _search(self, query: str) -> tuple[str | None, list[int]]:
@@ -327,8 +331,18 @@ class RetrievalEngine:
             docs = self._identifier_docs.get(term, ())
             for i in docs:
                 scores[i] = scores.get(i, 0.0) + 0.04 / len(docs)
+        self._hybrid_scores = scores
         # Document IDs are only a stable tiebreaker for equally supported candidates.
         return sorted(scores, key=lambda i: (-scores[i], i))[:self._top_k]
+
+    def experimental_swap(self, query: str) -> bool:
+        """Compare the top two after measurement. Do not change the returned result."""
+        from .research_precision import precision_order
+
+        if self._mode != "hybrid" or not self.reranked or len(self.candidate_ranking_ids) < 2:
+            return False
+        order = precision_order(query, self._texts, self._hybrid_scores)
+        return self._ids[order[0]] == self.candidate_ranking_ids[1]
 
     def candidate(self, query_text: str, route_score: str) -> str | None:
         lexical, word = self._search(query_text)
@@ -348,7 +362,8 @@ class RetrievalEngine:
                           key=scores.__getitem__, reverse=True)
             ranked = _fusion(word, char, k)
             if self._mode == "hybrid":
-                dense = self._model.score_all(query_text, len(self._ids))
+                dense = (self._project_scores(self.model_version, self._texts, query_text)
+                         if self._project_scores is not None else self._model.score_all(query_text, len(self._ids)))
                 # Reuse one query encoding to test the same documents under both v2 cutoffs.
                 self.rerank_only_ranking_ids = self._dense_order(ranked, dense)
                 self.rerank_only_top5_ids = self._dense_order(_fusion(word, char, 5), dense)

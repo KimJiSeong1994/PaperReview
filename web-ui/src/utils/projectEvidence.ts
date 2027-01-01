@@ -37,7 +37,7 @@ function current(card: EvidenceCard) {
   return card.key && card.passage?.key === card.key ? card.passage : null;
 }
 
-function verifiedCell(card: EvidenceCard, passage: Passage) {
+export function verifiedCell(card: EvidenceCard, passage: Passage) {
   return card.kind === 'review' && !!card.id && passage.type === 'table_cell'
     && passage.verification_status === 'verified'
     && [passage.paper_id, passage.table, passage.value].every(known)
