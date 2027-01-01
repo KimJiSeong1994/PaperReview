@@ -35,6 +35,12 @@ CREATE TABLE IF NOT EXISTS research_projects (
 );
 CREATE INDEX IF NOT EXISTS idx_projects_owner
     ON research_projects(username, account_incarnation, updated_at DESC);
+-- Separate optimistic revision: older project writers know nothing about the evidence notebook.
+CREATE TABLE IF NOT EXISTS project_workspaces (
+    project_id TEXT PRIMARY KEY REFERENCES research_projects(id) ON DELETE CASCADE,
+    document TEXT NOT NULL,
+    revision INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS turns (
     id              TEXT PRIMARY KEY,
     conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
@@ -802,6 +808,17 @@ class ConversationDB:
         )
         return {(row["username"], row["account_incarnation"]): row["n"] for row in rows}
 
+    def active_workspaces_by_owner(self, start: str, end: str) -> Dict[Tuple[str, str], int]:
+        """One count per retained project with evidence activity in this trailing window."""
+        rows = self._read(
+            """SELECT p.username, p.account_incarnation, COUNT(*) AS n
+               FROM project_workspaces w JOIN research_projects p ON p.id=w.project_id
+               WHERE julianday(json_extract(w.document, '$.evidence_saved_at'))
+                     BETWEEN julianday(?) AND julianday(?)
+               GROUP BY p.username, p.account_incarnation""", (start, end)
+        )
+        return {(r["username"], r["account_incarnation"]): r["n"] for r in rows}
+
     def user_activity_days(self, until: str) -> List[Dict[str, Any]]:
         """Retained user-message activity per owner/KST day, without message text.
 
@@ -846,6 +863,58 @@ class ConversationDB:
             {**json.loads(r["document"]), "id": r["id"], "revision": r["revision"], "updated_at": r["updated_at"]}
             for r in rows
         ]
+
+    def read_workspace(self, project_id: str, username: str, incarnation: str) -> Optional[dict]:
+        rows = self._read(
+            """SELECT p.document AS project, p.revision AS project_revision,
+                      w.document, COALESCE(w.revision, 0) AS revision
+               FROM research_projects p LEFT JOIN project_workspaces w ON p.id = w.project_id
+               WHERE p.id=? AND p.username=? AND p.account_incarnation=?""",
+            (project_id, username, incarnation),
+        )
+        if not rows:
+            return None
+        row = rows[0]
+        return {
+            "entries": json.loads(row["project"])["entries"],
+            "project_revision": row["project_revision"],
+            "revision": row["revision"],
+            "data": json.loads(row["document"] or "{}"),
+        }
+
+    def write_workspace(
+        self, project_id: str, username: str, incarnation: str, project_revision: int,
+        revision: int, data: dict,
+    ) -> bool:
+        """Check both linked-source membership and notebook revision in one transaction."""
+        payload = json.dumps(data, ensure_ascii=False)
+        with self._lock:
+            conn = self._connect()
+            try:
+                with conn:
+                    conn.execute("BEGIN IMMEDIATE")
+                    owner = conn.execute(
+                        """SELECT 1 FROM research_projects WHERE id=? AND username=?
+                           AND account_incarnation=? AND revision=?""",
+                        (project_id, username, incarnation, project_revision),
+                    ).fetchone()
+                    if owner is None:
+                        return False
+                    if revision == 0:
+                        result = conn.execute(
+                            """INSERT INTO project_workspaces (project_id, document, revision)
+                               VALUES (?, ?, 1) ON CONFLICT(project_id) DO NOTHING""",
+                            (project_id, payload),
+                        )
+                    else:
+                        result = conn.execute(
+                            """UPDATE project_workspaces SET document=?, revision=revision+1
+                               WHERE project_id=? AND revision=?""",
+                            (payload, project_id, revision),
+                        )
+                    return result.rowcount == 1
+            finally:
+                conn.close()
 
     def write_project(
         self, username: str, incarnation: str, document: Dict[str, Any],

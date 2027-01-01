@@ -139,3 +139,25 @@ def test_invalid_signup_dates_are_reported_not_guessed(client, auth_headers, con
     assert result['measurement']['unknown_signup_dates'] == 3
     assert result['activation']['rate'] is None
     assert result['totals']['active_users'] == 3
+
+
+def test_activity_counts_projects_without_disclosing_notes(client, auth_headers, conv_db):
+    def add(name, role="user", lag=1):
+        inc = _user(name, role=role)
+        project = conv_db.write_project(name, inc, {"entries": [], "name": "private-name"})
+        for rev in range(2):
+            assert conv_db.write_workspace(project["id"], name, inc, 1, rev, {
+                "evidence_saved_at": (NOW - timedelta(days=lag)).isoformat(),
+                "decisions": [{"text": "private-text"}],
+            })
+        return project["id"], inc
+
+    key, inc = add("researcher")
+    add("moderator", role="admin")
+    add("older", lag=10)
+    result = stats(client, auth_headers, days=7)
+    assert result["active_evidence_projects"] == 1
+    assert "private" not in str(result) and key not in str(result)
+    assert stats(client, auth_headers, days=28)["active_evidence_projects"] == 2
+    conv_db.remove_project("researcher", inc, key, 1)
+    assert stats(client, auth_headers, days=7)["active_evidence_projects"] == 0

@@ -183,6 +183,7 @@ export const fetchAdminOverview = (days: AdminWindowDays, signal?: AbortSignal) 
 type AdminWindow = { days: AdminWindowDays; start: string; end: string; timezone: string };
 
 export interface AdminGrowthStats {
+  active_evidence_projects?: number;
   window: AdminWindow;
   totals: { active_users: number; new_users: number; returning_users: number; repeat_users: number; user_messages: number };
   activation: { signups: number; eligible: number; activated: number; pending: number; pending_activated: number; rate: number | null };

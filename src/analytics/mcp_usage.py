@@ -37,7 +37,10 @@ TOOL_NAMES = frozenset(
         "compare_papers",
         "search_review_knowledge",
         "get_research_project",
+        "get_project_workspace",
         "record_research_decision",
+        "query_project_evidence",
+        "save_project_evidence",
         "get_review_status",
         "list_bookmarks",
         "remove_bookmark",
@@ -55,6 +58,8 @@ _REAL_TERMINALS = frozenset({"succeeded", "failed", "cancelled"})
 _MEANINGFUL_REQUESTS = frozenset(
     {
         "POST /api/search",
+        "POST /api/me/research-projects/{project_id}/workspace/query",
+        "PUT /api/me/research-projects/{project_id}/workspace",
         "POST /api/deep-review",
         "POST /api/bookmarks/from-paper",
         "DELETE /api/bookmarks/{bookmark_id}",
@@ -73,6 +78,8 @@ _MEANINGFUL_TOOLS = frozenset(
         "start_review",
         "compare_papers",
         "record_research_decision",
+        "query_project_evidence",
+        "save_project_evidence",
         "add_bookmark",
         "remove_bookmark",
         "create_curriculum",

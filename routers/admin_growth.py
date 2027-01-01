@@ -36,6 +36,8 @@ def _growth_stats(days: int) -> dict:
         (name, data.get("account_incarnation")): data
         for name, data in load_users().items() if data.get("role") != "admin"
     }
+    workspaces = _get_conversation_db().active_workspaces_by_owner(window["start"], window["end"])
+    active_projects = sum(count for owner, count in workspaces.items() if owner in accounts)
     activity: dict[tuple, dict[str, dict]] = defaultdict(dict)
     for row in _get_conversation_db().user_activity_days(window["end"]):
         owner = (row["username"], row["account_incarnation"])
@@ -105,6 +107,7 @@ def _growth_stats(days: int) -> dict:
                           "pending": pending, "rate": _ratio(returned, eligible)})
 
     return {
+        "active_evidence_projects": active_projects,
         "window": window, "totals": totals, "activation": activation,
         "retention": retention, "daily": list(daily.values()),
         "measurement": {
