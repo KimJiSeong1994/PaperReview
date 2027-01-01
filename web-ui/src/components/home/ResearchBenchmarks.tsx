@@ -26,7 +26,7 @@ export type Transfer = { id: string; threshold: string; title: string };
 type Props = {
   id: string; book: Notebook; dirty: boolean; bar: HTMLElement | null; rail: HTMLElement | null;
   onBusy: (v: boolean) => void; updated: (b: Notebook, feedback: string) => void;
-  logic?: (item: Benchmark) => void; parent: Transfer | null; openPlan: () => void;
+  initialId?: string; logic?: (item: Benchmark) => void; parent: Transfer | null; openPlan: () => void;
 };
 
 function available(mode: string, providers?: Providers) {
@@ -150,10 +150,10 @@ function initialPlan(parent: Transfer | null): BenchmarkPlan {
   };
 }
 
-export default function ResearchBenchmarks({ id, book, dirty, bar, rail, onBusy, updated, openPlan, parent, logic }: Props) {
+export default function ResearchBenchmarks({ id, book, dirty, bar, rail, onBusy, updated, openPlan, parent, logic, initialId }: Props) {
   const [providers, setProviders] = useState<Providers>();
   const [items, setItems] = useState<Benchmark[]>([]);
-  const [selected, setSelected] = useState<string | undefined>(parent ? '' : undefined);
+  const [selected, setSelected] = useState<string | undefined>(parent ? '' : initialId);
   const [files, setFiles] = useState<Partial<Record<'corpus' | 'queries', File>>>({});
   const [plan, setPlan] = useState(() => initialPlan(parent));
   const [preview, setPreview] = useState<{ input: Inputs; quote: Quote }>();

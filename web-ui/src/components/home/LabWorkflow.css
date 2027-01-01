@@ -1,0 +1,82 @@
+/* The project question and its checks are one continuous, private review. */
+.lab-workflow {
+  --wf-line: 1px solid var(--ws-line);
+  padding: 16px 0; border-bottom: var(--wf-line); font-size: 14px;
+  color: var(--ws-body); line-height: 1.7; font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.lab-workflow svg { flex: none; }
+.lab-workflow fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.lab-workflow :is(h3,h4,legend,.wf-goal) { color: var(--ws-ink); font-weight: 660; }
+.lab-workflow h3 { font-size: 19px; letter-spacing: -.035em; }
+.lab-workflow h4 { margin: 0 0 4px; font-size: 15px; }
+.lab-workflow .wf-caption { font-size: 13px; color: var(--ws-muted); }
+.lab-workflow .wf-toggle + .wf-caption { display: inline; margin-left: 16px; }
+.lab-page .lab-workflow button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 40px; padding: 6px 10px; color: var(--ws-accent); font-size: 13px; font-weight: 610;
+}
+.lab-page .lab-workflow button:enabled:hover { background: var(--lab-tint); }
+.lab-page .lab-workflow button.wf-toggle { padding-inline: 0; min-height: 44px; font-size: 16px; }
+.lab-page .lab-workflow .wf-toggle[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.lab-page .lab-workflow button.wf-primary { background: var(--ws-brand); color: white; padding: 10px 16px; font-size: 14px; }
+.lab-page .lab-workflow button.wf-primary:enabled:hover { background: color-mix(in srgb, var(--ws-brand) 88%, #15114b); }
+.lab-workflow .wf-goal, .wf-record { display: grid; gap: 6px; margin-block: 12px; }
+.lab-workflow :is(textarea,select,input:not([type=checkbox])) {
+  display: block; color: var(--ws-ink); background: var(--ws-paper); border: 1px solid var(--lab-rule);
+  border-radius: 8px; padding: 9px 12px; min-height: 42px; font: inherit; font-weight: 460; width: 100%; min-width: 0;
+}
+.lab-workflow textarea { resize: vertical; }
+.lab-workflow :is(select,input,textarea,summary,h3):focus-visible { outline: 2px solid var(--ws-accent); outline-offset: 2px; }
+.wf-scope, .wf-evidence, .wf-settings { display: grid; gap: 24px; grid-template-columns: repeat(2,minmax(0,1fr)); margin-block: 18px; }
+.lab-workflow legend { padding: 0; margin-bottom: 5px; }
+.wf-picks { max-height: 205px; overflow-y: auto; scrollbar-width: thin; }
+.wf-picks label, .wf-check { display: flex; align-items: center; cursor: pointer; gap: 10px; min-height: 44px; padding: 7px 5px; }
+.wf-picks label { border-top: var(--wf-line); }
+.wf-picks label:has(input:checked) { background: var(--lab-tint); }
+.lab-workflow input[type=checkbox] { width: 17px; height: 17px; margin: 0; accent-color: var(--ws-brand); flex: none; }
+.wf-picks small { color: var(--ws-muted); font-size: 13px; display: block; }
+.wf-picks b { color: var(--ws-accent); font-size: 13px; margin-left: auto; white-space: nowrap; }
+.wf-options { margin-block: 12px; border-block: var(--wf-line); }
+.wf-options summary { cursor: pointer; padding-block: 11px; color: var(--ws-accent); font-weight: 610; }
+.wf-settings { grid-template-columns: repeat(3,minmax(0,1fr)); margin-block: 3px; gap: 12px; }
+.wf-settings label { display: grid; gap: 4px; }
+.lab-workflow .wf-caption + .wf-primary, .lab-workflow .wf-actions { margin-top: 12px; }
+.lab-workflow [role=alert] { color: var(--ws-amber); }
+.wf-results { margin-top: 24px; padding-top: 22px; border-top: var(--wf-line); }
+.wf-results :is(ol,ul,dl,blockquote) { margin: 10px 0; padding: 0; }
+.wf-results li, .wf-results section { margin-block: 14px; }
+.wf-results ul { padding-left: 20px; }
+.wf-results .wf-steps li {
+  display: grid; grid-template-columns: 124px 60px minmax(0,1fr); gap: 5px;
+  margin: 0; padding-block: 9px; border-bottom: var(--wf-line);
+}
+.wf-steps li span { color: var(--ws-jade); font-weight: 610; }
+.wf-steps li[data-held=true] span { color: var(--ws-amber); }
+.wf-evidence article { min-width: 0; }
+.wf-evidence blockquote { padding-left: 13px; border-left: 2px solid var(--ws-accent); white-space: pre-wrap; }
+.wf-results dl > div { display: grid; grid-template-columns: 86px 1fr; gap: 12px; margin-block: 6px; }
+.wf-results dt { color: var(--ws-muted); }
+.wf-results dd { margin: 0; white-space: pre-line; }
+.wf-next { padding: 16px; background: var(--ws-soft); border-radius: 10px; }
+.wf-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 700px) {
+  .wf-scope, .wf-evidence, .wf-settings { grid-template-columns: minmax(0,1fr); gap: 14px; }
+  .lab-workflow .wf-toggle + .wf-caption { display: block; margin: 0; }
+  .lab-page .lab-workflow button { min-height: 44px; }
+  .lab-workflow :is(textarea,select,input:not([type=checkbox])) { font-size: 16px; }
+  .wf-results .wf-steps li { grid-template-columns: 1fr auto; }
+  .wf-steps li p { grid-column: 1 / -1; }
+  .wf-results dl > div { grid-template-columns: 70px minmax(0,1fr); }
+}
+.lab-workflow .wf-unverified { color: var(--ws-amber); font-size: 13px; font-weight: 620; }
+.lab-workflow .wf-trace summary { cursor: pointer; color: var(--ws-accent); padding-block: 10px; font-size: 13px; }
+.wf-results .wf-finding { padding-top: 14px; border-top: var(--wf-line); }
+.wf-results .wf-criteria { padding: 0; list-style: none; }
+.wf-results .wf-criteria li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: baseline;
+  margin: 0; padding: 6px 0; border-bottom: var(--wf-line);
+}
+.wf-criteria b { color: var(--ws-jade); font-weight: 600; }
+.wf-criteria [data-met=false] b { color: var(--ws-amber); }
+.wf-results h3 { scroll-margin-block-start: 80px; }

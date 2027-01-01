@@ -1,0 +1,83 @@
+/* The number and the plot occupy different columns. All runs share one zero. */
+.lc-sheet, .lc-design { container-type: inline-size; min-width: 0; font-variant-numeric: tabular-nums; }
+.lc-summary, .lc-tools, .lc-actions, .lc-judgment > div {
+  display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap;
+}
+.lc-summary, .lc-tools { justify-content: space-between; }
+.lc-summary { margin: 19px 0 14px; font-size: 13px; color: var(--ws-muted); }
+.lc-summary > div { display: flex; align-items: baseline; gap: 0 14px; flex-wrap: wrap; }
+.lc-summary > div span:first-child { flex-basis: 100%; }
+.lc-summary output { color: var(--ws-ink); font-size: 30px; letter-spacing: -.035em; line-height: 1.45; font-weight: 710; }
+.lc-summary label { display: grid; gap: 3px; }
+.lc-summary label > span { display: flex; align-items: center; gap: 6px; }
+.lab-trial .lc-summary input { width: 84px; text-align: right; padding-block: 6px; font-size: 16px; }
+.lc-judgment { padding: 9px 14px; background: var(--ws-soft); font-size: 13px; line-height: 1.85; }
+.lc-judgment strong { font-weight: 670; color: var(--ws-ink); }
+.lc-judgment > div { gap: 0 16px; }
+.lc-judgment > div + div { color: var(--ws-muted); }
+.lc-judgment [data-gap=true] { color: var(--ws-amber); }
+.lc-tools { margin: 6px 0; }
+.lc-tools label { font-size: 13px; color: var(--ws-muted); }
+.lab-trial .lc-tools select { margin-left: 8px; min-height: 36px; padding: 4px; }
+.lab-trial .lc-sheet table { table-layout: fixed; }
+.lab-trial .lc-sheet :is(th,td) { text-align: right; padding: 7px 10px; }
+.lab-trial .lc-sheet th:first-child { width: 11%; text-align: left; }
+.lc-sheet thead th:is(:nth-child(2),:nth-child(3)) { width: 21%; }
+.lc-sheet thead th:last-child { width: 16%; }
+.lab-trial .lc-sheet td input { width: 100%; min-width: 0; font-size: 16px; padding: 5px 9px; text-align: right; }
+.lab-trial .lc-sheet input[aria-invalid=true] { border-color: var(--ws-danger); }
+.lc-sheet small[role=alert] { display: block; margin-top: 3px; font-size: 12px; line-height: 1.4; font-weight: 520; }
+.lc-sheet td:last-child { white-space: nowrap; font-weight: 610; }
+.lc-sheet td[data-down=true] { color: var(--ws-amber); }
+.lc-sheet td[data-down=false] { color: var(--ws-jade); }
+.lc-sheet th.lc-plot > span { display: grid; grid-template-columns: 1fr auto 1fr; font-size: 12px; }
+.lc-sheet th.lc-plot > span > span:first-child { text-align: left; }
+.lab-trial .lc-sheet td.lc-plot { text-align: center; }
+.lc-plot > div { position: relative; height: 30px; }
+.lc-plot > div::before, .lc-plot i { position: absolute; left: 50%; }
+.lc-plot > div::before { content: ''; inset-block: 0; width: 1px; background: var(--lab-rule); }
+.lc-plot i { height: 9px; top: calc(50% - 4.5px); background: var(--ws-jade); }
+.lc-plot i[data-side=left] { right: 50%; left: auto; background: var(--ws-amber); }
+.lc-plot small { color: var(--ws-muted); }
+.lc-actions { margin: 8px 0 2px; gap: 3px; }
+.lc-actions button:last-child { margin-left: auto; }
+.lab-trial .lc-sheet .trial-caption { margin-top: 7px; }
+.lab-trial .lc-sheet :is(.lc-actions,.lc-tools) button, .lab-trial .lc-sheet > button {
+  border-color: transparent; color: var(--ws-accent); padding-inline: 6px;
+}
+.lab-trial .lc-sheet > button { color: var(--ws-muted); margin-top: 4px; }
+.lab-trial .lc-sheet > .trial-row { margin-top: 10px; }
+.lc-design > label { display: flex; align-items: flex-start; gap: 11px; padding: 14px 0; border-bottom: var(--home-line); font-weight: 450; cursor: pointer; }
+.lc-design b { display: block; color: var(--ws-ink); font-weight: 650; }
+.lc-design input { width: 18px; height: 18px; flex: none; margin: 3px 0; accent-color: var(--ws-brand); }
+.lc-design .trial-output { margin: 12px 0; }
+@container (max-width: 538px) {
+  .lc-sheet .lc-tools label { display: inline-flex; align-items: center; font-size: 12px; }
+  .lab-trial .lc-tools select { min-height: 44px; margin-left: 4px; font-size: 14px; }
+  .lc-sheet .lc-tools { gap: 4px; }
+  .lc-sheet th.lc-plot > span { display: block; text-align: center; }
+  .lc-sheet th.lc-plot > span > :not(:nth-child(2)) { display: none; }
+  .lc-sheet .lc-plot small { font-size: 11px; }
+  .lc-sheet td.lc-plot > div { height: 26px; }
+  .lc-sheet .lc-tools { margin-block: 1px; }
+  .lab-trial .lc-sheet :is(th,td) { padding: 6px 3px; font-size: 13px; }
+  .lab-trial .lc-sheet th:first-child { width: 12%; }
+  .lc-sheet thead th:is(:nth-child(2),:nth-child(3)) { width: 22%; }
+  .lc-sheet thead th:last-child { width: 24%; }
+  .lc-judgment { padding: 8px 10px; }
+  .lc-judgment > div { column-gap: 10px; }
+  .lc-summary { gap: 10px; }
+  .lc-summary > div { display: grid; }
+  .lc-summary output { font-size: 25px; }
+  .lab-trial .lc-summary input { width: 74px; }
+  .lab-trial .lc-sheet td input { min-height: 44px; padding-inline: 5px; }
+  .lab-trial .lc-sheet .lc-actions button { padding-inline: 4px; font-size: 12px; }
+}
+
+.lab-trial .lc-sheet input { scroll-margin-block: 88px; }
+.lab-trial .lc-sheet button.lc-jump { color: var(--ws-danger); text-decoration: underline; }
+@container (max-width: 346px) {
+  .lab-trial .lc-sheet thead th { padding-inline: 1px; font-size: 12px; }
+  .lab-trial .lc-sheet td:last-child { font-size: 12px; }
+  .lab-trial .lc-sheet .lc-tools button { padding-inline: 2px; font-size: 12px; }
+}

@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { analyzePair, blankExperiment } from '../utils/experimentMath';
 import { experimentLines } from '../utils/experimentPlan';
 import { api } from '../api/base';
+import ProjectWorkspace from '../components/home/ProjectWorkspace';
 import { ProjectOverview } from '../components/home/ResearchProjects';
 import { fetchMyDocuments } from '../api/documents';
 import { workspaceBody, type Notebook } from '../api/projectWorkspace';
@@ -56,6 +57,16 @@ describe('private project evidence', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(fetchMyDocuments).mockResolvedValue([]);
+  });
+
+  it('focuses the selected workspace destination after asynchronous loading', async () => {
+    const dialog = await open();
+    const button = await dialog.findByRole('button', { name: '자료와 질문' });
+    expect(button).toHaveFocus();
+    const notes = dialog.getByRole('button', { name: '근거 노트' });
+    notes.focus();
+    fireEvent.click(notes);
+    expect(notes).toHaveFocus();
   });
 
   it('opts in to local ranking separately from synthesis and explains fallback', async () => {
@@ -325,5 +336,43 @@ describe('research agent proposals', () => {
       minimum_gain: '1', max_null_drop: '1', max_latency_increase: '10',
     });
     expect(dialog.queryByText('승인하고 결과 기록')).toBeNull();
+  });
+});
+
+
+describe('trial plan transfer', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(fetchMyDocuments).mockResolvedValue([]);
+  });
+  function transfer() {
+    render(<MemoryRouter><ProjectWorkspace start={{ tab: 2 }} template={{ minimum: '2.25', repetitions: 4 }}
+      project={project} linked={[]} close={vi.fn()} /></MemoryRouter>);
+  }
+
+  it('retains the preview across a failed first read and requires a separate save', async () => {
+    vi.mocked(api.get).mockRejectedValueOnce(new Error()).mockResolvedValue({ data: initial });
+    transfer();
+    fireEvent.click(await screen.findByRole('button', { name: '다시 시도' }));
+    expect(await screen.findByText('실험 설계 가져오기')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '빈 설계에 가져오기' }));
+    expect(api.put).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '근거표 저장' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.put).mock.calls[0][1]).toMatchObject({
+      baseline: '제목만 검색', cards: [], document_ids: [],
+      experiment: { minimum_gain: '2.25', repetitions: 4, runs: [], source_keys: [] },
+    });
+    expect(vi.mocked(api.put).mock.calls[0][1]).not.toHaveProperty('decision');
+  });
+
+  it('refuses replacement of an existing hypothesis or design', async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: { ...initial, hypothesis: '기존 연구 가설' } });
+    transfer();
+    expect(await screen.findByText(/덮어쓸 수 없습니다/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: '빈 설계에 가져오기' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '기존 설계 열기' }));
+    expect(screen.getByRole('button', { name: '근거표 저장' })).toBeDisabled();
+    expect(api.put).not.toHaveBeenCalled();
   });
 });

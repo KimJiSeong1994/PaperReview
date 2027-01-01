@@ -446,6 +446,7 @@ _API_CAPABILITIES: list[str] = [
     "research_validation",
     "research_logic",
     "research_discovery",
+    "research_workflow",
 ]
 
 

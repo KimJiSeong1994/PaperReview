@@ -31,6 +31,18 @@ Use the full-height workspace for the home, conversations, public samples, the r
 
 The shared sidebar links directly to AI 연구실 at `/mypage?library=lab` on both desktop and mobile. Keep this destination behind the existing sign-in boundary. Preserve the user's active project in router state without putting its name, ID or questions in the URL. Without an existing selection, show the most recently updated project. An unavailable selection requires an explicit replacement. Start a new project using the shared editor. Opening one of the nine tools selects the corresponding workspace view without submitting a query or running an experiment.
 
+### AI Lab project and tool selection
+
+- Start with the current project and a concrete action. Give the project switch a visible name and a keyboard control. Keep project creation secondary unless the researcher has no projects. Make source linking open the active editor directly. Preserve the existing conflict, draft and delete safeguards.
+- A researcher reviewing a hypothesis needs to distinguish reading the original text from checking a logical implication. Group tools by research job. Show the required inputs in the detailed view. Offer a compact grid for small screens without losing those explanations.
+- Without projects, open an editable example notebook. With a project, make the same notebook available through 예제 열기. Use a narrow task index on desktop and an expandable, grouped tool menu on smaller screens. Do not fill empty states with disabled shortcuts, hero illustrations or colored feature cards. Let the data table, comparison axis, plain text and source quotations carry the hierarchy.
+- Preserve temporary edits only in the current document and login, including same-tab route changes. Clear them on explicit discard, account changes, refresh or logout. Never put drafts in browser storage or history state. Expose manual downloads. Example editing never writes to projects. Only the plan template can be reviewed for an empty project design and explicitly saved. Keep source excerpts, example measurements, decisions and pasted data out of that template. The conditional reasoning example is a truth table.
+- The current project shows its research question, conflicting observations and findings. Query saved experiment and judgment details only on request. Switching projects or returning from the editor invalidates the previous result.
+- Present paired data on one labeled, fixed zero-centered scale. Disclose out-of-range values, declines and missing comparison conditions next to arithmetic results. Explicitly distinguish statistical inference and never imply automatic adoption. Mark the threshold used for a copied prediction table and preserve user edits until replacement is confirmed.
+- Use the workspace theme tokens, ink text, fine rules and indigo selection. Reserve signed color cues for actual differences and counterexamples. Honor reduced motion and keyboard focus, and treat the analytics banner as occupied space.
+- The project header counts only explicit saved records and available completed reviews. Unknown or loading counts stay unreported. Do not fetch notebooks or infer PDF, experiment or approval status on the landing page. A shortcut may reopen a tool chosen for this project during this visit. No activity is persisted and no unsaved work is implied.
+- Verify first use, partial and failed data, stale selection, project changes, native dialogs, keyboard return, long titles, resize across the drawer breakpoint, both themes and a 320px viewport. Keep all nine direct tool entry points.
+
 The research library uses the existing /mypage route with library=history, saved or reviews. It is the only list of saved papers: moving topics and deleting happen there in a selection mode. /mypage with a bookmark or review is the reader; without either it goes to the saved list. A saved conversation reopens by id. Starting a new search from previous text requires an explicit send. A review link carries its session id and opens the matching bookmark or review. Pins are local to the account on this device. Tab-scoped reading positions apply only when the last question still matches.
 
 The address decides what is open in /curriculum. Without a course it is a catalogue; with one it shows the outline and papers, plus the paper detail once one is chosen. Below 1240px the detail replaces the papers, and below 860px the outline is a native module picker.
@@ -56,6 +68,10 @@ When the reader chooses to draft an experiment, preview the conditions before ed
 ### Research agent review and replay
 
 The fourth notebook task keeps proposals and approved work distinct. Reuse the evidence rail for new reviews, file-based evaluation and recent proposals. On narrow screens put the actions above the detail and collapse the archive. Keep the source pair and status beside the numeric result. Mark external model review as opt-in and explain which fields leave the server. Show file checks, overall and group accuracy, and p95 latency separately. Approval is explicit and preserves existing observations. A review may suggest an experiment even when a direct comparison is held.
+
+### Guided project research
+
+The inline research agent opens in a real project. Show the goal and explicitly selected evidence, with separate opt-ins for local semantic ranking, saved measurements and a completed benchmark. Lead the result with evidence locations and the next decision. Keep measured arithmetic, reported values and the formal benchmark check distinct. Put tool steps in a disclosure and show the actual fallback. Require separate review before pinning, staging a proposal and applying a design. Editing inputs invalidates previous actions. Preserve proposal and benchmark identities across handoff.
 
 ### Bounded routing experiments
 
