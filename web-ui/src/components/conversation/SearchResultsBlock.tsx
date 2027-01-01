@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { GraphResearchButton } from '../GraphResearch';
 import type { Paper, SearchResultsBlock as SearchResultsData } from '../../types';
 import { authorList, paperYear } from './conversationBlocks';
 
@@ -23,6 +24,7 @@ function SearchResultsBlock({ block, onSelect, onShowAll }: SearchResultsBlockPr
             상위 {PREVIEW_COUNT}편 {expanded ? '접기' : '펼치기'}
           </button>
         )}
+        <GraphResearchButton key={block.query_hash} />
         <button type="button" className="conv-results-more" onClick={onShowAll}>
           전체 {block.papers.length}편 보기 →
         </button>

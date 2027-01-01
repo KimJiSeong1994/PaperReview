@@ -8,6 +8,10 @@ from typing import Dict, List, Any, Optional
 import networkx as nx
 
 
+def _source_labels(item: dict) -> str:
+    return " ".join(f"[S{ref}]" for ref in item.get("source_refs", []))
+
+
 class LightContextBuilder:
     """검색 결과를 LLM 프롬프트용 컨텍스트로 변환"""
 
@@ -48,7 +52,7 @@ class LightContextBuilder:
         paper_ids = retrieval_result.get("paper_ids", [])
         if paper_ids and paper_graph:
             paper_section = self._build_paper_section(
-                paper_ids, paper_graph, max_paper_tokens
+                paper_ids, paper_graph, max_paper_tokens, retrieval_result.get("match_basis", {})
             )
             if paper_section:
                 sections.append(paper_section)
@@ -69,7 +73,7 @@ class LightContextBuilder:
             desc = entity.get("description", "")
             score = entity.get("match_score", 0)
 
-            line = f"- **{name}** [{etype}] (relevance: {score:.2f}): {desc}"
+            line = f"- {_source_labels(entity)} **{name}** [{etype}] (relevance: {score:.2f}): {desc}"
 
             if current_len + len(line) > max_tokens:
                 break
@@ -91,7 +95,7 @@ class LightContextBuilder:
             desc = rel.get("description", "")
             keywords = ", ".join(rel.get("keywords", []))
 
-            line = f"- {source} → {target}: {desc}"
+            line = f"- {_source_labels(rel)} {source} → {target}: {desc}"
             if keywords:
                 line += f" [themes: {keywords}]"
 
@@ -113,7 +117,7 @@ class LightContextBuilder:
             text = chunk.get("text", "")[:500]
             score = chunk.get("match_score", 0)
 
-            line = f"\n[Passage {i}] (relevance: {score:.2f})\n{text}"
+            line = f"\n[Passage {i}] {_source_labels(chunk)} (relevance: {score:.2f})\n{text}"
 
             if current_len + len(line) > max_tokens:
                 break
@@ -127,22 +131,24 @@ class LightContextBuilder:
         paper_ids: List[str],
         paper_graph: nx.MultiDiGraph,
         max_tokens: int,
+        matches: dict,
     ) -> str:
         """출처 논문 요약 섹션"""
         lines = ["## Source Papers"]
-        current_len = 0
 
-        for paper_id in paper_ids:
-            if paper_id not in paper_graph:
+        # Reserve room for every cited title before adding optional details.
+        per_paper = max_tokens // max(1, len(paper_ids))
+        for ref, paper_id in enumerate(paper_ids, 1):
+            if paper_id not in matches or paper_id not in paper_graph:
                 continue
 
             paper = paper_graph.nodes[paper_id]
             title = paper.get("title", paper_id)
-            authors = ", ".join(paper.get("authors", [])[:3])
-            year = paper.get("published_date", "")[:4]
-            abstract = paper.get("abstract", "")[:300]
+            authors = ", ".join(str(author) for author in (paper.get("authors") or [])[:3])
+            year = (paper.get("published_date") or "")[:4]
+            abstract = (paper.get("abstract") or "")[:300]
 
-            line = f"- **{title}**"
+            line = f"- [S{ref}] [{matches[paper_id]}] {title}"
             if authors:
                 line += f" ({authors}"
                 if year:
@@ -151,10 +157,7 @@ class LightContextBuilder:
             if abstract:
                 line += f"\n  {abstract}..."
 
-            if current_len + len(line) > max_tokens:
-                break
-            lines.append(line)
-            current_len += len(line)
+            lines.append(line[:per_paper])
 
         return "\n".join(lines) if len(lines) > 1 else ""
 
@@ -170,6 +173,7 @@ class LightContextBuilder:
                     "type": e.get("type", ""),
                     "description": e.get("description", ""),
                     "relevance": e.get("match_score", 0),
+                    "source_refs": e.get("source_refs", []),
                 }
                 for e in retrieval_result.get("entities", [])
             ],
@@ -179,6 +183,7 @@ class LightContextBuilder:
                     "target": r.get("target", ""),
                     "description": r.get("description", ""),
                     "keywords": r.get("keywords", []),
+                    "source_refs": r.get("source_refs", []),
                 }
                 for r in retrieval_result.get("relationships", [])
             ],

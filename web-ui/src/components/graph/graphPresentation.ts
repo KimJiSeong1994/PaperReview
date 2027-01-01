@@ -3,6 +3,33 @@ import type { GraphData, GraphEdge } from '../../types';
 export type GraphMode = 'landscape' | 'neighborhood' | 'path';
 export type GraphNodeLimit = 20 | 35 | 50;
 
+// Validate before the list and detail panes derive labels and neighbors, not
+// just at render time inside the graph's error boundary.
+export function isRenderableGraph(graph: GraphData): boolean {
+  const text = (value: unknown) => value == null || typeof value === 'string';
+  const words = (items: unknown) => items == null ||
+    (Array.isArray(items) && items.every(item => typeof item === 'string'));
+  if (!Array.isArray(graph?.nodes) || !Array.isArray(graph?.edges)) return false;
+  const ids = new Set<string>();
+  for (const node of graph.nodes) {
+    if (!node || typeof node.id !== 'string' || !node.id || ids.has(node.id) ||
+        !text(node.doc_id) || typeof node.title !== 'string' ||
+        !Number.isFinite(node.x) || !Number.isFinite(node.y) ||
+        !(text(node.year) || Number.isFinite(node.year)) ||
+        (node.citations != null && !Number.isFinite(node.citations)) ||
+        (node.community_id != null && !Number.isInteger(node.community_id)) ||
+        !text(node.community_label)) return false;
+    ids.add(node.id);
+  }
+  if (!graph.edges.every(edge => edge && ids.has(edge.source) && ids.has(edge.target) &&
+    (edge.weight == null || Number.isFinite(edge.weight)) && words(edge.shared_terms))) return false;
+  const meta = graph.meta;
+  return meta == null || (typeof meta === 'object' && !Array.isArray(meta) && text(meta.edge_label) &&
+    words(meta.common_terms) && (meta.communities == null || Array.isArray(meta.communities)) &&
+    (meta.edge_threshold == null || Number.isFinite(meta.edge_threshold)) &&
+    (meta.edge_total == null || Number.isInteger(meta.edge_total)));
+}
+
 export const graphEdgeKey = (source: string, target: string): string => (
   source < target ? `${source}--${target}` : `${target}--${source}`
 );

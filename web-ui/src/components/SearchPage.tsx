@@ -3,6 +3,8 @@ import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Sus
 import { useNavigate, useLocation } from 'react-router-dom';
 import PaperList from './PaperList';
 import DetailPanel from './DetailPanel';
+import LazyLoadErrorBoundary from './LazyLoadErrorBoundary';
+import { GraphResearchButton } from './GraphResearch';
 import SearchBar from './SearchBar';
 import {
   searchPapers,
@@ -19,7 +21,7 @@ import {
   generatePosterDirect,
 } from '../api/client';
 import type { Paper, GraphData } from '../types';
-import { rankedNeighbors } from './graph/graphPresentation';
+import { isRenderableGraph, rankedNeighbors } from './graph/graphPresentation';
 import HomeWorkspace from './home/HomeWorkspace';
 import { rememberRecentSearch } from './home/recentSearches';
 import { useDeepReview } from '../hooks/useDeepReview';
@@ -59,6 +61,21 @@ const posterPdfErrorMessage = (
     : `PDF 생성 실패: ${reason} — 잠시 후 다시 시도해 주세요.`;
 };
 
+
+// Only classify known transport signals. Error objects can carry credentials,
+// provider responses, and the submitted query, including when a proxy fails.
+function requestFailure(error: unknown) {
+  if (!error || typeof error !== 'object') return 'unknown';
+  const { name, code, message, response } = error as {
+    name?: unknown; code?: unknown; message?: unknown; response?: { status?: unknown };
+  };
+  if (name === 'AbortError' || name === 'CanceledError' || code === 'ERR_CANCELED') return 'cancelled';
+  if (response?.status === 401) return 'unauthorized';
+  if (response?.status === 503) return 'busy';
+  if (code === 'ECONNREFUSED' || code === 'ERR_NETWORK'
+    || (typeof message === 'string' && /Network Error|Failed to fetch/.test(message))) return 'network';
+  return 'unknown';
+}
 
 type SearchTiming = {
   prefix: string;
@@ -122,6 +139,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
   const [searchId, setSearchId] = useState<string>('');
   const [rankingVariant, setRankingVariant] = useState<string>('');
   const [graphData, setGraphData] = useState<GraphData | null>(null);
+  const [graphFailed, setGraphFailed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [enrichmentLoading, setEnrichmentLoading] = useState(false);
   const [publishedRequestId, setPublishedRequestId] = useState<number | null>(null);
@@ -212,6 +230,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
     setPapers([]);
     setSelectedPaper(null);
     setGraphData(null);
+    setGraphFailed(false);
     setQueryHash('');
     setSearchId('');
     setRankingVariant('');
@@ -279,7 +298,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
     if (!guidanceMessage || guidanceSticky) return;
     const timer = setTimeout(() => setGuidanceMessage(null), 8000);
     return () => clearTimeout(timer);
-  }, [guidanceMessage]);
+  }, [guidanceMessage, guidanceSticky]);
 
   // Keep render pure. Cancel work for the outgoing session at commit,
   // before a new user's UI can paint or a pending download can complete.
@@ -432,6 +451,45 @@ function SearchPage({ header }: { header?: ReactNode }) {
     graphAbortRef.current = null;
   };
 
+  const loadGraph = async (requestId: number, parent: AbortController, items: Paper[]) => {
+    if (isStaleSearch(requestId, parent)) return;
+    const controller = startGraphRequest(parent.signal);
+    const current = () => !isStaleSearch(requestId, parent) &&
+      !controller.signal.aborted && graphAbortRef.current === controller;
+    try {
+      const graph = await getGraphData(JSON.stringify(items), controller.signal);
+      if (!current()) return;
+      if (!isRenderableGraph(graph)) {
+        setGraphFailed(true);
+        return;
+      }
+      setGraphData(graph);
+      setGraphFailed(false);
+      const timing = getSearchTiming(requestId);
+      markSearchPhase(timing, 'graph-end');
+      measureSearchPhase(timing, 'submit-to-graph', 'submit', 'graph-end');
+    } catch (error) {
+      if (current()) {
+        setGraphFailed(true);
+        console.warn('Graph enrichment failed:', requestFailure(error));
+      }
+    } finally {
+      finishGraphRequest(controller);
+    }
+  };
+
+  const retryGraph = async () => {
+    const parent = searchAbortRef.current;
+    if (!parent || publishedRequestId === null || enrichmentLoading || graphAbortRef.current ||
+        isStaleSearch(publishedRequestId, parent)) return;
+    setEnrichmentLoading(true);
+    try {
+      await loadGraph(publishedRequestId, parent, papers);
+    } finally {
+      if (!isStaleSearch(publishedRequestId, parent)) setEnrichmentLoading(false);
+    }
+  };
+
   const enrichSearchResults = async (
     requestId: number,
     abortController: AbortController,
@@ -439,31 +497,6 @@ function SearchPage({ header }: { header?: ReactNode }) {
   ) => {
     if (isStaleSearch(requestId, abortController)) return;
     setEnrichmentLoading(true);
-
-    let latestGraphRequest = 0;
-    const applyGraphData = async (papersToGraph: Paper[]) => {
-      const graphRequest = ++latestGraphRequest;
-      const graphController = startGraphRequest(abortController.signal);
-      try {
-        const graph = await getGraphData(JSON.stringify(papersToGraph), graphController.signal);
-        if (
-          !isStaleSearch(requestId, abortController)
-          && !graphController.signal.aborted
-          && graphRequest === latestGraphRequest
-        ) {
-          setGraphData(graph);
-          const timing = getSearchTiming(requestId);
-          markSearchPhase(timing, 'graph-end');
-          measureSearchPhase(timing, 'submit-to-graph', 'submit', 'graph-end');
-        }
-      } catch (error) {
-        if (!isStaleSearch(requestId, abortController) && !graphController.signal.aborted) {
-          console.warn('Graph enrichment failed:', error);
-        }
-      } finally {
-        finishGraphRequest(graphController);
-      }
-    };
 
     const enrichReferences = async () => {
       // Reference enrichment is authenticated. Anonymous search must remain a
@@ -497,7 +530,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
             year: ref.year,
             abstract: ref.abstract || '',
             url: ref.url || '',
-            citations: ref.citations || 0,
+            citations: ref.citations,
             source: 'reference',
             parent_paper_title: ref.parent_paper_title,
           });
@@ -507,17 +540,17 @@ function SearchPage({ header }: { header?: ReactNode }) {
 
         const merged = [...basePapers, ...refPapers];
         setPapers(merged);
-        await applyGraphData(merged);
+        await loadGraph(requestId, abortController, merged);
       } catch (error) {
         if (!isStaleSearch(requestId, abortController)) {
-          console.warn('Reference enrichment failed:', error);
+          console.warn('Reference enrichment failed:', requestFailure(error));
         }
       }
     };
 
     try {
       await Promise.allSettled([
-        applyGraphData(basePapers),
+        loadGraph(requestId, abortController, basePapers),
         enrichReferences(),
       ]);
     } finally {
@@ -626,7 +659,8 @@ function SearchPage({ header }: { header?: ReactNode }) {
           arxiv: 'arXiv', connected_papers: 'Connected Papers', google_scholar: 'Google Scholar',
           openalex: 'OpenAlex', dblp: 'DBLP', openalex_korean: '국내 논문',
         };
-        const unavailable = Object.keys(results.metadata?.source_errors ?? {}).map(key => labels[key] ?? key);
+        const unavailable = Object.keys(results.metadata?.source_errors ?? {})
+          .filter(key => Object.hasOwn(labels, key)).map(key => labels[key]);
         const detail = unavailable.length ? ` (${unavailable.join(', ')})` : '';
         const freshness = results.metadata?.effective_filters?.sort_by === 'submittedDate'
           ? ' 최신 논문이 누락될 수 있습니다.' : '';
@@ -637,23 +671,19 @@ function SearchPage({ header }: { header?: ReactNode }) {
       const allPapers: Paper[] = [];
 
       Object.entries(results.results).forEach(([source, sourcePapers]) => {
-        sourcePapers.forEach((paper: any) => {
+        sourcePapers.forEach(paper => {
           const title = paper.title || 'Untitled';
-          const doc_id = hashString(title);
 
           allPapers.push({
-            doc_id,
+            ...paper,
+            doc_id: paper.doc_id || hashString(title),
             title,
             authors: paper.authors || [],
             year: paper.year || paper.published,
             journal: paper.journal || paper.publication || paper.venue || '',
             abstract: paper.abstract || '',
             url: paper.url || paper.paper_url,
-            pdf_url: paper.pdf_url,
-            doi: paper.doi,
-            citations: paper.citations || 0,
-            source: source,
-            ...paper,
+            source: paper.source || source,
           });
         });
       });
@@ -669,6 +699,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
 
       setPapers(allPapers);
       setGraphData(null);
+      setGraphFailed(false);
       setPublishedRequestId(requestId);
       trackSearchEvent(searchQuery, allPapers.length > 0 ? 'success' : 'empty', allPapers.length, source,
         { searchId: impressionId, rankingVariant: variant });
@@ -682,36 +713,32 @@ function SearchPage({ header }: { header?: ReactNode }) {
         setSelectedPapersForReview(new Set());
         finishEnrichmentTiming(requestId, abortController);
       }
-    } catch (error: any) {
+    } catch (error) {
       clearTimeout(loadingTimer);
       markSearchPhase(timing, 'api-end');
       measureSearchPhase(timing, 'api', 'api-start', 'api-end');
 
-      if (error?.name === 'CanceledError' || error?.code === 'ERR_CANCELED') {
-        cleanupSearchTiming(requestId);
-        return;
-      }
       if (isStaleSearch(requestId, abortController)) {
         cleanupSearchTiming(requestId);
         return;
       }
-
-      console.error('Search error:', error);
-
-      let errorMessage = '알 수 없는 오류가 발생했습니다.';
-
-      if (error.code === 'ECONNREFUSED' || error.message?.includes('Network Error') || error.message?.includes('Failed to fetch')) {
-        errorMessage = '백엔드 서버에 연결할 수 없습니다. 서버가 실행 중인지 확인하세요.';
-      } else if (error.response?.status === 503) {
-        errorMessage = '검색 서비스가 현재 요청을 처리할 수 없습니다(503). 잠시 후 다시 시도해주세요.';
-      } else if (typeof error.response?.data?.detail === 'string') {
-        errorMessage = error.response.data.detail;
-      } else if (error.message) {
-        errorMessage = error.message;
+      const failure = requestFailure(error);
+      if (failure === 'cancelled') {
+        // The delayed loading state may already have published this query.
+        setQuery(query);
+        cleanupSearchTiming(requestId);
+        return;
       }
 
+      if (failure === 'unauthorized') setShowLoginModal(true);
+      const errorMessage = {
+        network: '검색 서버에 연결할 수 없습니다. 인터넷 연결을 확인해 주세요.',
+        unauthorized: '로그인이 만료되었습니다. 다시 로그인해 주세요.',
+        busy: '검색 서비스가 현재 요청을 처리할 수 없습니다(503). 잠시 후 다시 시도해 주세요.',
+        unknown: '잠시 후 다시 시도해 주세요.',
+      }[failure];
       setGuidanceSticky(true);
-      setGuidanceMessage(`검색 중 오류가 발생했습니다: ${errorMessage}`);
+      setGuidanceMessage(`검색 중 오류가 발생했습니다. ${errorMessage}`);
 
       setPapers([]);
       setGraphData(null);
@@ -748,19 +775,23 @@ function SearchPage({ header }: { header?: ReactNode }) {
       trackConversationStart(blog ?? 'home');
       navigate(`/c/${created.id}`, { state: { run: true } });
     } catch (error) {
-      if ((error as { response?: { status: number } }).response?.status === 401) {
+      const failure = requestFailure(error);
+      if (failure === 'unauthorized' || failure === 'cancelled') {
         restoreDraft();
         return;
       }
       if (openingRef.current !== attempt) return;
       if (reference) {
         restoreDraft();
-        const detail = reference.kind === 'document' && (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+        const missingDocument = reference.kind === 'document'
+          && (error as { response?: { status?: unknown } } | null)?.response?.status === 404;
         setGuidanceSticky(true);
-        setGuidanceMessage(typeof detail === 'string' ? detail : '선택한 자료로 대화를 시작하지 못했어요. 자료를 다시 확인해 주세요.');
+        setGuidanceMessage(missingDocument
+          ? 'PDF 본문의 보관 기간(30일)이 지났거나 삭제됐어요. PDF를 다시 열어 주세요.'
+          : '선택한 자료로 대화를 시작하지 못했어요. 자료를 다시 확인해 주세요.');
         return;
       }
-      // ponytail: any create failure falls back to the classic results page, so the home never dead-ends.
+      // Plain public questions can still use the classic results page.
       handleSearch(trimmed, 'home');
     } finally {
       if (openingRef.current === attempt) {
@@ -835,13 +866,14 @@ function SearchPage({ header }: { header?: ReactNode }) {
       trackBookmarkSave();
       setBookmarkSaved(true);
       setTimeout(() => setBookmarkSaved(false), 3000);
-    } catch (error: any) {
-      if (error.response?.status === 401) {
+    } catch (error) {
+      const failure = requestFailure(error);
+      if (failure === 'cancelled') return;
+      if (failure === 'unauthorized') {
         setShowLoginModal(true);
         return;
       }
-      console.error('Bookmark save error:', error);
-      setGuidanceMessage(`북마크 저장 실패: ${error.message || error}`);
+      setGuidanceMessage('북마크를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.');
     }
   };
 
@@ -968,7 +1000,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
       } catch (err: unknown) {
         const posterError = classifyPosterError(err);
         trackPosterGenerateFail(posterError.status);
-        console.error('Poster generation failed:', err);
+        console.error('Poster generation failed:', requestFailure(err));
         setGuidanceMessage(`포스터 생성 중 오류: ${posterError.error || '알 수 없는 오류'}`);
       } finally {
         setPosterLoading(false);
@@ -1031,7 +1063,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
           await new Promise(resolve => setTimeout(resolve, 500));
         }
       } catch (error) {
-        console.error(`Failed to download PDF for paper: ${paper.title}`, error);
+        console.error('PDF download failed:', requestFailure(error));
       }
     }
 
@@ -1059,10 +1091,15 @@ function SearchPage({ header }: { header?: ReactNode }) {
       });
 
       startReviewHook(response.session_id);
-    } catch (error: any) {
-      console.error('Deep review error:', error);
-      setGuidanceMessage(`Failed to start deep research: ${error.message || error}`);
+    } catch (error) {
       setShowReport(false);
+      const failure = requestFailure(error);
+      if (failure === 'cancelled') return;
+      if (failure === 'unauthorized') {
+        setShowLoginModal(true);
+        return;
+      }
+      setGuidanceMessage('리뷰를 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.');
     }
   };
 
@@ -1188,7 +1225,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
         <div className="results-view">
           <div className="search-bar-fixed">
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center', width: '100%', position: 'relative' }}>
-              <div style={{ flex: 1 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
                 <SearchBar
                   key={attemptedQuery}
                   initialQuery={attemptedQuery}
@@ -1313,9 +1350,11 @@ function SearchPage({ header }: { header?: ReactNode }) {
           <div className="results-workspace-toolbar" aria-label="검색 결과 보기 설정">
             <div className="results-context">
               <strong>{papers.length}편의 논문 관계</strong>
-              <span>{enrichmentLoading ? '관계를 확장하는 중' : '그래프 준비 완료'}</span>
+              <span>{enrichmentLoading ? '관계를 확장하는 중' : graphFailed ? '관계 조회 미완료'
+                : graphData?.nodes.length ? '관계 데이터 수신' : '표시할 그래프 없음'}</span>
             </div>
             <div className="results-panel-actions">
+              <GraphResearchButton key={publishedRequestId} query={query} />
               <button
                 type="button"
                 className={showResultsPanel ? 'active' : ''}
@@ -1359,10 +1398,19 @@ function SearchPage({ header }: { header?: ReactNode }) {
             <div className="center-panel">
               <div className="pane-title graph-pane-title">
                 <span>논문 관계 그래프</span>
-                <span className="graph-pane-caption">노드를 선택하면 가까운 연구가 함께 강조됩니다</span>
+                {!!graphData?.nodes.length &&
+                  <span className="graph-pane-caption">노드를 선택하면 가까운 연구가 함께 강조됩니다</span>}
               </div>
-              {graphData ? (
-                <Suspense fallback={<div className="app-loading">Loading graph...</div>}>
+              {graphFailed && !enrichmentLoading && papers.length > 0 && (
+                <div role="alert" className={graphData?.nodes.length ? 'graph-partial' : 'chart-message'}>
+                  <p>{graphData?.nodes.length ? '추가 논문의 관계를 확인하지 못했습니다.' : '논문 관계를 불러오지 못했습니다. 목록은 계속 읽을 수 있습니다.'}</p>
+                  <button type="button" onClick={() => void retryGraph()}>그래프 데이터 다시 받기</button>
+                </div>
+              )}
+              {graphData?.nodes.length ? (
+                <LazyLoadErrorBoundary key={publishedRequestId}
+                  fallback={<p className="chart-message" role="alert">그래프를 표시할 수 없습니다. 논문 목록에서 자료를 확인하세요.</p>}>
+                <Suspense fallback={<div role="status" className="chart-message">그래프를 불러오는 중입니다.</div>}>
                   <GraphViewComponent
                     key={queryHash || query}
                     graphData={graphData}
@@ -1372,8 +1420,11 @@ function SearchPage({ header }: { header?: ReactNode }) {
                     onNodeClick={handleNodeClickWithHighlight}
                   />
                 </Suspense>
+                </LazyLoadErrorBoundary>
               ) : enrichmentLoading ? (
-                <div className="app-loading">Loading graph...</div>
+                <div role="status" className="app-loading">논문 관계를 조회하는 중입니다.</div>
+              ) : graphData && !graphFailed ? (
+                <p className="chart-message" role="status">그래프 데이터가 없습니다.</p>
               ) : null}
             </div>
 

@@ -83,6 +83,19 @@ The six destinations in `web-ui/src/components/AdminPage.tsx` share a grouped, c
 
 Lead with research activity, data coverage and links to the exact affected section. Keep browser events, account activity, references matched by ID and live model evaluations separate. An empty denominator is unknown. A failed request needs its own retry, and earlier filters must not label an old report. The admin never needs the contents of an individual conversation or a private project to interpret these metrics.
 
+## Public graph research
+
+Applies to `web-ui/src/components/GraphResearch.tsx`, `GraphResearch.css` and the KCI section of the paper detail. The 360px and 1300px evidence views showed that the open composer pushed the held decision and second paper below the fold. Use the existing modal hook, theme colors and reading styles described in **Research workspace**, **Visual language** and **Accessibility**.
+
+- Ask for one public question with the transfer notice and an explicit send button. Keep the conversation private. Switching between a draft and the last submitted result never makes a request. Show the question tied to the result, even if a different draft is pending.
+- Keep edit and close in the header while the reader scrolls. At desktop widths, place the question and observed steps beside the evidence. On phones, put the decision and first passage near the top, with the trace available on demand. Support 320px wide and short landscape screens.
+- Returning from an edit or failed submission restores filters, expanded passages and reading positions. A successful new query resets them. Discard previous results and pending requests when the active account changes.
+- Keep the selected paper and result list usable when graph data, chart loading or rendering fails. Offer a retry for the failed operation without repeating the search. An empty graph does not require a chart runtime.
+- Distinguish withheld answers, cited excerpts, papers under consideration, missing sources and partial searches in Korean text. Use amber for review cues, indigo for actions and a quiet neutral reading surface. A cue in an abstract cannot establish an experimental outcome.
+- Preserve original rank references when changing order or filtering. Give each quotation one location on screen. Expanding it reveals the exact highlighted passage in context, its Unicode position and any index route. Opening context or selecting a view must not send the question again.
+- Group KCI papers by direct and indirect connections. Keep the direction and DOI matching limits explicit. Show a readable title before machine identifiers, preserve each original directed edge and disclose truncation.
+- Exercise keyboard return, cancellation, request errors, long Korean and English text, results without citations, mixed evidence and dark and light themes with synthetic responses.
+
 ## Paper relationships
 
 Open the answer’s cited papers in mention order before related work. Keep their original rank numbers even in filtered lists. Show partial results on the artifact and use the graph preview only when a cited paper has visible links. When there is no overlap, retain the evidence list and explain how to open the separate graph. A citation opens that paper’s detail even if it has no edges. Export only the bibliography by default, with no questions, notes or automatic publishing.

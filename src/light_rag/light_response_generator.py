@@ -8,6 +8,7 @@ Light Response Generator - LightRAG 전체 파이프라인 오케스트레이터
 의 전체 파이프라인을 관리한다.
 """
 import os
+import re
 import networkx as nx
 from typing import Dict, Any, Optional
 from dotenv import load_dotenv
@@ -19,6 +20,7 @@ from .kg_storage import KGStorage
 from .keyword_extractor import KeywordExtractor
 from .light_retriever import LightRetriever
 from .light_context_builder import LightContextBuilder
+from .paper_identity import PaperSourceIndex
 from src.utils.openai_responses_compat import create_chat_completion
 
 try:
@@ -48,7 +50,7 @@ If the context is insufficient to fully answer the query, acknowledge the limita
 1. Provide a direct, comprehensive answer to the query
 2. Reference specific entities (methods, datasets, concepts) from the context
 3. Explain relationships between entities when relevant
-4. Mention source papers to support key claims
+4. Include at least one listed source marker such as [S1] and use only markers linked to the supporting passages. A text match does not identify an exact paper edition or verify a claim.
 5. Note any gaps or limitations in the available information
 
 Answer:"""
@@ -75,6 +77,7 @@ Answer:"""
         self.keyword_extractor = KeywordExtractor()
         self.retriever = LightRetriever(kg, paper_graph, self.storage)
         self.context_builder = LightContextBuilder()
+        self.source_index = PaperSourceIndex(paper_graph, self.storage.chunk_kv)
 
     def generate(
         self,
@@ -100,13 +103,32 @@ Answer:"""
 
         # 3. 컨텍스트 조립
         logger.info("  [3/4] Building context...")
+        retrieval_result = self.source_index.align(retrieval_result)
         context = self.context_builder.build_context(
             retrieval_result, query, self.paper_graph
         )
 
         # 4. LLM 응답 생성
         logger.info("  [4/4] Generating response...")
-        answer = self._generate_llm_response(context, query, temperature)
+        papers = self._get_source_papers(
+            retrieval_result["paper_ids"], matches=retrieval_result["match_basis"]
+        )
+        if not papers:
+            answer_status = "insufficient_evidence"
+            answer = "출처를 확인할 수 있는 근거를 찾지 못해 답변을 보류합니다."
+        else:
+            answer = self._generate_llm_response(context, query, temperature)
+            # This checks the citation namespace, not semantic entailment.
+            markers = set(re.findall(r"\[S[^\]\n]*\]", answer or ""))
+            allowed = {f"[S{p['ref']}]" for p in papers}
+            if answer is None:
+                answer_status = "unavailable"
+                answer = "답변 생성 서비스를 사용할 수 없습니다."
+            elif not markers or not markers <= allowed:
+                answer_status = "unverifiable_citations"
+                answer = "생성된 답변의 출처 번호를 확인할 수 없어 답변을 보류합니다."
+            else:
+                answer_status = "generated"
 
         # 결과 조립
         structured_context = self.context_builder.build_structured_context(
@@ -115,6 +137,7 @@ Answer:"""
 
         return {
             "answer": answer,
+            "answer_status": answer_status,
             "query": query,
             "mode": mode,
             "keywords": keywords,
@@ -122,8 +145,9 @@ Answer:"""
                 "entities": structured_context["entities"][:10],
                 "relationships": structured_context["relationships"][:10],
                 "paper_count": structured_context["paper_count"],
+                "source_resolution": retrieval_result["source_resolution"],
             },
-            "source_papers": self._get_source_papers(retrieval_result.get("paper_ids", [])),
+            "source_papers": papers,
             "statistics": {
                 "entities_found": len(retrieval_result.get("entities", [])),
                 "relationships_found": len(retrieval_result.get("relationships", [])),
@@ -136,7 +160,7 @@ Answer:"""
 
     def _generate_llm_response(
         self, context: str, query: str, temperature: float = 0.7
-    ) -> str:
+    ) -> Optional[str]:
         """LLM 응답 생성"""
         prompt = self.RESPONSE_PROMPT.format(context=context, query=query)
 
@@ -149,22 +173,35 @@ Answer:"""
                 ],
                 temperature=temperature,
             )
-            return response.choices[0].message.content
-        except Exception as e:
-            return f"Error generating response: {str(e)}"
+            return response.choices[0].message.content or ""
+        except Exception:
+            logger.warning("LightRAG synthesis unavailable")
+            return None
 
-    def _get_source_papers(self, paper_ids: list) -> list:
+    def _get_source_papers(self, paper_ids: list, *, matches: Optional[dict] = None) -> list:
         """출처 논문 정보 수집"""
         papers = []
         if not self.paper_graph:
             return papers
 
-        for pid in paper_ids[:15]:
+        if matches is None:
+            matches = {}
+            for key in paper_ids[:15]:
+                match = self.source_index.resolve(key)
+                if match.status == "matched":
+                    matches[match.node_id] = match.basis
+
+        for ref, (pid, basis) in enumerate(matches.items(), 1):
             if pid in self.paper_graph:
                 paper = self.paper_graph.nodes[pid]
                 papers.append({
+                    "ref": ref,
+                    "paper_id": pid,
+                    "match_basis": basis,
+                    "doi": paper.get("doi", ""),
+                    "arxiv_id": paper.get("arxiv_id", ""),
                     "title": paper.get("title", pid),
-                    "authors": paper.get("authors", [])[:5],
+                    "authors": (paper.get("authors") or [])[:5],
                     "published_date": paper.get("published_date", ""),
                     "url": paper.get("url", ""),
                     "source": paper.get("source", ""),

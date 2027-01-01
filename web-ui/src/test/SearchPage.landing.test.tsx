@@ -211,18 +211,34 @@ describe('homepage landing content', () => {
     expect(vi.mocked(searchPapers).mock.calls[0][0]).toMatchObject({ query: '그래프 신경망' });
   });
 
-  it.each([
-    ['document', '보관 기간(30일)이 지났어요.', '보관 기간(30일)이 지났어요.'],
-    ['bookmark', 'Bookmark not found', '선택한 자료로 대화를 시작하지 못했어요. 자료를 다시 확인해 주세요.'],
-  ])('explains a lost %s and never searches for its question instead', async (kind, detail, message) => {
+  it('does not start a fallback search when conversation creation was cancelled', async () => {
     authState.isAuthenticated = true;
-    vi.mocked(createConversation).mockRejectedValueOnce({ response: { status: 404, data: { detail } } });
+    vi.mocked(createConversation).mockRejectedValueOnce({ name: 'AbortError' });
+    renderHome();
+    const box = screen.getByRole('textbox', { name: '논문 검색' });
+    await act(async () => {
+      fireEvent.change(box, { target: { value: '취소한 요청' } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+    });
+    expect(createConversation).toHaveBeenCalledWith('취소한 요청');
+    expect(searchPapers).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['document', 404, 'PDF 본문의 보관 기간(30일)이 지났거나 삭제됐어요. PDF를 다시 열어 주세요.'],
+    ['document', 500, '선택한 자료로 대화를 시작하지 못했어요. 자료를 다시 확인해 주세요.'],
+    ['bookmark', 404, '선택한 자료로 대화를 시작하지 못했어요. 자료를 다시 확인해 주세요.'],
+    ['review', null, '선택한 자료로 대화를 시작하지 못했어요. 자료를 다시 확인해 주세요.'],
+  ])('explains a lost %s (%s) and never searches for its question instead', async (kind, status, message) => {
+    authState.isAuthenticated = true;
+    vi.mocked(createConversation).mockRejectedValueOnce(status && { response: { status, data: { detail: 'private diagnostic' } } });
     render(routes({ researchDraft: '핵심은?', researchRef: { kind, id: 'x', title: '자료' } }));
     await act(async () => {
       fireEvent.keyDown(screen.getByRole('textbox', { name: '논문 검색' }), { key: 'Enter' });
     });
     expect(createConversation).toHaveBeenCalledWith('핵심은?', { kind, id: 'x', title: '자료' });
     expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.queryByText(/private diagnostic/)).toBeNull();
     expect(searchPapers).not.toHaveBeenCalled();
   });
 

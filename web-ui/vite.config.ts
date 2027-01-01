@@ -22,12 +22,17 @@ export default defineConfig({
     manifest: 'series-manifest.json',
     rollupOptions: {
       output: {
-        manualChunks: {
-          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
-          'vendor-pdf': ['react-pdf', 'pdfjs-dist'],
-          'vendor-sigma': ['sigma', '@react-sigma/core', 'graphology'],
-          'vendor-plotly': ['plotly.js-basic-dist-min', 'react-plotly.js'],
-          'vendor-markdown': ['react-markdown', 'remark-gfm'],
+        manualChunks(id) {
+          // Keep the JSX and interop helpers out of optional feature chunks.
+          // An implicit JSX dependency otherwise preloads Markdown on every route.
+          if (id.includes('commonjsHelpers.js')) return 'vendor-react'
+          const dependency = id.split('/node_modules/').pop()
+          if (!dependency || dependency === id) return
+          if (/^(react|react-dom|scheduler|react-router|react-router-dom)\//.test(dependency)) return 'vendor-react'
+          if (/^(react-pdf|pdfjs-dist)\//.test(dependency)) return 'vendor-pdf'
+          if (/^(sigma|@react-sigma|graphology)\//.test(dependency)) return 'vendor-sigma'
+          if (/^(rehype-katex|remark-math|katex)\//.test(dependency) && !dependency.endsWith('.css')) return 'vendor-math'
+          if (/^(react-markdown|remark-gfm)\//.test(dependency)) return 'vendor-markdown'
         },
       },
     },

@@ -20,6 +20,7 @@ load_dotenv()
 from .entity_extractor import EntityExtractor
 from src.utils.model_defaults import DEFAULT_EMBEDDING_MODEL
 from .kg_storage import KGStorage
+from .paper_identity import paper_text, source_facts
 
 try:
     from openai import OpenAI
@@ -213,9 +214,20 @@ class KnowledgeGraphBuilder:
     def _create_chunks(self, papers: List[Dict[str, Any]]):
         """논문 텍스트를 청크로 분할하여 저장"""
         for paper in papers:
-            paper_id = paper.get("title", "unknown")[:100].lower().strip().replace(" ", "_")
+            paper_id = EntityExtractor._get_paper_id(paper)
+            facts = source_facts(paper)
             text = self._get_paper_text(paper)
             chunks = EntityExtractor.chunk_text(text, chunk_size=1200, overlap=100)
+
+            first = self.storage.chunk_kv.get(f"{paper_id}__chunk_0")
+            if first is not None:
+                if first.get("source_facts") != facts or any(
+                    self.storage.chunk_kv.get(f"{paper_id}__chunk_{i}", {}).get("text") != chunk
+                    for i, chunk in enumerate(chunks)
+                ) or f"{paper_id}__chunk_{len(chunks)}" in self.storage.chunk_kv:
+                    # The same graph key must not silently replace another edition.
+                    first["source_conflict"] = True
+                continue
 
             for i, chunk in enumerate(chunks):
                 chunk_id = f"{paper_id}__chunk_{i}"
@@ -223,6 +235,7 @@ class KnowledgeGraphBuilder:
                     "text": chunk,
                     "paper_id": paper_id,
                     "chunk_index": i,
+                    **({"source_facts": facts} if i == 0 else {}),
                 })
 
     def _build_embeddings(self):
@@ -293,14 +306,7 @@ class KnowledgeGraphBuilder:
     @staticmethod
     def _get_paper_text(paper: Dict[str, Any]) -> str:
         """논문에서 텍스트 추출"""
-        parts = []
-        if paper.get("title"):
-            parts.append(paper["title"])
-        if paper.get("abstract"):
-            parts.append(paper["abstract"])
-        if paper.get("full_text"):
-            parts.append(paper["full_text"][:5000])
-        return "\n\n".join(parts)
+        return paper_text(paper)
 
     # ─── Persistence ───
 
