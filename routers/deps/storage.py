@@ -19,6 +19,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict
 
+from src.storage.papers_json import papers_lock
+
 DATA_DIR = Path(os.getenv("DATA_DIR", "data"))
 
 logger = logging.getLogger(__name__)
@@ -277,7 +279,7 @@ _users_lock = threading.Lock()
 
 # ── Papers file helpers (unchanged — still JSON-based) ────────────────
 PAPERS_FILE = DATA_DIR / "raw" / "papers.json"
-_papers_lock = threading.Lock()
+_papers_lock = papers_lock  # shared with SearchAgent, which rewrites the same file
 
 # ── SQLite DB singletons (keyed by resolved db_path for test isolation) ──
 _bookmark_dbs: Dict[str, Any] = {}

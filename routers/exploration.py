@@ -6,6 +6,7 @@ Citation Tree Explorer endpoints:
 """
 
 import logging
+import re
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -14,6 +15,7 @@ from starlette.requests import Request
 from .deps import get_current_user, get_optional_user, limiter, load_bookmarks, modify_bookmarks
 from .exploration_service import generate_citation_tree
 from src.collector.paper.semantic_scholar_client import SemanticScholarClient
+from src.utils.paper_utils import normalize_doi, normalize_title
 
 logger = logging.getLogger(__name__)
 
@@ -117,7 +119,9 @@ async def delete_citation_tree(bookmark_id: str, username: str = Depends(get_cur
 # ── Semantic Scholar Reader URL ──────────────────────────────────────
 
 @router.get("/s2/reader-url")
-async def get_s2_reader_url(
+@limiter.limit("20/minute")
+def get_s2_reader_url(
+    request: Request,
     title: str = "",
     doi: str = "",
     arxiv_id: str = "",
@@ -127,6 +131,9 @@ async def get_s2_reader_url(
 
     Returns the reader URL (https://www.semanticscholar.org/reader/{paperId})
     if the paper is found on Semantic Scholar.
+
+    Plain ``def``: the client is synchronous and sleeps between retries, so as
+    a coroutine it froze every other request, including the viewer's own PDF.
     """
     if not title and not doi and not arxiv_id:
         raise HTTPException(status_code=400, detail="At least one of title, doi, or arxiv_id is required")
@@ -142,28 +149,31 @@ async def get_s2_reader_url(
             return {"reader_url": None, "paper_id": None, "pdf_url": None}
 
         paper_id = resolved["paperId"]
-        reader_url = f"https://www.semanticscholar.org/reader/{paper_id}"
+        resp = s2_client.request_with_retry(
+            f"https://api.semanticscholar.org/graph/v1/paper/{paper_id}",
+            params={"fields": "title,openAccessPdf,externalIds"},
+            timeout=15,
+        )
+        data = resp.json()
+        ids = data.get("externalIds") or {}
+        s2_arxiv = ids.get("ArXiv")
+        same_id = (doi and normalize_doi(ids.get("DOI") or "") == normalize_doi(doi)) or (
+            arxiv_id and s2_arxiv and re.sub(r"^arxiv:\s*|v\d+$", "", arxiv_id.strip(), flags=re.I) == s2_arxiv
+        )
+        # The lookup falls back to the nearest title hit, which may be another paper.
+        if title and not same_id and normalize_title(data.get("title") or "") != normalize_title(title):
+            return {"reader_url": None, "paper_id": None, "pdf_url": None}
 
-        # Fetch openAccessPdf and externalIds to provide PDF URL
-        pdf_url = None
-        try:
-            base_url = "https://api.semanticscholar.org/graph/v1"
-            resp = s2_client.request_with_retry(
-                f"{base_url}/paper/{paper_id}",
-                params={"fields": "openAccessPdf,externalIds"},
-                timeout=15,
-            )
-            data = resp.json()
-            oa_pdf = data.get("openAccessPdf") or {}
-            pdf_url = oa_pdf.get("url") or None
-            if not pdf_url:
-                ext_ids = data.get("externalIds") or {}
-                s2_arxiv = ext_ids.get("ArXiv")
-                if s2_arxiv:
-                    pdf_url = f"https://arxiv.org/pdf/{s2_arxiv.split('v')[0]}.pdf"
-        except Exception as e:
-            logger.debug("S2 PDF lookup failed for %s: %s", paper_id, e)
-
-        return {"reader_url": reader_url, "paper_id": paper_id, "pdf_url": pdf_url}
+        pdf_url = (data.get("openAccessPdf") or {}).get("url") or None
+        if not pdf_url and s2_arxiv:
+            pdf_url = f"https://arxiv.org/pdf/{s2_arxiv}.pdf"
+        return {
+            "reader_url": f"https://www.semanticscholar.org/reader/{paper_id}",
+            "paper_id": paper_id,
+            "pdf_url": pdf_url,
+        }
+    except Exception as e:
+        logger.debug("S2 reader lookup failed for %s: %s", title[:50], e)
+        return {"reader_url": None, "paper_id": None, "pdf_url": None}
     finally:
         s2_client.close()

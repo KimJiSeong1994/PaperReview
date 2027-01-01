@@ -18,6 +18,7 @@ import logging
 import math
 import os
 import re
+import threading
 import traceback
 from collections import Counter
 from typing import Any, Dict, List, Optional
@@ -524,9 +525,26 @@ def _annotate_graph_explanations(
 
 # ── Endpoints ──────────────────────────────────────────────────────────
 
+# Handlers that wait on other services or rewrite whole files are plain ``def``
+# so they run in the thread pool; as coroutines they froze every other request.
+
+# A corpus-wide job can run for minutes; a second one would repeat its lookups.
+_corpus_job = threading.Lock()
+
+
+def _single_corpus_job(_username: str = Depends(get_current_user)):  # sign-in is checked first
+    if not _corpus_job.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="다른 논문 보강 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.")
+    try:
+        yield
+    finally:
+        _corpus_job.release()
+
 
 @router.post("/save")
-async def save_papers(
+@limiter.limit("30/minute")
+def save_papers(
+    request: Request,
     results: Dict[str, List[Dict[str, Any]]],
     query: str = "",
     generate_embeddings: bool = False,
@@ -625,7 +643,7 @@ async def get_saved_papers():
 
 
 @router.delete("/papers")
-async def clear_papers(username: str = Depends(get_admin_user)):
+def clear_papers(username: str = Depends(get_admin_user)):
     """Clear all saved papers (admin only)."""
     success = search_agent.clear_saved_papers()
     # Also clear SQLite
@@ -655,9 +673,9 @@ async def get_paper_by_id(
     return paper
 
 
-@router.post("/collect-references")
+@router.post("/collect-references", dependencies=[Depends(_single_corpus_job)])
 @limiter.limit("10/minute")
-async def collect_references(
+def collect_references(
     request: Request,
     max_references_per_paper: int = 10,
     max_papers: int = None,
@@ -693,7 +711,7 @@ async def collect_references(
 
 @router.post("/paper-references")
 @limiter.limit("20/minute")
-async def get_paper_references(
+def get_paper_references(
     request: Request,
     body: Dict[str, Any],
     username: str = Depends(get_current_user),
@@ -725,7 +743,7 @@ async def get_paper_references(
 
 @router.post("/paper-code-repos")
 @limiter.limit("20/minute")
-async def get_paper_code_repos(
+def get_paper_code_repos(
     request: Request,
     body: Dict[str, Any],
     username: str = Depends(get_current_user),
@@ -763,7 +781,7 @@ async def get_paper_code_repos(
 
 @router.post("/batch-references")
 @limiter.limit("10/minute")
-async def get_batch_references(
+def get_batch_references(
     request: Request,
     body: Dict[str, Any],
     username: str = Depends(get_current_user),
@@ -817,9 +835,9 @@ async def get_batch_references(
         )
 
 
-@router.post("/extract-texts")
+@router.post("/extract-texts", dependencies=[Depends(_single_corpus_job)])
 @limiter.limit("10/minute")
-async def extract_texts(
+def extract_texts(
     request: Request,
     max_papers: int = None,
     arxiv_ids: Optional[List[str]] = Body(default=None, embed=True),
@@ -854,9 +872,9 @@ async def extract_texts(
         raise HTTPException(status_code=500, detail=f"Text extraction failed: {str(e)}")
 
 
-@router.post("/enrich-papers")
+@router.post("/enrich-papers", dependencies=[Depends(_single_corpus_job)])
 @limiter.limit("5/minute")
-async def enrich_papers(
+def enrich_papers(
     request: Request,
     collect_references: bool = True,
     extract_texts: bool = True,
