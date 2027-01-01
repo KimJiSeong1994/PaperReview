@@ -42,6 +42,7 @@ interface Entry {
 }
 
 interface LibraryContext {
+  conversationPapers?: string[];
   projectId?: string;
   full?: boolean;
   threadId?: string;
@@ -191,9 +192,14 @@ export default function ResearchLibrary() {
         conversationList={recent} reviewSessions={sessions} />;
   if (isLab) {
     const failed = categories.filter(key => sources[key].status === 'error');
+    const handoff = context?.conversationPapers;
+    const verified = projectId && projectId === projects.active?.id && Array.isArray(handoff)
+      && handoff.length <= 4 && new Set(handoff).size === handoff.length
+      && handoff.every(id => projects.active?.entries.some(link => link.kind === 'saved' && link.id === id));
     return <div className="home-shell">
       {sidebar}
-      <ResearchLab projects={projects} items={entries} loading={categories.some(key => sources[key].status === 'loading')}
+      <ResearchLab projects={projects} items={entries}
+        conversationPapers={verified ? handoff : undefined} loading={categories.some(key => sources[key].status === 'loading')}
         incomplete={!!failed.length} retry={() => failed.forEach(key => sources[key].reload())}
         select={id => {
           projects.setPicker(false);

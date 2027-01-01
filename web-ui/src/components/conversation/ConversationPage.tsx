@@ -39,6 +39,7 @@ import CitedPapers from './CitedPapers';
 import HighlightsBlock from './HighlightsBlock';
 import PdfBlock from './PdfBlock';
 import ReviewBlock, { type CompletedReview } from './ReviewBlock';
+import ProjectConversation from './ProjectConversation';
 import SearchResultsBlock from './SearchResultsBlock';
 import {
   BOOKMARK_CITE_PREFIX,
@@ -140,6 +141,7 @@ function ConversationPage({ id }: ConversationPageProps) {
   const { conversation, turns, loadError, streaming, liveStatus, send, stop, retry, reload, rename,
     isStopping, isReconciling } = useConversation(id, runOnLoad);
   const latest = resultsOf(turns).at(-1);
+  const anchor = conversation?.project && latest && turns.find(t => t.seq === latest.seq && t.status === 'done');
 
   // A PDF stays attached while the latest answer came from it, also after leaving the
   // home page or reloading: an unattached follow-up would become an external search.
@@ -190,7 +192,10 @@ function ConversationPage({ id }: ConversationPageProps) {
         reload();
         return true;
       }}
-      footer={(
+      footer={(<>
+        {conversation?.project && <ProjectConversation id={id} project={conversation.project}
+          busy={streaming || isReconciling} draft={(text, source) => replyRef.current?.restore(text, source) ?? false}
+          latest={anchor && latest ? { ...latest, turnId: anchor.id } : undefined} />}
         <HomeComposer
           variant="reply"
           replyRef={replyRef}
@@ -208,7 +213,7 @@ function ConversationPage({ id }: ConversationPageProps) {
           busy={streaming || isReconciling || !conversation}
           onStop={streaming && !isReconciling ? stop : undefined}
         />
-      )}
+      </>)}
     />
     </>
   );

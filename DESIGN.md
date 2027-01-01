@@ -168,3 +168,9 @@ React, TypeScript and existing CSS only. Preserve SSE, citation numbering, bookm
 - The share dialog defaults to a seven-day snapshot of the report and paper list. Personal notes, highlights and their memos each require an explicit choice. Preview the public projection and reject confirmation if the source changed. A live link must clearly announce that future changes will be visible. Revoking and replacing links invalidates the old snapshot.
 - A completed review and an unavailable report are separate states. Retry fetching the report without creating an analysis. Check saved lesson results before offering to run another analysis.
 - The admin view distinguishes supplied evidence and citation presence from factual correctness. Never report a routing score as final answer accuracy.
+
+## Research conversations
+
+A project starts with an editable question in the lab. Show the effect of sending before the first submission, especially when it also creates a project. Never copy a project's notes into a prompt automatically. A researcher can insert the current question, edit it, choose discussion or literature search, or let the conversation decide. Continue with the established signed-in thread, numbered results and stop/retry controls. Show the project beside the composer, with an explicit way back to the lab.
+
+Only the reader chooses which search results to save. Show the search scope and distinguish missing abstracts. Opening the research workflow can preselect the just-saved references but must not run it, create a proposal or approve a plan. Keep the question and excerpts out of navigation state, URLs and local storage. Test a new user, an existing project, stale inputs, mobile, and signed-out access.

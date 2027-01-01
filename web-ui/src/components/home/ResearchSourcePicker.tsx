@@ -7,6 +7,7 @@ import type { Bookmark } from '../mypage/types';
 import { useModalDialog } from './useModalDialog';
 
 interface Option extends ResearchSource {
+  kind: Exclude<ResearchSource['kind'], 'results'>;
   description: string;
 }
 

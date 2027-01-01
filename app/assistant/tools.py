@@ -377,6 +377,9 @@ async def _answer_from_results(t: Turn) -> None:
     if metadata:
         data += (f"\n전달한 검색 논문 {len(included)}편 중 초록·요약 제공 {len(abstracts)}편, "
                  f"서지만 제공 {len(metadata)}편({numbers}). 서지 전용 번호는 이 표기대로 쓰고 대괄호로 인용하지 마세요.")
+    if t.route.get("project_thread"):
+        system += ("\n공동 연구 중입니다. 논문에서 확인한 결과와 제안하는 가설·실험을 구분하세요. "
+                   "필요하면 검증 조건이나 반례를 제시하고, 빠진 조건 하나를 질문하세요. 저장하거나 실험을 실행했다고 말하지 마세요.")
     if application:
         system += "\n사용자가 밝힌 연구 조건에 선택한 논문을 어떻게 적용할지 답하세요. 직전 확인 질문에 대한 답도 조건입니다."
     system += (

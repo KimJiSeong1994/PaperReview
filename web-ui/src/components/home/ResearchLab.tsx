@@ -5,6 +5,7 @@ import { Mark } from './EvidenceArt';
 import { LabIcon } from './LabIcon';
 import { ProjectDialog } from './ResearchProjects';
 import LabProjectBrief from './LabProjectBrief';
+import LabDialogue from './LabDialogue';
 import LabWorkflow from './LabWorkflow';
 import { TrialContext } from '../../contexts/trialContext';
 import type { TrialPlan } from './LabTrial';
@@ -18,6 +19,7 @@ const LabTrial = lazy(() => import('./LabTrial'));
 
 type Props = {
   projects: ReturnType<typeof useProjects>; items: ProjectItems; loading: boolean; incomplete: boolean;
+  conversationPapers?: string[];
   select: (id?: string) => void; retry: () => void;
 };
 
@@ -90,7 +92,7 @@ export default function ResearchLab(props: Props) {
   return <LabBody key={session?.session} {...props} />;
 }
 
-function LabBody({ projects, items, loading, incomplete, select, retry }: Props) {
+function LabBody({ projects, items, loading, incomplete, select, retry, conversationPapers }: Props) {
   const { projects: list, active, picker, setPicker } = projects;
   const [editor, setEditor] = useState<'create' | 'link' | 'manage' | 'question'>('manage');
   const [opened, setOpened] = useState<Tool>();
@@ -146,6 +148,7 @@ function LabBody({ projects, items, loading, incomplete, select, retry }: Props)
           {newButton}
         </div>}
       </header>
+      {list?.length === 0 && <LabDialogue history={[]} />}
       {(trial || dirty) && <div hidden={!trial}>
         <Suspense fallback={<p role="status">예제 불러오는 중…</p>}>
           <LabTrial key={generation} onDirty={() => setDirty(true)} hasProject={!!active} onPlan={usePlan}
@@ -186,8 +189,9 @@ function LabBody({ projects, items, loading, incomplete, select, retry }: Props)
             </>}
         </div>
       </section>
+      {active && <LabDialogue key={active.id} project={active} history={items.history} />}
       {active && !opened && !transfer && <LabWorkflow key={active.id + ':' + active.revision}
-        project={active} linked={linked} onPin={() => setPinRevision(value => value + 1)}
+        project={active} linked={linked} conversationPapers={conversationPapers} onPin={() => setPinRevision(value => value + 1)}
         launch={(tool, id, item) => { setProposalId(id); setBenchmark(item); setOpened(tool); }} />}
       {active && <LabProjectBrief key={active.id + ':' + active.revision + ':' + pinRevision} project={active} editing={!!opened || !!transfer} edit={() => choose('question')} />}
       {incomplete && <p role="alert" className="lab-warning">연결한 자료가 일부만 표시될 수 있습니다. <button type="button" onClick={retry}>자료 다시 불러오기</button></p>}

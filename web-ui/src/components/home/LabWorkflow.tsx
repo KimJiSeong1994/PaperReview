@@ -11,6 +11,7 @@ import './LabWorkflow.css';
 
 type Props = {
   project: Project;
+  conversationPapers?: string[];
   linked: Material[];
   launch: (tool: Tool, proposalId?: string, benchmark?: Benchmark) => void;
   onPin: () => void;
@@ -116,12 +117,13 @@ function Results({ receipt: r, advance, launch, busy, benchmark, experiment }: {
   </section>;
 }
 
-function WorkflowForm({ project, linked, launch, onPin }: Props) {
+function WorkflowForm({ project, linked, launch, onPin, conversationPapers }: Props) {
   const [book, setBook] = useState<Notebook>();
   const [draft, setDraft] = useState<WorkflowInput>({
     revision: 0, project_revision: project.revision,
     goal: (project.questions.trim() || project.goal.trim()).slice(0, 500),
-    sources: [], source_keys: [], semantic: false, use_experiment: false,
+    sources: (conversationPapers ?? []).map(id => ({ kind: 'bookmark', id })),
+    source_keys: [], semantic: false, use_experiment: false,
     benchmark_id: null, minimum_gain: '', direction: '', repetitions: 3,
   });
   const [benchmarks, setBenchmarks] = useState<Benchmark[]>();
@@ -151,8 +153,9 @@ function WorkflowForm({ project, linked, launch, onPin }: Props) {
     if (book && focusOnLoad.current) {
       focusOnLoad.current = false;
       editor.current?.focus({ preventScroll: true });
+      if (conversationPapers?.length) editor.current?.scrollIntoView?.({ block: 'center' });
     }
-  }, [book]);
+  }, [book, conversationPapers]);
   const candidates: Material[] = [...linked, ...(book?.documents ?? []).filter(d => d.available)
     .map(d => ({ kind: 'document' as const, id: d.id, title: d.title }))];
   const cards = book?.cards.filter(card => card.passage?.key === card.key) ?? [];
@@ -314,7 +317,7 @@ function WorkflowForm({ project, linked, launch, onPin }: Props) {
 }
 
 export default function LabWorkflow(props: Props) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(!!props.conversationPapers?.length);
   return <section aria-label="연구 에이전트" className="lab-workflow">
     <button className="wf-toggle" type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       <Mark name="spark" />{expanded ? '연구 에이전트 닫기' : '연구 에이전트 열기'}<Mark name="down" size={16} />
