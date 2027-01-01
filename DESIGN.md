@@ -69,6 +69,10 @@ When the reader chooses to draft an experiment, preview the conditions before ed
 
 The fourth notebook task keeps proposals and approved work distinct. Reuse the evidence rail for new reviews, file-based evaluation and recent proposals. On narrow screens put the actions above the detail and collapse the archive. Keep the source pair and status beside the numeric result. Mark external model review as opt-in and explain which fields leave the server. Show file checks, overall and group accuracy, and p95 latency separately. Approval is explicit and preserves existing observations. A review may suggest an experiment even when a direct comparison is held.
 
+### Guided project research
+
+The inline research agent opens in a real project. Show the goal and explicitly selected evidence, with separate opt-ins for local semantic ranking, saved measurements and a completed benchmark. Lead the result with evidence locations and the next decision. Keep measured arithmetic, reported values and the formal benchmark check distinct. Put tool steps in a disclosure and show the actual fallback. Require separate review before pinning, staging a proposal and applying a design. Editing inputs invalidates previous actions. Preserve proposal and benchmark identities across handoff.
+
 ### Bounded routing experiments
 
 Use the agent tab's third action for offline threshold search. Preview the exact input versions, candidate limits, time and row budget before starting. Keep exploration history separate from the locked confirmation sample. Show why each threshold was tried, the observed change and any breached guardrail. Always label simulated latency as an estimate. Use persistent controls for pause, resume, stop and the final manual decision. Never apply a policy to production from this view.

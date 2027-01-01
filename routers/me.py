@@ -33,6 +33,7 @@ from .research_agent import router as research_agent_router
 from .research_runs import router as research_runs_router
 from .research_benchmarks import router as research_benchmarks_router
 from .research_logic import router as research_logic_router
+from .research_workflow import router as research_workflow_router
 from .deps import user_deletion
 from .deps.storage import _get_user_db, review_sessions, list_persisted_review_sessions, review_sessions_lock
 from starlette.concurrency import run_in_threadpool
@@ -84,6 +85,7 @@ router.include_router(research_agent_router)
 router.include_router(research_runs_router)
 router.include_router(research_benchmarks_router)
 router.include_router(research_logic_router)
+router.include_router(research_workflow_router)
 
 
 # ── Endpoint ──────────────────────────────────────────────────────────

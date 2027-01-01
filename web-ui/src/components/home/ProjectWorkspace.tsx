@@ -1,3 +1,4 @@
+import type { Benchmark } from '../../api/researchBenchmarks';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { fetchMyDocuments, type StoredDocument } from '../../api/documents';
 import type { Project } from '../../api/researchProjects';
@@ -28,7 +29,7 @@ const tabs = ['자료와 질문', '근거 노트', '실험과 판단', '에이�
 const fields = Object.keys(planFields) as (keyof ExperimentPlan)[];
 type DecisionStatus = EvidenceDecision['status'];
 export type WorkspaceStart = { tab: 0 | 1 } | { tab: 2; claim?: boolean } | { tab: 3; panel: AgentPanel };
-type Props = { start?: WorkspaceStart; template?: TrialPlan; project: Project; linked: Material[]; close: () => void };
+type Props = { start?: WorkspaceStart; proposalId?: string; benchmark?: Benchmark; template?: TrialPlan; project: Project; linked: Material[]; close: () => void };
 
 function download(cards: EvidenceCard[], format: 'md' | 'csv', notes: boolean) {
   const value = exportEvidence(cards, format, notes);
@@ -110,7 +111,7 @@ function PlanPanel({ book, selected, edit, status, setStatus, text, setText, rev
   </section>;
 }
 
-function NotebookEditor({ start, template, project, linked, close, initial, documents, docsFailed, reload }: Props & {
+function NotebookEditor({ start, template, proposalId, benchmark, project, linked, close, initial, documents, docsFailed, reload }: Props & {
   initial: Notebook; documents: StoredDocument[]; docsFailed: boolean; reload: () => void;
 }) {
   const [uploading, setUploading] = useState(false);
@@ -323,7 +324,7 @@ function NotebookEditor({ start, template, project, linked, close, initial, docu
             <p className="ew-caption">발췌 원문이 포함됩니다. 공유 전 개인 자료를 확인하세요.</p>
           </div>
         </section>)}
-        {tab === 3 && <ResearchAgent start={agentStart} id={project.id} book={book} question={project.questions || project.goal}
+        {tab === 3 && <ResearchAgent start={agentStart} proposalId={proposalId} benchmark={benchmark} id={project.id} book={book} question={project.questions || project.goal}
           dirty={dirty} go={go} onBusy={setAgentBusy} bar={agentBar} updated={(next, notice) => {
             setBook(next); setSaved(next); setFeedback(notice); setError('');
           }} />}

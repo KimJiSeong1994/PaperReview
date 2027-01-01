@@ -131,6 +131,7 @@ function ProposalDetail({ proposal, book, bar, busy, resolve, openPlan, logic }:
   return <>
     <div className="ew-row ra-heading"><span>{review ? '실험 설계 제안' : '파일 재평가'} · {new Date(proposal.created_at).toLocaleDateString('ko-KR')}</span>
       <span role="status" className="xp-status" data-verdict={pending ? 'pending' : proposal.status === 'rejected' ? 'missed' : 'met'}>{statuses[proposal.status]}</span></div>
+    <p className="ew-caption">제안 번호 · {proposal.id}</p>
     {review ? <ReviewResult review={proposal.details} book={book} pending={pending} /> : <ReplayResult details={proposal.details} />}
     {review && proposal.details.can_apply && <button type="button" className="ew-secondary"
       onClick={() => logic(proposal.details.plan.hypothesis, proposal.details.plan.success_criteria)}>가설을 논증으로 검토<Mark name="next" size={16} /></button>}
@@ -155,13 +156,14 @@ function ProposalDetail({ proposal, book, bar, busy, resolve, openPlan, logic }:
 
 export type AgentPanel = 'review' | 'replay' | 'runs' | 'benchmarks' | 'logic';
 
-export default function ResearchAgent({ start, id, book, question, dirty, onBusy, updated, go, bar }: {
-  start: AgentPanel; id: string; book: Notebook; bar: HTMLElement | null; question: string; dirty: boolean; onBusy: (busy: boolean) => void;
+export default function ResearchAgent({ start, proposalId, benchmark, id, book, question, dirty, onBusy, updated, go, bar }: {
+  start: AgentPanel; proposalId?: string; benchmark?: Benchmark; id: string; book: Notebook; bar: HTMLElement | null; question: string; dirty: boolean; onBusy: (busy: boolean) => void;
   updated: (book: Notebook, feedback: string) => void; go: (n: number) => void;
 }) {
+  const requested = useRef(proposalId);
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [panel, setPanel] = useState<AgentPanel | Proposal>(start);
-  const [argument, setArgument] = useState<{ item: Benchmark | null; seed: string; criterion?: string }>({ item: null, seed: '' });
+  const [argument, setArgument] = useState<{ item: Benchmark | null; seed: string; criterion?: string }>({ item: start === 'logic' ? benchmark ?? null : null, seed: '' });
   const [transfer, setTransfer] = useState<Transfer | null>(null);
   const [runRail, setRunRail] = useState<HTMLDivElement | null>(null);
   const [error, setError] = useState('');
@@ -175,13 +177,22 @@ export default function ResearchAgent({ start, id, book, question, dirty, onBusy
     const controller = new AbortController();
     fetching.current = controller;
     getProposals(id, controller.signal).then(rows => {
-      if (!controller.signal.aborted) setProposals(rows);
+      if (controller.signal.aborted) return;
+      setProposals(rows);
+      if (requested.current) {
+        const created = rows.find(p => p.kind === 'review' && p.id === requested.current);
+        if (created) {
+          setPanel(created);
+          requested.current = undefined;
+        } else setError('만든 제안을 확인하지 못했습니다. 검토 기록을 새로고침하세요.');
+      }
     }).catch(() => {
       if (!controller.signal.aborted) setError('검토 기록을 불러올 수 없습니다. 다시 불러오세요.');
     });
     return () => controller.abort();
   }, [id, refresh]);
   function show(next: typeof panel) {
+    requested.current = undefined;
     setPanel(next);
     setError('');
     if (main.current) {
@@ -247,7 +258,7 @@ export default function ResearchAgent({ start, id, book, question, dirty, onBusy
       {panel === 'logic' ? <ArgumentReview id={id} book={book} bar={bar} rail={runRail} dirty={dirty}
         selected={argument.item} seed={argument.seed} criterion={argument.criterion} onBusy={onBusy} updated={updated} openPlan={() => go(2)} /> :
         panel === 'benchmarks' ? <ResearchBenchmarks logic={item => { setArgument({ item, seed: '' }); show('logic'); }} id={id} book={book} bar={bar} rail={runRail} dirty={dirty}
-        parent={transfer} onBusy={onBusy} updated={updated} openPlan={() => go(2)} /> :
+        initialId={start === 'benchmarks' ? benchmark?.id : undefined} parent={transfer} onBusy={onBusy} updated={updated} openPlan={() => go(2)} /> :
         panel === 'runs' ? <ResearchRuns measure={source => { setTransfer(source); show('benchmarks'); }} id={id} book={book} bar={bar} rail={runRail} dirty={dirty}
         onBusy={onBusy} updated={updated} openPlan={() => go(2)} /> :
         panel === 'review' ? <ReviewForm book={book} question={question} blocked={dirty} submit={submit}

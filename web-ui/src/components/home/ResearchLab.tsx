@@ -1,9 +1,11 @@
+import type { Benchmark } from '../../api/researchBenchmarks';
 import { lazy, Suspense, useContext, useEffect, useRef, useState, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { Mark } from './EvidenceArt';
 import { LabIcon } from './LabIcon';
 import { ProjectDialog } from './ResearchProjects';
 import LabProjectBrief from './LabProjectBrief';
+import LabWorkflow from './LabWorkflow';
 import { TrialContext } from '../../contexts/trialContext';
 import type { TrialPlan } from './LabTrial';
 import { projectSources, type ProjectItems } from './projectSources';
@@ -92,6 +94,9 @@ function LabBody({ projects, items, loading, incomplete, select, retry }: Props)
   const { projects: list, active, picker, setPicker } = projects;
   const [editor, setEditor] = useState<'create' | 'link' | 'manage' | 'question'>('manage');
   const [opened, setOpened] = useState<Tool>();
+  const [benchmark, setBenchmark] = useState<Benchmark>();
+  const [proposalId, setProposalId] = useState<string>();
+  const [pinRevision, setPinRevision] = useState(0);
   const [practice, setPractice] = useState(false);
   const session = useContext(TrialContext);
   const [dirty, setDirty] = useState(!!session?.snapshot);
@@ -181,7 +186,10 @@ function LabBody({ projects, items, loading, incomplete, select, retry }: Props)
             </>}
         </div>
       </section>
-      {active && <LabProjectBrief key={active.id + ':' + active.revision} project={active} editing={!!opened || !!transfer} edit={() => choose('question')} />}
+      {active && !opened && !transfer && <LabWorkflow key={active.id + ':' + active.revision}
+        project={active} linked={linked} onPin={() => setPinRevision(value => value + 1)}
+        launch={(tool, id, item) => { setProposalId(id); setBenchmark(item); setOpened(tool); }} />}
+      {active && <LabProjectBrief key={active.id + ':' + active.revision + ':' + pinRevision} project={active} editing={!!opened || !!transfer} edit={() => choose('question')} />}
       {incomplete && <p role="alert" className="lab-warning">연결한 자료가 일부만 표시될 수 있습니다. <button type="button" onClick={retry}>자료 다시 불러오기</button></p>}
       {list && <Tools disabled={!active} launch={setOpened} draft={dirty} preview={() => showExample(true)} />}
       </>}
@@ -190,9 +198,11 @@ function LabBody({ projects, items, loading, incomplete, select, retry }: Props)
       items={items} onSelect={selectProject} loading={loading} incomplete={incomplete} />}
     {transfer && active && transfer.projectId === active.id && <ProjectWorkspace project={active} linked={linked}
       start={{ tab: 2 }} template={transfer.template} close={() => setTransfer(undefined)} />}
-    {opened && active && <ProjectWorkspace key={active.id} project={active} linked={linked} start={opened.start} close={() => {
+    {opened && active && <ProjectWorkspace key={active.id} project={active} linked={linked} start={opened.start} proposalId={proposalId} benchmark={benchmark} close={() => {
       setRecent(value => new Map(value).set(active.id, opened));
       setOpened(undefined);
+      setProposalId(undefined);
+      setBenchmark(undefined);
     }} />}
   </main>;
 }
