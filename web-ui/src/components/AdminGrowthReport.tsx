@@ -19,6 +19,9 @@ function GrowthMetrics({ stats, compact }: { stats: AdminGrowthStats; compact: b
         <KpiTile label="신규 가입" value={fmt(activation.signups)} hint="기간 내 가입한 계정" />
         <KpiTile label="24시간 첫 이용률" value={pct(activation.rate)} hint={`관찰 완료 ${fmt(activation.eligible)}명 기준`} />
       </div>
+      {!compact && stats.active_evidence_projects != null && <p className="growth-footnote" role="note">
+        선택 기간에 근거를 저장·수정하거나 판단을 추가한 프로젝트 <strong>{fmt(stats.active_evidence_projects)}개</strong> · 현재 일반 계정의 남아 있는 프로젝트 기준
+      </p>}
       {!compact && <>
         <div className="growth-account-pair">
           <AdminSection title="일별 사용자" aside="첫 이용과 기존 이용">

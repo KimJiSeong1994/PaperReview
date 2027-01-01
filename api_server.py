@@ -429,6 +429,7 @@ _API_CAPABILITIES: list[str] = [
     "blog",
     "recommendations",
     "research_projects",
+    "project_evidence",
 ]
 
 

@@ -1,0 +1,108 @@
+/* Same tokens as the research library. Only the body scrolls on short screens. */
+.ws-library .ew-shell {
+  margin: auto;
+  width: min(940px, calc(100vw - 48px));
+  height: min(850px, calc(100dvh - 56px));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  background: var(--ws-paper);
+  color: var(--ws-ink);
+  font-size: 15px;
+  line-height: 1.6;
+  border: var(--home-line);
+  border-radius: 22px;
+  box-shadow: 0 24px 90px #0b163836;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  --ew-pad: clamp(20px, 3vw, 34px);
+}
+.ew-shell[open] { display: flex; flex-direction: column; overflow: hidden; }
+.ew-shell::backdrop { background: #0a14296b; }
+.ew-shell :is(.ew-row, .ew-heading, .ew-tabs, .ew-footer, .ew-actions, .ew-check) { display: flex; align-items: center; gap: 10px; }
+.ew-heading { padding: 22px var(--ew-pad) 12px; justify-content: space-between; }
+.ew-heading span { color: var(--ws-accent); font-size: 13px; font-weight: 650; }
+.ew-heading h2 { font-size: 24px; line-height: 1.4; letter-spacing: -.04em; margin: 2px 0 0; }
+.ew-shell h3 { font-size: 17px; letter-spacing: -.025em; margin: 0; color: var(--ws-ink); }
+.ew-shell .ew-row { justify-content: space-between; }
+.ew-shell .ew-tabs { padding-inline: var(--ew-pad); gap: 26px; border-bottom: var(--home-line); }
+.ws-library .ew-shell button { padding: 8px 12px; color: var(--ws-accent); font-size: 14px; font-weight: 620; flex: none; }
+.ws-library .ew-shell button:not(:disabled):hover { background: var(--ws-wash); }
+.ws-library .ew-shell button.ew-primary { color: white; background: var(--ws-brand); padding-inline: 16px; }
+.ws-library .ew-shell button.ew-primary:not(:disabled):hover { filter: brightness(1.07); }
+.ws-library .ew-heading button { font-size: 26px; line-height: 1; color: var(--ws-muted); }
+.ws-library .ew-tabs button { padding: 8px 0 12px; border-radius: 0; color: var(--ws-muted); border-bottom: 2px solid transparent; }
+.ws-library .ew-tabs button[aria-pressed=true] { border-color: var(--ws-accent); color: var(--ws-accent); }
+.ew-body { padding: 22px var(--ew-pad); overflow-y: auto; flex: 1; min-height: 0; overscroll-behavior: contain; }
+.ew-shell fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
+.ew-shell legend, .ew-field { font-size: 15px; font-weight: 640; color: var(--ws-ink); }
+.ew-shell legend span { padding-left: 6px; font-size: 13px; color: var(--ws-muted); }
+.ew-shell .ew-pick { max-height: 225px; overflow: auto; border: var(--home-line); border-radius: 12px; margin: 10px 0 18px; }
+.ew-pick label { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; min-height: 48px; gap: 10px; padding: 10px 14px; cursor: pointer; }
+.ew-pick label + label { border-top: var(--home-line); }
+.ew-pick label:has(:checked) { background: var(--ws-wash); }
+.ew-pick p { padding: 14px; color: var(--ws-muted); margin: 0; }
+.ew-shell .ew-check { min-height: 40px; cursor: pointer; }
+.ws-library .ew-shell input[type=checkbox] { appearance: auto; width: 17px; height: 17px; flex: none; accent-color: var(--ws-brand); }
+.ew-shell .ew-chip { border-radius: 6px; padding: 2px 7px; background: var(--ws-soft); color: var(--ws-accent); font-size: 12px; white-space: nowrap; font-weight: 650; }
+.ew-shell .ew-field { display: block; }
+.ws-library .ew-shell :is(textarea, select, input[type=search]) {
+  width: 100%; padding: 10px 12px; margin-block: 6px; border: var(--home-line);
+  background: var(--ws-soft); color: var(--ws-ink); border-radius: 10px; resize: vertical;
+  font: inherit; font-weight: 450; line-height: 1.55;
+}
+.ws-library .ew-shell :is(textarea, select, input, [tabindex]):focus-visible { outline: 2px solid var(--ws-accent); outline-offset: 1px; }
+.ew-shell :is(.ew-caption, .ew-matrix-note) { font-size: 13px; color: var(--ws-muted); line-height: 1.6; margin: 4px 0 10px; }
+.ew-shell .ew-actions { flex-wrap: wrap; margin-top: 14px; }
+.ew-body > fieldset > section[hidden] { display: none; }
+.ew-shell :is(.ew-card,.ew-history,.ew-pdfs,.ew-decision) { padding: 14px 18px; border: var(--home-line); margin-block: 12px; border-radius: 12px; }
+.ew-shell .ew-pdfs { margin-top: 20px; }
+.ew-shell summary { cursor: pointer; color: var(--ws-accent); font-weight: 620; }
+.ew-shell .ew-quote { margin: 6px 0 10px; color: var(--ws-body); white-space: pre-wrap; }
+.ew-page { max-height: 220px; overflow: auto; padding: 12px; white-space: pre-wrap; background: var(--ws-soft); }
+.ew-card:focus { outline: 2px solid var(--ws-accent); }
+.ew-results { padding-top: 20px; }
+.ew-results > section { margin-top: 20px; }
+.ew-summary { padding: 18px; background: var(--ws-wash); border-radius: 14px; }
+.ew-summary p { margin: 8px 0; }
+.ws-library .ew-summary button { min-height: 28px; padding: 1px 5px; }
+.ew-plan-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin: 16px 0; }
+.ws-library .ew-plan select { width: auto; }
+.ew-shell .ew-footer { flex-wrap: wrap; padding: 13px var(--ew-pad); border-top: var(--home-line); font-size: 13px; color: var(--ws-muted); }
+.ew-footer > div { flex: 1; min-width: 90px; }
+.ew-footer .ew-actions { margin: 0; }
+.ew-shell [role=alert] { display: block; color: var(--ws-amber); }
+.ew-footer .ew-actions[role=alert] { display: flex; }
+.ew-empty { padding: 36px 18px; text-align: center; }
+.ew-matrix-scroll { border: var(--home-line); border-radius: 12px; overflow: auto; max-height: 55dvh; margin: 18px 0 10px; }
+.ew-matrix-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: auto; font-size: 14px; }
+.ew-matrix-table :is(th,td) { min-width: 192px; max-width: 340px; padding: 12px 14px; vertical-align: top; text-align: left; border-top: var(--home-line); }
+.ew-matrix-table th { color: var(--ws-ink); background: var(--ws-soft); font-weight: 630; }
+.ew-matrix-table thead th { border: 0; position: sticky; top: 0; z-index: 1; }
+.ew-matrix-table thead th:first-child { z-index: 2; }
+.ew-matrix-table th:first-child { min-width: 104px; position: sticky; left: 0; border-right: var(--home-line); }
+.ew-matrix-result { font-weight: 650; }
+.ew-matrix-result[data-status=hold] { color: var(--ws-amber); }
+.ew-matrix-result[data-status=conditional] { color: var(--ws-jade); font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  .ws-library .ew-shell { width: 100%; height: 100dvh; border-radius: 0; border: 0; --ew-pad: 16px; }
+  .ew-heading { padding-top: 14px; }
+  .ew-heading h2 { font-size: 21px; }
+  .ew-shell .ew-tabs { justify-content: space-between; gap: 4px; }
+  .ws-library .ew-tabs button { font-size: 13px; }
+  .ew-shell :is(.ew-card, .ew-decision,.ew-pdfs, .ew-history) { padding: 12px; }
+  .ew-body { padding-block: 16px; }
+  .ew-plan-fields { grid-template-columns: minmax(0,1fr); }
+  .ws-library .ew-shell :is(textarea, select, input[type=search]) { font-size: 16px; }
+  .ew-shell .ew-footer { gap: 4px; justify-content: flex-end; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .ew-footer > div { flex-basis: 100%; }
+  .ew-matrix-table th:first-child { min-width: 76px; }
+  .ew-matrix-table[data-columns="2"] { table-layout: fixed; font-size: 13px; }
+  .ew-matrix-table[data-columns="2"] :is(th,td) { min-width: 0; padding: 10px 8px; }
+  .ew-matrix-table[data-columns="2"] th:first-child { width: 21%; }
+}
+
+.ew-shell .ew-open { display: inline-block; font-weight: 600; font-size: 14px; padding-block: 8px; }
+.ew-shell .ew-open:hover { text-decoration: underline; }
+.ew-shell .ew-matrix-scroll { scroll-margin-block-start: 8px; }
+.ew-shell .ew-row .ew-check { min-width: 0; }

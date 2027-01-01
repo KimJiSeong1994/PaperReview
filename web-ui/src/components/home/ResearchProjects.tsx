@@ -9,6 +9,7 @@ import type { Bookmark } from '../mypage/types';
 import { contextFields, projectFields as fields, projectMarkdown, saveProjectMarkdown } from './projectExport';
 import './ResearchProjects.css';
 import { useModalDialog } from './useModalDialog';
+import ProjectWorkspace from './ProjectWorkspace';
 
 export type ProjectItems = Record<Category, {
   id: string; title: string; at?: string; status?: string; reportAvailable?: boolean;
@@ -239,6 +240,7 @@ type ProjectWorkspaceProps = {
 
 export function ProjectOverview({ project, items, savedById, incomplete, clear, onQuestion, open }: ProjectWorkspaceProps) {
   const [panel, setPanel] = useState<'compose' | 'export'>();
+  const [notebook, setNotebook] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   function closePanel() {
@@ -264,6 +266,10 @@ export function ProjectOverview({ project, items, savedById, incomplete, clear, 
     ...(items?.saved ?? []).map(({ id, title, at }) => ({ ref: { kind: 'bookmark' as const, id, title }, at })),
     ...available.map(({ id, title, at }) => ({ ref: { kind: 'review' as const, id, title }, at })),
   ];
+  // The library includes one-hop related items. The evidence API accepts explicit links only.
+  const direct = sources.map(s => s.ref).filter(ref => project.entries.some(
+    entry => entry.kind === (ref.kind === 'bookmark' ? 'saved' : 'reviews') && entry.id === ref.id,
+  ));
   const source = sources.find(({ ref }) => ref.kind + ':' + ref.id === selection)?.ref;
   const missing = Boolean(selection && !source);
   const optional = contextFields.filter(([key]) => project[key].trim());
@@ -301,9 +307,11 @@ export function ProjectOverview({ project, items, savedById, incomplete, clear, 
         <span>다음 질문</span>
         <p>{project.questions}</p>
       </div>}
+      {notebook && <ProjectWorkspace project={project} linked={direct} close={() => setNotebook(false)} />}
       <div className="project-overview-actions">
         {items && <>
-          <button type="button" className="project-primary" onClick={event => { trigger.current = event.currentTarget; setPanel('compose'); }}>질문 준비</button>
+          <button type="button" className="project-primary" onClick={() => setNotebook(true)}>연구 근거표</button>
+          <button type="button" onClick={event => { trigger.current = event.currentTarget; setPanel('compose'); }}>질문 준비</button>
           <button type="button" disabled={incomplete} onClick={event => {
             trigger.current = event.currentTarget;
             setIncludeNotes(false);

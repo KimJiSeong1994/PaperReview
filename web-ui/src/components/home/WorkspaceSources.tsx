@@ -1,0 +1,147 @@
+import { useEffect, useRef, useState } from 'react';
+import { getDocumentPage } from '../../api/documents';
+import type { EvidenceResults } from '../../api/projectWorkspace';
+import { askWorkspace } from '../../api/projectWorkspace';
+import { evidenceColumn, type EvidenceCard, type EvidenceRef } from '../../utils/projectEvidence';
+
+export type Material = EvidenceRef & { title: string };
+const sourceName = { bookmark: '저장 자료', review: '딥리뷰', document: '내 PDF' };
+const refKey = (r: EvidenceRef) => r.kind + ':' + r.id;
+
+export function SourcePage({ card }: { card: EvidenceCard }) {
+  const [text, setText] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  const page = card.passage?.page;
+  if (card.kind !== 'document' || !page) return null;
+  async function open() {
+    if (text != null) { setText(undefined); return; }
+    if (!page || busy) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setFailed(false);
+    try {
+      const data = await getDocumentPage(card.id, page, controller.signal);
+      if (!controller.signal.aborted) setText(data.text);
+    } catch { if (!controller.signal.aborted) setFailed(true); }
+    finally { if (!controller.signal.aborted) setBusy(false); }
+  }
+  return <>
+    <button type="button" disabled={busy} aria-expanded={text != null} onClick={open}>
+      {busy ? '확인 중…' : text != null ? '본문 접기' : page + '쪽 본문 확인'}
+    </button>
+    {failed && <p role="alert">삭제되었거나 만료된 PDF인지 확인하세요.</p>}
+    {text != null && <div className="ew-page" tabIndex={0} aria-label={page + '쪽 본문'}>{text}</div>}
+  </>;
+}
+
+export function CardExcerpt({ card }: { card: EvidenceCard }) {
+  const { fields } = evidenceColumn(card, null, false);
+  return <>
+    <div className="ew-caption">{fields[0][1]} · {fields[1][1]}</div>
+    <p className="ew-quote">{fields[2][1]}</p>
+    <SourcePage card={card} />
+    {card.passage && card.kind !== 'document' &&
+      <a className="ew-open" target="_blank" rel="noreferrer"
+        href={'/mypage?' + (card.kind === 'bookmark' ? 'bookmark' : 'review') + '=' + encodeURIComponent(card.id)}>
+        {card.kind === 'bookmark' ? '저장 자료 열기 ↗' : '딥리뷰 열기 ↗'}
+      </a>}
+  </>;
+}
+
+export default function WorkspaceSources({ projectId, initialQuestion, materials, cards, add, compare }: {
+  projectId: string; initialQuestion: string; materials: Material[]; cards: EvidenceCard[];
+  add: (card: EvidenceCard) => void; compare: () => void;
+}) {
+  const [selected, setSelected] = useState<string[]>([]);
+  const [term, setTerm] = useState('');
+  const [question, setQuestion] = useState(initialQuestion.slice(0, 2000));
+  const [synthesize, setSynthesize] = useState(false);
+  const [response, setResult] = useState<EvidenceResults>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  const sources = selected.flatMap(key => materials.filter(m => refKey(m) === key));
+  const result = response?.sources.every((s, i) => sources[i] && refKey(sources[i]) === refKey(s))
+    && response.sources.length === sources.length ? response : undefined;
+  const visible = materials.filter(m => m.title.toLowerCase().includes(term.trim().toLowerCase()));
+  const canQuery = sources.length > 0 && sources.length <= 4 && question.trim().length > 0 && !busy;
+  async function query() {
+    if (!canQuery) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setError('');
+    setResult(undefined);
+    setBusy(true);
+    try {
+      const data = await askWorkspace(projectId, sources, question.trim(), synthesize, controller.signal);
+      if (!controller.signal.aborted) setResult(data);
+    } catch {
+      if (!controller.signal.aborted) setError('선택한 자료와 접근 권한을 확인한 뒤 다시 시도하세요.');
+    } finally { if (!controller.signal.aborted) setBusy(false); }
+  }
+  return <div className="ew-sources">
+    <fieldset disabled={busy}>
+      <legend>근거로 쓸 자료 <span>{sources.length} / 4</span></legend>
+      {materials.length > 6 && <input type="search" aria-label="자료 찾기" value={term} placeholder="제목으로 찾기"
+        onChange={event => setTerm(event.target.value)} />}
+      <div className="ew-pick">
+        {visible.map(item => {
+          const key = refKey(item);
+          const active = selected.includes(key);
+          return <label key={key}>
+            <input type="checkbox" checked={active} disabled={!active && sources.length >= 4}
+              onChange={() => { setResult(undefined); setSelected(active ? selected.filter(v => v !== key) : [...selected, key]); }} />
+            <span className="ew-chip">{sourceName[item.kind]}</span><span>{item.title}</span>
+          </label>;
+        })}
+        {!visible.length && <p>{term ? '일치하는 자료가 없습니다.' : '프로젝트의 자료 관리에서 논문이나 완료된 리뷰를 직접 연결하거나 아래에서 PDF를 추가하세요.'}</p>}
+      </div>
+      <label className="ew-field">연구 질문
+        <textarea rows={2} maxLength={2000} value={question} placeholder="두 논문의 데이터셋과 평가 지표는 어떻게 다른가요?"
+          onChange={event => { setQuestion(event.target.value); setResult(undefined); }} />
+      </label>
+      <label className="ew-check"><input type="checkbox" checked={synthesize}
+        onChange={event => { setSynthesize(event.target.checked); setResult(undefined); }} />
+        AI 답변 함께 받기</label>
+      <p className="ew-caption">기본 검색은 선택 자료 안에서만 발췌합니다. AI 답변을 켜면 질문과 발췌를 모델에 보냅니다. 답변과 질문은 자동 저장하지 않습니다.</p>
+    </fieldset>
+    <div className="ew-actions">
+      <button type="button" className="ew-primary" onClick={query} disabled={!canQuery}>{busy ? '근거 확인 중…' : '선택 자료에서 찾기'}</button>
+      {busy && <button type="button" onClick={() => { request.current?.abort(); setBusy(false); }}>취소</button>}
+      {!!cards.length && <button type="button" onClick={compare}>노트에서 비교하기 →</button>}
+    </div>
+    {error && <p role="alert">{error}</p>}
+    {result && <section aria-label="찾은 근거" className="ew-results">
+      {synthesize && <div className="ew-summary">
+        <h3>AI 답변</h3>
+        {result.answers.length ? result.answers.map((row, i) => <p key={i}>{row.text} {row.citations.map(cite =>
+          <button type="button" key={cite} onClick={() => document.getElementById('ew-source-' + cite)?.focus()}>[{cite}]</button>
+        )}</p>) : <p>출처를 연결한 답변을 만들지 못했습니다. 아래에서 직접 근거를 확인하세요.</p>}
+        <p className="ew-caption">인용 번호로 발췌를 확인하세요. 모델의 해석은 원문 대조와 구분됩니다.</p>
+      </div>}
+      <p className="ew-caption">자료별로 질문과 관련된 발췌를 최대 6개씩 표시합니다. 일치하는 단어가 적으면 관련성이 낮을 수 있습니다.</p>
+      {cards.length >= 40 && <p role="status">노트에 근거 40건을 담았습니다. 더 담으려면 기존 근거를 제거하세요.</p>}
+      {result.sources.map((source, i) => <section key={refKey(source)}>
+        <h3>{i + 1}. {source.title || '확인할 수 없는 자료'}</h3>
+        {!source.passages.length && <p>{source.status === 'unavailable' ? '삭제되었거나 접근할 수 없습니다.' : '발췌할 본문이 없습니다.'}</p>}
+        {source.passages.map((p, j) => {
+          const key = (i + 1) + '.' + (j + 1);
+          const card: EvidenceCard = { kind: source.kind, id: source.id, title: p.paper_title || source.title, key: p.key, passage: p, note: '' };
+          const added = cards.some(c => c.key === p.key);
+          return <article className="ew-card" key={p.key} id={'ew-source-' + key} tabIndex={-1}>
+            <div className="ew-row"><b>[{key}]</b>
+              <button type="button" disabled={added || cards.length >= 40} onClick={() => add(card)}>{added ? '노트에 담음' : '+ 근거 담기'}</button>
+            </div>
+            {p.paper_title && p.paper_title !== source.title && <b>{p.paper_title}</b>}
+            <CardExcerpt card={card} />
+          </article>;
+        })}
+      </section>)}
+    </section>}
+  </div>;
+}
