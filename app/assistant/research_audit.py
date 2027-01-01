@@ -21,7 +21,7 @@ def review_case(index, expected, score, program, engine, choices):
     }
 
 
-def summarize_cases(cases, questions, result):
+def summarize_cases(cases, questions, result, *, max_latency_increase=None):
     counts = Counter(c["outcome"] for c in cases)
     count = len(cases)
     hits = sum(c["shortlist_hit"] for c in cases)
@@ -47,10 +47,21 @@ def summarize_cases(cases, questions, result):
         if blocked > misses / 2:
             question = "분류 임계값을 낮추면 기준 경로만 사용한 문항에서 정답 문서를 더 찾을 수 있을까요?"
             change = "분류 임계값만 낮추고 새 표본에서 후보 경로 사용률과 정답 수를 함께 확인합니다."
+        elif "ranking" in cases[0]:
+            # Hybrid sorts the entire corpus before truncation. K cannot change its first hit.
+            question = "정답 문서를 놓친 유형에서 어휘 점수의 가중치를 바꾸면 1위 정확도가 개선될까요?"
+            change = "같은 모델과 후보 수를 유지하고 어휘 점수의 가중치만 달리해 새 표본에서 비교합니다."
         else:
             question = "정답 문서가 빠진 질문 유형에서 검색 후보 범위를 넓히면 1위 정확도가 개선될까요?"
             change = "모델을 유지하고 후보 수만 늘려 정답 문서의 후보 포함률과 검색 시간을 함께 비교합니다."
         result["hypothesis"].update(question=question, change=change)
+    elif (max_latency_increase is not None and result.get("latency_change_pct") is not None
+          and result["latency_change_pct"] > float(max_latency_increase)
+          and len({_scaled(row[3], "점수") for row in questions}) == 1):
+        result["hypothesis"].update(
+            question="질문별로 검색 방식을 선택하면 정확도를 유지하면서 검색 p95를 낮출 수 있을까요?",
+            change="현재 분류 점수가 모두 같습니다. 정답과 독립적으로 산출한 서로 다른 분류 점수가 있는 새 표본에서 임계값을 비교합니다.",
+        )
     return {
         "eligible": sum(c["eligible"] for c in cases), "reranked": reranked,
         "baseline_abstentions": sum(c["baseline_abstained"] for c in cases),

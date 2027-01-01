@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -121,7 +122,7 @@ def model_version(mode: str) -> str:
         from src.utils.model_defaults import DEFAULT_EMBEDDING_MODEL
 
         return DEFAULT_EMBEDDING_MODEL
-    if mode == "e5":
+    if mode in ("e5", "hybrid"):
         folder = _snapshot(_E5)
         if folder is None:
             raise ValueError("다국어 E5 모델이 서버에 준비되어 있지 않습니다.")
@@ -161,7 +162,7 @@ class _LocalReranker:
             self.close()
             raise RuntimeError("로컬 모델을 불러올 수 없습니다.") from None
 
-    def _exchange(self, data: bytes, timeout: int):
+    def _exchange(self, data: bytes, timeout: int, *, max_reply: int = 256):
         # Both directions have deadlines, including payloads larger than the pipe buffer.
         proc = self.process
         if proc is None:
@@ -188,7 +189,7 @@ class _LocalReranker:
             while not response.endswith(b"\n"):
                 ready()
                 chunk = os.read(src, 256)
-                if not chunk or len(response) + len(chunk) > 256:
+                if not chunk or len(response) + len(chunk) > max_reply:
                     raise ValueError
                 response += chunk
         return json.loads(response)
@@ -196,11 +197,26 @@ class _LocalReranker:
     def index(self, texts):
         try:
             payload = json.dumps([None, texts], ensure_ascii=False).encode() + b"\n"
-            if self._exchange(payload, 60) != len(texts):
+            indexed = self._exchange(payload, 60)
+            if type(indexed) is not int or indexed != len(texts):
                 raise ValueError
         except Exception:
             self.close()
             raise RuntimeError("다국어 문서 색인을 준비하지 못했습니다.") from None
+
+    def score_all(self, query: str, count: int) -> list[float]:
+        """Receive one cosine per indexed document, in the original indexing order."""
+        try:
+            data = json.dumps([query, None], ensure_ascii=False).encode() + b"\n"
+            scores = self._exchange(data, 30, max_reply=4096)
+            if (not isinstance(scores, list) or len(scores) != count
+                    or any(type(x) not in (int, float) or not math.isfinite(x)
+                           or abs(x) > 1.00001 for x in scores)):
+                raise ValueError
+            return scores
+        except Exception:
+            self.close()
+            raise RuntimeError("다국어 모델 점수를 확인할 수 없습니다.") from None
 
     def predict(self, query, texts):
         try:
@@ -221,6 +237,25 @@ class _LocalReranker:
             proc.wait()
             proc.stdin.close()
             proc.stdout.close()
+
+
+def _fusion(lexical: list[int], char: list[int], k: int) -> list[int]:
+    """The v2 lexical/character cutoff depends on K, including the reciprocal-rank denominator."""
+    scores = {}
+    for indices in (lexical, char):
+        for pos, index in enumerate(indices[:k], 1):
+            scores[index] = scores.get(index, 0.0) + 1 / (k + pos)
+    return sorted(scores, key=scores.__getitem__, reverse=True)[:k]
+
+
+# Hangul particles often follow romanized method names with no space. Restrict
+# matches to whole identifiers so that, for instance, X2 does not match X20.
+_IDENTIFIER = re.compile(r"(?<![a-zA-Z0-9])[a-zA-Z][a-zA-Z0-9]*(?:[.+_-][a-zA-Z0-9]+)*(?![a-zA-Z0-9])")
+
+
+def _identifiers(text: str) -> set[str]:
+    return {key.casefold() for key in _IDENTIFIER.findall(unicodedata.normalize("NFKC", text))
+            if len(key) >= 3 and (not key.isalpha() or not key.islower())}
 
 
 class RetrievalEngine:
@@ -247,55 +282,96 @@ class RetrievalEngine:
         self.lexical_ids = ()
         self.shortlist_ids = ()
         self.reranked = False
+        self.candidate_ranking_ids = ()
+        self.rerank_only_ranking_ids = ()
+        self.rerank_only_top5_ids = ()
+        if mode == "hybrid":
+            self._identifier_docs = {}
+            for i, text in enumerate(self._texts):
+                for key in _identifiers(text):
+                    self._identifier_docs.setdefault(key, set()).add(i)
         if mode != "embedding":
             from sklearn.feature_extraction.text import TfidfVectorizer
 
             self._vectorizer = TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 4), lowercase=False)
             self._vectors = self._vectorizer.fit_transform([_normalize(t) for t in self._texts])
-        if mode in ("minilm", "e5"):
+        if mode in ("minilm", "e5", "hybrid"):
             self._model = _LocalReranker(self.model_version, deadline)
-            if mode == "e5":
+            if mode in ("e5", "hybrid"):
                 self._model.index(self._texts)
 
     def close(self):
-        if self._mode in ("minilm", "e5"):
+        if self._mode in ("minilm", "e5", "hybrid"):
             self._model.close()
 
     def _search(self, query: str) -> tuple[str | None, list[int]]:
         scores = self._bm25.get_scores(_tokens(query))
-        ranked = sorted(range(len(scores)), key=scores.__getitem__, reverse=True)[:self._top_k]
+        ranked = sorted(range(len(scores)), key=scores.__getitem__, reverse=True)
         best = self._ids[ranked[0]] if scores[ranked[0]] > 0 else None
         return best, [i for i in ranked if scores[i] > 0]
 
     def baseline(self, query_text: str) -> str | None:
         return self._search(query_text)[0]
 
+    def _hybrid(self, query, dense, lexical, char):
+        """Expand beyond the lexical shortlist and use complementary exact-name evidence."""
+        scores = {}
+        if max(dense) - min(dense) > 1e-6:
+            scores.update((i, score) for i, score in enumerate(dense) if score > 0)
+        # Each sparse source contributes at most 0.012 on the cosine scale.
+        # An exact method identifier adds 0.04 divided by document frequency.
+        for indices in (lexical, char):
+            for rank, i in enumerate(indices, 1):
+                scores[i] = scores.get(i, 0.0) + 0.012 / rank
+        for term in sorted(_identifiers(query)):
+            docs = self._identifier_docs.get(term, ())
+            for i in docs:
+                scores[i] = scores.get(i, 0.0) + 0.04 / len(docs)
+        # Document IDs are only a stable tiebreaker for equally supported candidates.
+        return sorted(scores, key=lambda i: (-scores[i], i))[:self._top_k]
+
     def candidate(self, query_text: str, route_score: str) -> str | None:
-        lexical, ranked = self._search(query_text)
-        self.lexical_ids = tuple(self._ids[i] for i in ranked)
+        lexical, word = self._search(query_text)
+        k = self._top_k
+        self.lexical_ids = tuple(self._ids[i] for i in word[:k])
         self.shortlist_ids = (lexical,) if lexical is not None else ()
+        self.candidate_ranking_ids = self.shortlist_ids
+        self.rerank_only_ranking_ids = self.rerank_only_top5_ids = self.shortlist_ids
         self.reranked = False
         if _probability(route_score) < self._threshold:
             return lexical
-        # Local candidates come from two positive-signal lists. Never fill an empty
-        # shortlist with the first document IDs. Remote transfer remains lexical only.
+        ranked = word[:k]
         if self._mode != "embedding":
             query = self._vectorizer.transform([_normalize(query_text)])
             scores = (self._vectors @ query.T).toarray().ravel()
             char = sorted((i for i, score in enumerate(scores) if score > 0),
-                          key=scores.__getitem__, reverse=True)[:self._top_k]
-            fusion = {}
-            for indices in (ranked, char):
-                for pos, i in enumerate(indices, 1):
-                    fusion[i] = fusion.get(i, 0.0) + 1 / (self._top_k + pos)
-            ranked = sorted(fusion, key=fusion.__getitem__, reverse=True)[:self._top_k]
+                          key=scores.__getitem__, reverse=True)
+            ranked = _fusion(word, char, k)
+            if self._mode == "hybrid":
+                dense = self._model.score_all(query_text, len(self._ids))
+                # Reuse one query encoding to test the same documents under both v2 cutoffs.
+                self.rerank_only_ranking_ids = self._dense_order(ranked, dense)
+                self.rerank_only_top5_ids = self._dense_order(_fusion(word, char, 5), dense)
+                ranked = self._hybrid(query_text, dense, word, char)
         if not ranked:
             return lexical
         self.reranked = True
         self.shortlist_ids = tuple(self._ids[i] for i in ranked)
+        if self._mode == "hybrid":
+            self.candidate_ranking_ids = self.shortlist_ids
+            return self.candidate_ranking_ids[0]
+        if self._mode == "e5":
+            dense = self._model.score_all(query_text, len(self._ids))
+            self.candidate_ranking_ids = self._dense_order(ranked, dense)
+            return self.candidate_ranking_ids[0]
         if self._mode == "tfidf":
-            winner = max(ranked, key=scores.__getitem__)
-            return self._ids[winner] if scores[winner] > 0 else lexical
+            ordered = sorted(ranked, key=scores.__getitem__, reverse=True)
+            if scores[ordered[0]] > 0:
+                self.candidate_ranking_ids = tuple(self._ids[i] for i in ordered)
+                return self.candidate_ranking_ids[0]
+            return lexical
+        # These two providers return only the winning position, not a full ordering.
+        self.candidate_ranking_ids = None
         texts = [self._texts[i] for i in ranked]
         if self._mode == "embedding":
             winner = self._rerank(query_text, texts)
@@ -304,3 +380,6 @@ class RetrievalEngine:
         else:
             winner = self._model.predict(query_text, texts)
         return self._ids[ranked[winner]]
+
+    def _dense_order(self, indices, scores):
+        return tuple(self._ids[i] for i in sorted(indices, key=scores.__getitem__, reverse=True))

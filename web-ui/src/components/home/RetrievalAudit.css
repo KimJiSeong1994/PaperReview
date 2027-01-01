@@ -27,3 +27,13 @@
   .retrieval-audit dd { font-size: 16px; }
   .ws-library .ew-shell .retrieval-audit button { padding-inline: 5px; }
 }
+.audit-paths { margin-top: 16px; border-top: var(--home-line); padding-top: 14px; }
+.ew-shell .audit-paths .ra-table { margin-block: 8px; font-variant-numeric: tabular-nums; }
+.ew-shell .audit-paths .ra-table :is(td, th) { white-space: nowrap; }
+.ew-shell .audit-paths .audit-paired { margin-top: 10px; font-size: 14px; }
+.audit-ranks { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 4px; color: var(--ws-muted); font-variant-numeric: tabular-nums; }
+.audit-ranks span:last-child { color: var(--ws-accent); font-weight: 600; }
+.audit-ranks small { font-size: inherit; font-weight: 400; }
+@media (max-width: 450px) {
+  .ew-shell .audit-paths .ra-table :is(td, th) { padding-inline: 4px; font-size: 12px; }
+}

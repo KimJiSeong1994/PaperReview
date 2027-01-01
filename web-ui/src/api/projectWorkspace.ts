@@ -25,6 +25,10 @@ export type Notebook = ExperimentPlan & {
   decisions: (EvidenceDecision & { created_at: string; plan: ExperimentPlan; experiment?: Experiment })[];
 };
 export interface EvidenceResults {
+  search_info?: {
+    mode: 'terms' | 'hybrid'; candidate_count: number;
+    reason: 'ok' | 'unavailable' | 'busy' | 'too_long' | 'insufficient' | 'error';
+  };
   question: string;
   sources: (EvidenceRef & {
     title: string; status: 'ready' | 'empty' | 'unavailable'; passages: Passage[];
@@ -37,9 +41,9 @@ export const readWorkspace = async (id: string, signal: AbortSignal) =>
   (await api.get<Notebook>(url(id), { signal })).data;
 
 export const askWorkspace = async (
-  id: string, sources: EvidenceRef[], question: string, synthesize: boolean, signal: AbortSignal,
+  id: string, sources: EvidenceRef[], question: string, synthesize: boolean, signal: AbortSignal, semantic = false,
 ) => (await api.post<EvidenceResults>(url(id) + '/query', {
-  question, synthesize, sources: sources.map(({ kind, id }) => ({ kind, id })),
+  question, synthesize, ...(semantic && { semantic }), sources: sources.map(({ kind, id }) => ({ kind, id })),
 }, { signal })).data;
 
 export const cardLink = ({ kind, id, key }: EvidenceCard): CardLink => ({ kind, id, key });

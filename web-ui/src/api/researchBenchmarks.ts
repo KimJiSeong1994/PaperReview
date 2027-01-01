@@ -1,8 +1,17 @@
 import { api } from './base';
 import type { Notebook } from './projectWorkspace';
 
-export type Mode = 'tfidf' | 'minilm' | 'e5' | 'embedding';
+export type Mode = 'tfidf' | 'minilm' | 'e5' | 'hybrid' | 'embedding';
+export type SearchPath = 'lexical' | 'incumbent5' | 'incumbent' | 'hybrid';
+export type Discovery = {
+  k: number; judged_multiple: number;
+  paths: Record<SearchPath, {
+    depth: number; top1: number; top5: number; topk: number; any1: number; any5: number; anyk: number; mrr: number;
+  }>;
+  paired: { wins: number; losses: number; delta_pp: number; ci_low_pp: number; ci_high_pp: number; p_value: number };
+};
 export type CaseReview = {
+  ranking?: Record<SearchPath, { rank: number | null; relevant_rank: number | null }>;
   position: number; outcome: 'both' | 'win' | 'loss' | 'neither';
   eligible: boolean; reranked: boolean; lexical_hit: boolean; shortlist_hit: boolean;
   baseline_abstained: boolean; candidate_abstained: boolean;
@@ -19,13 +28,13 @@ export type BenchmarkPlan = {
 };
 export type Inputs = { revision: number; program: BenchmarkPlan; corpus: string; queries: string };
 export type Quote = {
-  protocol?: string; quote_id: string; program: BenchmarkPlan; model_version: string; baseline: string;
+  judged_multiple?: number; protocol?: string; quote_id: string; program: BenchmarkPlan; model_version: string; baseline: string;
   documents: number; questions: number; routed: number; corpus_sha256: string; queries_sha256: string;
   budget: { max_calls: number; max_tokens: number; max_cost_microusd: number; usd_per_million: string | null };
 };
 export type Caps = { allow_external: boolean; max_cost_microusd: number; max_tokens: number };
 export type PairedResult = {
-  audit?: ErrorAudit;
+  audit?: ErrorAudit; discovery?: Discovery;
   count: number; baseline_correct: number; candidate_correct: number; wins: number; losses: number;
   both_correct: number; both_wrong: number; delta_pp: number; ci_low_pp: number; ci_high_pp: number;
   p_value: number; confidence_method: string; baseline_p95_ms: number; candidate_p95_ms: number;
@@ -40,7 +49,7 @@ export type Benchmark = {
     usage: { calls: number; tokens: number; cost_microusd: number; pending: null | { tokens: number; cost_microusd: number } };
   };
 };
-export type Providers = { e5?: boolean; minilm: boolean; embedding: { enabled: boolean; model: string; usd_per_million: string | null } };
+export type Providers = { hybrid?: boolean; e5?: boolean; minilm: boolean; embedding: { enabled: boolean; model: string; usd_per_million: string | null } };
 const path = (id: string) => '/api/me/research-projects/' + encodeURIComponent(id) + '/workspace/agent/benchmarks';
 export async function listBenchmarks(id: string, signal: AbortSignal) {
   return (await api.get<{ providers: Providers; benchmarks: Benchmark[] }>(path(id), { signal })).data;

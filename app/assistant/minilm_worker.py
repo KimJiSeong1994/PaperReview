@@ -37,14 +37,14 @@ def _choose(model, batch):
 
 
 class _Multilingual:
-    """Index once, score shortlisted passages by cosine similarity to the query."""
+    """Index once in input order and score all passages with a single query vector."""
     def __init__(self, folder):
         from transformers import AutoModel, AutoTokenizer
 
         self.tokenizer = AutoTokenizer.from_pretrained(str(folder), local_files_only=True, trust_remote_code=False)
         self.model = AutoModel.from_pretrained(str(folder), local_files_only=True, trust_remote_code=False,
                                                use_safetensors=True).eval()
-        self.vectors = {}
+        self.matrix = None
 
     def _encode(self, texts):
         import torch
@@ -57,20 +57,24 @@ class _Multilingual:
             return torch.nn.functional.normalize(mean, p=2, dim=1)
 
     def index(self, texts):
-        if (self.vectors or not isinstance(texts, list) or not 2 <= len(texts) <= 100
-                or not all(isinstance(t, str) and 1 <= len(t) <= 2000 for t in texts)):
-            raise ValueError
-        for start in range(0, len(texts), 8):
-            batch = texts[start:start+8]
-            embeddings = self._encode(["passage: " + t for t in batch])
-            self.vectors.update(zip(batch, embeddings, strict=True))
-        return len(self.vectors)
-
-    def predict(self, pairs, **kwargs):
         import torch
 
-        vector = self._encode(["query: " + pairs[0][0]])[0]
-        return (torch.stack([self.vectors[text] for _, text in pairs]) @ vector).tolist()
+        if (self.matrix is not None or not isinstance(texts, list) or not 2 <= len(texts) <= 100
+                or not all(isinstance(t, str) and 1 <= len(t) <= 2000 for t in texts)):
+            raise ValueError
+        batches = [self._encode(["passage: " + t for t in texts[start:start+8]])
+                   for start in range(0, len(texts), 8)]
+        self.matrix = torch.cat(batches, dim=0)
+        return len(self.matrix)
+
+    def score_all(self, query):
+        if self.matrix is None or not isinstance(query, str) or not 1 <= len(query) <= 300:
+            raise ValueError
+        vector = self._encode(["query: " + query])[0]
+        scores = (self.matrix @ vector).tolist()
+        if not all(math.isfinite(x) for x in scores):
+            raise ValueError
+        return scores
 
 
 def main():
@@ -91,7 +95,14 @@ def main():
         replies.write(json.dumps(folder.name).encode() + b"\n")
         for line in sys.stdin.buffer:
             batch = json.loads(line)
-            answer = model.index(batch[1]) if batch[0] is None else _choose(model, batch)
+            if type(batch) is not list or len(batch) != 2:
+                raise ValueError
+            if batch[0] is None:
+                answer = model.index(batch[1])
+            elif batch[1] is None:
+                answer = model.score_all(batch[0])
+            else:
+                answer = _choose(model, batch)
             replies.write(json.dumps(answer).encode() + b"\n")
 
 

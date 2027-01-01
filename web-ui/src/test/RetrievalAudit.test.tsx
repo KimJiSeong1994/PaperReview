@@ -37,6 +37,33 @@ const item: Benchmark = {
   },
 };
 
+function hybridFixture() {
+  const study = structuredClone(item);
+  const d = study.details;
+  const result = d.result!;
+  d.protocol = 'paired-top1-v3';
+  d.documents = 10;
+  d.program.mode = 'hybrid';
+  d.program.top_k = 10;
+  d.judged_multiple = 1;
+  const missed = { rank: null, relevant_rank: null };
+  const first = { rank: 1, relevant_rank: 1 };
+  const ranked: CaseReview[] = [
+    { ...cases[0], ranking: { lexical: missed, incumbent5: missed, incumbent: { rank: 8, relevant_rank: 8 }, hybrid: first } },
+    { ...cases[1], ranking: { lexical: missed, incumbent5: missed, incumbent: missed, hybrid: missed } },
+    { ...cases[2], ranking: { lexical: first, incumbent5: first, incumbent: first, hybrid: { rank: 2, relevant_rank: 1 } } },
+  ];
+  const path = { depth: 10, top1: 1, top5: 1, topk: 1, any1: 1, any5: 1, anyk: 1, mrr: 1 / 3 };
+  result.discovery = {
+    k: 10, judged_multiple: 1,
+    paths: { lexical: path, incumbent5: { ...path, depth: 5 },
+      incumbent: { ...path, topk: 2, anyk: 2, mrr: 1.125 / 3 },
+      hybrid: { ...path, top5: 2, topk: 2, any1: 2, any5: 2, anyk: 2, mrr: 0.5 } },
+    paired: { wins: 1, losses: 1, delta_pp: 0, ci_low_pp: -83.52, ci_high_pp: 83.52, p_value: 1 },
+  };
+  return { study, result, ranked };
+}
+
 function file(text: string) {
   const bytes = new TextEncoder().encode(text);
   return { size: bytes.length, arrayBuffer: async () => bytes.buffer } as File;
@@ -81,6 +108,47 @@ describe('retrieval case audit', () => {
     fireEvent.click(screen.getByText('문항별 진단 보기'));
     await screen.findByLabelText('내 질문 파일 연결');
     expect(screen.queryByText('개선, 문항')).toBeNull();
+  });
+
+  it('shows four ranked paths, optional inclusive hits and primary ranks without exporting individual rows', async () => {
+    const { study, ranked } = hybridFixture();
+    vi.mocked(getBenchmarkCases).mockResolvedValue(ranked);
+    render(<RetrievalAudit id="test" item={study} />);
+    const table = within(screen.getByRole('table', { name: '검색 경로별 정답 순위' }));
+    expect(table.getAllByRole('row')).toHaveLength(5);
+    expect(table.getByText('0.500')).toBeVisible();
+    expect(screen.getByText(/임계값 미만인 문항/)).toBeVisible();
+    expect(table.getByText('기존 E5 · 5개')).toBeVisible();
+    expect(table.getByText('기존 E5 · 10개')).toBeVisible();
+    expect(screen.getByText(/추가 관련 문헌 포함/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('문항별 진단 보기'));
+    const list = within(await screen.findByRole('list', { name: '문항별 결과' }));
+    expect(list.getByText(/통합 검색 2위/)).toBeVisible();
+    expect(list.getByText(/관련 문헌 포함 1위/)).toBeVisible();
+    const text = auditMarkdown(study);
+    expect(text).toContain('검색 경로별 정답 순위');
+    expect(text).toContain('기존 E5 · 10개');
+    expect(text).toContain('0.500');
+    expect(text).toContain('추가 관련 문헌 포함');
+    expect(text).not.toMatch(/비공개 문항|개인 실험명|hidden-|3번/);
+  });
+
+  it('rejects incomplete, out-of-depth and inconsistent rank receipts before attaching text', () => {
+    const { study, result, ranked } = hybridFixture();
+    expect(checkedCases(ranked, result)).toEqual(ranked);
+    expect(() => checkedCases(cases, result)).toThrow();
+    expect(() => checkedCases(ranked, item.details.result!)).toThrow();
+    for (const rank of [0, 11, 1.5, null, 3]) {
+      const stale = structuredClone(ranked);
+      stale[2].ranking!.hybrid.rank = rank;
+      expect(() => checkedCases(stale, result)).toThrow();
+    }
+    ranked[2].ranking!.hybrid.relevant_rank = 3;
+    expect(() => checkedCases(ranked, result)).toThrow();
+    delete result.discovery;
+    render(<RetrievalAudit id="test" item={study} />);
+    expect(screen.queryByText('문항별 진단 보기')).toBeNull();
+    expect(() => auditMarkdown(study)).toThrow();
   });
 
   it('supports JSON arrays but never maps a partial file', async () => {

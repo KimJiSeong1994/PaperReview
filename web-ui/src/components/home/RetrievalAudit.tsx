@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
-import { getBenchmarkCases, type Benchmark, type CaseReview } from '../../api/researchBenchmarks';
-import { auditMarkdown, checkedCases, localQuestions } from '../../utils/retrievalAudit';
+import { getBenchmarkCases, type Benchmark, type CaseReview, type Discovery } from '../../api/researchBenchmarks';
+import { auditMarkdown, checkedCases, localQuestions, paths, pathTitle, thresholdNote, validDiscovery } from '../../utils/retrievalAudit';
 import { Mark } from './EvidenceArt';
 import './RetrievalAudit.css';
 
@@ -22,6 +22,49 @@ function cause(row: CaseReview) {
   if (!row.eligible) return '임계값 미만 · 기준 오답';
   if (!row.shortlist_hit) return row.candidate_abstained ? '후보 누락 · 결과 없음' : '후보 누락';
   return '후보에 포함됐으나 1위 선택 실패';
+}
+
+const signed = (v: number) => (v > 0 ? '+' : '') + v.toFixed(2);
+
+function DiscoveryReview({ summary, count, routed }: { summary: Discovery; count: number; routed: number }) {
+  const { k, judged_multiple: multiple, paired } = summary;
+  return <section className="audit-paths" aria-label="검색 경로 비교">
+    <b>검색 경로별 정답 순위</b>
+    <p className="ew-caption">전체 {count}문항 중 지정 정답을 찾은 문항 수입니다. 후보 포함은 각 경로의 상위 문서 수까지 셉니다.</p>
+    <div className="ra-table rb-table"><table aria-label="검색 경로별 정답 순위">
+      <thead><tr><th>경로</th><th>1위</th><th>5위 이내</th><th>후보 포함</th><th>MRR</th></tr></thead>
+      <tbody>{paths.map(name => {
+        const p = summary.paths[name];
+        return <tr key={name}>
+          <th scope="row">{pathTitle(name, k)}</th><td>{p.top1}</td><td>{p.top5}</td><td>{p.topk}</td><td>{p.mrr.toFixed(3)}</td>
+        </tr>;
+      })}</tbody>
+    </table></div>
+    <p className="ew-caption">BM25+와 통합 검색은 상위 {k}개까지 비교합니다. MRR은 정답 순위 역수의 평균으로, 누락은 0점입니다.</p>
+    {routed < count && <p className="ew-caption">{thresholdNote}</p>}
+    <p className="audit-paired">기존 E5 후보 5개 대비 통합 검색 1위 정확도 <b>{signed(paired.delta_pp)}%p</b></p>
+    <p className="ew-caption">통합만 정답 {paired.wins}건 · 기존만 정답 {paired.losses}건 · 탐색 비교 95% 신뢰구간 {signed(paired.ci_low_pp)} ~ {signed(paired.ci_high_pp)}%p · 양측 McNemar p = {paired.p_value.toPrecision(3)}</p>
+    {multiple > 0 && <details className="ra-guide">
+      <summary>추가 관련 문헌 포함 · {multiple}문항에 지정<Mark name="down" size={15} /></summary>
+      <p>지정 정답 또는 추가 관련 문헌을 찾은 전체 문항 수입니다. 실측 판정에는 지정 정답만 사용합니다.</p>
+      <div className="ra-table rb-table"><table aria-label="관련 문헌 포함 문항 수">
+        <thead><tr><th>경로</th><th>1위</th><th>5위 이내</th><th>후보 포함</th></tr></thead>
+        <tbody>{paths.map(name => {
+          const p = summary.paths[name];
+          return <tr key={name}><th scope="row">{pathTitle(name, k)}</th>
+            <td>{p.any1}</td><td>{p.any5}</td><td>{p.anyk}</td></tr>;
+        })}</tbody>
+      </table></div>
+    </details>}
+  </section>;
+}
+
+function CaseRanks({ ranking, k }: { ranking: NonNullable<CaseReview['ranking']>; k: number }) {
+  return <div className="audit-ranks">{paths.map(name => {
+    const { rank, relevant_rank: inclusive } = ranking[name];
+    return <span key={name}>{pathTitle(name, k)} {rank ? rank + '위' : '누락'}
+      {inclusive !== rank && <small> (관련 문헌 포함 {inclusive}위)</small>}</span>;
+  })}</div>;
 }
 
 type Props = { id: string; item: Benchmark };
@@ -91,6 +134,7 @@ function Cases({ id, item }: Props) {
         <div>
           {questions && <p>{questions[row.position - 1]}</p>}
           <b>{outcomes[row.outcome]}</b> · {cause(row)}
+          {row.ranking && <CaseRanks ranking={row.ranking} k={item.details.program.top_k} />}
         </div>
       </li>)}</ol>
     </div>}
@@ -100,6 +144,7 @@ function Cases({ id, item }: Props) {
 export default function RetrievalAudit({ id, item }: Props) {
   const r = item.details.result;
   if (!r || item.status !== 'completed') return null;
+  if (!validDiscovery(item)) return <p role="alert">검색 경로별 집계를 확인할 수 없습니다. 실측 기록을 다시 불러오세요.</p>;
   const a = r.audit;
   return <section className="retrieval-audit" aria-label="검색 결과 검토">
     <div className="ew-row">
@@ -116,6 +161,7 @@ export default function RetrievalAudit({ id, item }: Props) {
       </dl>
       <p className="ew-caption">재정렬 대상 {a.eligible}건 중 {a.reranked}건 실행 · 서로 다른 정답 문서 {a.distinct_targets}건</p>
       {a.warnings.map(w => <p key={w} className="ew-caption">{w}</p>)}
+      {r.discovery && <DiscoveryReview summary={r.discovery} count={r.count} routed={item.details.routed} />}
       {item.details.program.case_review && <Cases key={item.id} id={id} item={item} />}
     </>}
   </section>;

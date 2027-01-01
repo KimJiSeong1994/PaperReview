@@ -58,6 +58,28 @@ describe('private project evidence', () => {
     vi.mocked(fetchMyDocuments).mockResolvedValue([]);
   });
 
+  it('opts in to local ranking separately from synthesis and explains fallback', async () => {
+    const dialog = await open();
+    fireEvent.click(await dialog.findByRole('checkbox', { name: /첫 논문/ }));
+    const toggle = dialog.getByRole('checkbox', { name: '의미 검색' });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    const data = {
+      question: project.questions, sources: [{ ...source, title: '첫 논문', status: 'ready', passages: [passage] }], answers: [],
+    };
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { ...data, search_info: { mode: 'terms', reason: 'busy', candidate_count: 2 } } })
+      .mockResolvedValueOnce({ data: { ...data, search_info: { mode: 'hybrid', reason: 'ok', candidate_count: 2 } } });
+    fireEvent.click(dialog.getByText('선택 자료에서 찾기'));
+    expect(await dialog.findByText(/용어 검색 결과를 표시합니다/)).toBeVisible();
+    expect(api.post).toHaveBeenCalledWith(path + '/query', {
+      sources: [source], question: project.questions, synthesize: false, semantic: true,
+    }, expect.anything());
+    fireEvent.click(dialog.getByText('선택 자료에서 찾기'));
+    expect(await dialog.findByText(/발췌 2건의 의미와 용어/)).toBeVisible();
+    fireEvent.click(toggle);
+    expect(dialog.queryByText('+ 근거 담기')).toBeNull();
+  });
+
   it('queries explicit links only and saves coordinates, selection and notes without private text', async () => {
     const dialog = await open();
     expect(dialog.queryByText('간접 연결')).toBeNull();

@@ -1,9 +1,74 @@
-import type { Benchmark, CaseReview, PairedResult } from '../api/researchBenchmarks';
+import type { Benchmark, CaseReview, Discovery, PairedResult, SearchPath } from '../api/researchBenchmarks';
 import { plainMarkdown } from './plainMarkdown';
 
 const signed = (x: number) => (x > 0 ? '+' : '') + x.toFixed(2);
 const accuracy = (n: number, total: number) => (n * 100 / total).toFixed(2) + '%';
 const statuses = { supported: '목표 지지', missed: '기준 미달', inconclusive: '근거 부족' };
+
+export const thresholdNote = '임계값 미만인 문항은 기존 E5와 통합 검색에서 어휘 검색 첫 결과만 씁니다. BM25+ 행에는 원래 후보를 표시합니다.';
+export const paths: SearchPath[] = ['lexical', 'incumbent5', 'incumbent', 'hybrid'];
+export function pathTitle(name: SearchPath, k: number) {
+  if (name === 'lexical') return 'BM25+';
+  if (name === 'hybrid') return '통합 검색';
+  if (name === 'incumbent5') return '기존 E5 · 5개';
+  return '기존 E5 · ' + (k === 5 ? '설정 ' : '') + k + '개';
+}
+
+// A v3 receipt must be complete before display, export or local binding.
+export function validDiscovery(item: Benchmark) {
+  const d = item.details, r = d.result, summary = r?.discovery;
+  if (d.program.mode !== 'hybrid') return !summary && d.protocol !== 'paired-top1-v3';
+  if (!r || !summary || !r.audit || d.protocol !== 'paired-top1-v3' || d.questions !== r.count) return false;
+  const { k, judged_multiple: multiple, paired } = summary;
+  const count = (x: number) => Number.isInteger(x) && x >= 0 && x <= r.count;
+  if (k !== d.program.top_k || !Number.isInteger(k) || k < 5 || k > 10 || k > d.documents
+    || multiple !== d.judged_multiple || !count(multiple) || !paired || !count(paired.wins) || !count(paired.losses)
+    || paired.wins + paired.losses > r.count || !Number.isFinite(paired.p_value) || paired.p_value < 0 || paired.p_value > 1
+    || ![paired.delta_pp, paired.ci_low_pp, paired.ci_high_pp].every(v => Number.isFinite(v) && Math.abs(v) <= 100)
+    || paired.ci_low_pp > paired.ci_high_pp) return false;
+  for (const name of paths) {
+    const p = summary.paths?.[name];
+    if (!p || p.depth !== (name === 'incumbent5' ? 5 : k)
+      || ![p.top1, p.top5, p.topk, p.any1, p.any5, p.anyk].every(count)
+      || p.top1 > p.top5 || p.top5 > p.topk || p.any1 > p.any5 || p.any5 > p.anyk
+      || (p.depth === 5 && (p.top5 !== p.topk || p.any5 !== p.anyk))
+      || [p.any1 - p.top1, p.any5 - p.top5, p.anyk - p.topk].some(v => v < 0 || v > multiple)
+      || !Number.isFinite(p.mrr) || p.mrr < 0 || p.mrr > 1) return false;
+  }
+  const { lexical, incumbent5, hybrid } = summary.paths;
+  return lexical.top1 === r.baseline_correct && lexical.topk === r.count - r.audit.lexical_misses
+    && hybrid.top1 === r.candidate_correct && hybrid.topk === r.audit.retrieved
+    && paired.wins - paired.losses === hybrid.top1 - incumbent5.top1
+    && Math.abs(paired.delta_pp - (paired.wins - paired.losses) * 100 / r.count) < 1e-6;
+}
+
+function discoveryLines(summary: Discovery) {
+  const { k, paths: scores, paired, judged_multiple: multiple } = summary;
+  const lines = [
+    '', '## 검색 경로별 정답 순위', '',
+    '| 경로 | 후보 수 | 1위 | 5위 이내 | 후보 포함 | MRR |',
+    '|---|---:|---:|---:|---:|---:|',
+    ...paths.map(name => {
+      const p = scores[name];
+      return '| ' + [pathTitle(name, k), p.depth, p.top1, p.top5, p.topk, p.mrr.toFixed(3)].join(' | ') + ' |';
+    }),
+    '', '지정 정답을 찾은 문항 수입니다. MRR은 정답 순위 역수의 평균이며 후보 누락은 0으로 계산합니다.',
+    '', '- 기존 E5 후보 5개 대비 통합 검색 1위 차이 · ' + signed(paired.delta_pp) + '%p · 통합만 정답 '
+      + paired.wins + '건 · 기존만 정답 ' + paired.losses + '건',
+    '- 탐색 비교 · 95% 신뢰구간 ' + signed(paired.ci_low_pp) + ' ~ ' + signed(paired.ci_high_pp)
+      + '%p · 양측 McNemar p = ' + paired.p_value.toPrecision(6),
+    '- 통합 검색 p95에는 기존 E5 순위 비교 계산이 포함됩니다.',
+  ];
+  if (multiple) lines.push('', '### 추가 관련 문헌 포함', '',
+    multiple + '문항에 추가 문헌을 지정했습니다. 아래는 전체 문항의 참고 집계이며 판정에는 지정 정답만 사용합니다.', '',
+    '| 경로 | 1위 | 5위 이내 | 후보 포함 |', '|---|---:|---:|---:|',
+    ...paths.map(name => {
+      const p = scores[name];
+      return '| ' + [pathTitle(name, k), p.any1, p.any5, p.anyk].join(' | ') + ' |';
+    }),
+  );
+  return lines;
+}
 
 // Use only aggregate fields. Local questions, study titles, per-case data, run IDs
 // and provider credentials must never enter the file.
@@ -11,6 +76,7 @@ export function auditMarkdown(item: Benchmark): string {
   const d = item.details;
   const r = d.result;
   if (!r || item.status !== 'completed') throw new Error('완료된 실측만 내보낼 수 있습니다.');
+  if (!validDiscovery(item)) throw new Error('검색 경로별 집계를 확인하세요.');
   const a = r.audit;
   const p = d.program;
   const h = r.hypothesis;
@@ -52,6 +118,10 @@ export function auditMarkdown(item: Benchmark): string {
     '- 서로 다른 정답 문서 ' + a.distinct_targets + '건',
     ...a.warnings.map(s => '- ' + plainMarkdown(s)),
   );
+  if (r.discovery) {
+    lines.push(...discoveryLines(r.discovery));
+    if (d.routed < r.count) lines.push('', thresholdNote);
+  }
   lines.push(
     '',
     '## 해석과 한계',
@@ -126,6 +196,34 @@ export async function localQuestions(file: File, expected: string, count: number
   throw new Error('실측에 사용한 원본 질문 파일과 일치하지 않습니다. 파일과 판본을 확인하세요.');
 }
 
+function ranksMatch(rows: CaseReview[], discovery: Discovery) {
+  for (const name of paths) {
+    const p = discovery.paths[name];
+    const ranks = rows.map(c => c.ranking?.[name]);
+    const inRange = (n: number | null) => n === null || (Number.isInteger(n) && n >= 1 && n <= p.depth);
+    if (ranks.some(v => !v || !inRange(v.rank) || !inRange(v.relevant_rank)
+      || (v.rank !== null && (v.relevant_rank === null || v.relevant_rank > v.rank)))) return false;
+    const positions = ranks.flatMap(v => v?.rank ?? []);
+    const inclusive = ranks.flatMap(v => v?.relevant_rank ?? []);
+    if (positions.length !== p.topk || positions.filter(n => n === 1).length !== p.top1
+      || positions.filter(n => n <= 5).length !== p.top5 || inclusive.length !== p.anyk
+      || inclusive.filter(n => n === 1).length !== p.any1 || inclusive.filter(n => n <= 5).length !== p.any5
+      || Math.abs(positions.reduce((s, n) => s + 1 / n, 0) / rows.length - p.mrr) > 1e-9) return false;
+  }
+  let wins = 0, losses = 0, changed = 0;
+  for (const c of rows) {
+    const ranking = c.ranking!;
+    const current = ranking.hybrid.rank === 1, old = ranking.incumbent5.rank === 1;
+    if (current !== (c.outcome === 'both' || c.outcome === 'win')
+      || (ranking.lexical.rank === 1) !== (c.outcome === 'both' || c.outcome === 'loss')
+      || c.shortlist_hit !== (ranking.hybrid.rank !== null) || c.lexical_hit !== (ranking.lexical.rank !== null)) return false;
+    if (current && !old) wins++;
+    if (old && !current) losses++;
+    if (paths.some(name => ranking[name].rank !== ranking[name].relevant_rank)) changed++;
+  }
+  return wins === discovery.paired.wins && losses === discovery.paired.losses && changed <= discovery.judged_multiple;
+}
+
 export function checkedCases(cases: CaseReview[], result: PairedResult) {
   const rows = [...cases].sort((a, b) => a.position - b.position);
   const counts = { win: result.wins, loss: result.losses, both: result.both_correct, neither: result.both_wrong };
@@ -147,5 +245,6 @@ export function checkedCases(cases: CaseReview[], result: PairedResult) {
     || rows.filter(c => !c.lexical_hit).length !== a.lexical_misses
     || rows.filter(c => c.baseline_abstained).length !== a.baseline_abstentions
     || rows.filter(c => c.candidate_abstained).length !== a.candidate_abstentions) throw mismatch();
+  if (result.discovery ? !ranksMatch(rows, result.discovery) : rows.some(c => c.ranking !== undefined)) throw mismatch();
   return rows;
 }

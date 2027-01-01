@@ -61,7 +61,7 @@ def listing(db, project_id, owner):
         try:
             item = _public(row)
             d = item["details"]
-            if (d["protocol"] in ("paired-top1-v1", "paired-top1-v2") and d["program"]["title"]
+            if (d["protocol"] in ("paired-top1-v1", "paired-top1-v2", "paired-top1-v3") and d["program"]["title"]
                     and isinstance(d["usage"], dict) and isinstance(d["budget"], dict)):
                 results.append(item)
         except (ValueError, TypeError, KeyError, RecursionError):
@@ -206,7 +206,7 @@ def expire(db):
             conn.execute("SAVEPOINT expire_one")
             try:
                 d = json.loads(row["details"])
-                if d["protocol"] not in ("paired-top1-v1", "paired-top1-v2") or d["usage"]["cost_microusd"] < 0:
+                if d["protocol"] not in ("paired-top1-v1", "paired-top1-v2", "paired-top1-v3") or d["usage"]["cost_microusd"] < 0:
                     raise ValueError("invalid receipt")
                 d["reason"] = "기한 만료 또는 실행 중단으로 자동 재시도하지 않았습니다."
                 save(conn, row, d, "expired")

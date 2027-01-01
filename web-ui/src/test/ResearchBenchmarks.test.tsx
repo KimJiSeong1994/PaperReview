@@ -34,9 +34,9 @@ const item: Benchmark = {
     },
   },
 };
-function harness(benchmarks: Benchmark[] = [], enable = false, parent: Transfer | null = null) {
+function harness(benchmarks: Benchmark[] = [], enable = false, parent: Transfer | null = null, hybrid = false) {
   vi.mocked(api.get).mockResolvedValue({ data: { benchmarks, providers: {
-    minilm: false, embedding: { enabled: enable, model: 'text-embedding-3-small', usd_per_million: '0.2' },
+    hybrid, minilm: false, embedding: { enabled: enable, model: 'text-embedding-3-small', usd_per_million: '0.2' },
   } } });
   function Panel() {
     const [bar, setBar] = useState<HTMLElement | null>(null);
@@ -54,8 +54,34 @@ describe('paired retrieval verification', () => {
     expect(screen.getByLabelText('분류 임계값 (0~1)')).toHaveValue('0.80');
     expect(screen.getByRole('option', { name: /OpenAI/ })).toBeDisabled();
     expect(screen.getByRole('option', { name: /MiniLM/ })).toBeDisabled();
+    expect(screen.getByRole('option', { name: /통합 검색/ })).toBeDisabled();
     expect(screen.getByLabelText('후보 재정렬 모델')).toHaveValue('tfidf');
     expect(api.post).not.toHaveBeenCalled();
+  });
+  it('keeps hybrid local, bounds the comparison depth and distinguishes alternative judgments', async () => {
+    harness([], false, null, true);
+    await waitFor(() => expect(screen.getByRole('option', { name: /통합 검색/ })).toBeEnabled());
+    fireEvent.click(screen.getByText('예시 채우기'));
+    fireEvent.change(screen.getByLabelText('후보 재정렬 모델'), { target: { value: 'hybrid' } });
+    const field = screen.getByLabelText('상위 문서 수 (5~10)');
+    expect(field).toHaveValue('5');
+    expect(screen.getByText(/relevant_ids/)).toBeInTheDocument();
+    for (const value of ['4', '11']) {
+      fireEvent.change(field, { target: { value } });
+      expect(screen.getByText('전송 범위와 비용 확인')).toBeDisabled();
+    }
+    fireEvent.change(field, { target: { value: '8' } });
+    fireEvent.click(screen.getByLabelText('문항별 진단 저장'));
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { ...quote, protocol: 'paired-top1-v3', judged_multiple: 3,
+      program: { ...quote.program, mode: 'hybrid', top_k: 8, case_review: true } } });
+    fireEvent.click(screen.getByText('전송 범위와 비용 확인'));
+    expect(await screen.findByText('승인하고 실측')).toBeEnabled();
+    expect(api.post).toHaveBeenCalledWith(url + '/quote', expect.objectContaining({
+      program: expect.objectContaining({ mode: 'hybrid', top_k: 8, case_review: true }),
+    }));
+    expect(screen.getByText(/추가 관련 문헌 3문항/)).toBeVisible();
+    expect(screen.getByText(/서버 안에서만 계산/)).toBeVisible();
+    expect(screen.queryByRole('checkbox')).toBeNull();
   });
   it('requires explicit consent and sufficient limits before sending a paid approval', async () => {
     harness([], true);

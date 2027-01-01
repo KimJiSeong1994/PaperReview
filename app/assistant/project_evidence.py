@@ -8,9 +8,9 @@ from collections import Counter, defaultdict
 from collections.abc import Iterator
 from decimal import Decimal
 import hashlib
-import heapq
 import json
 import re
+import unicodedata
 
 from fastapi import HTTPException
 
@@ -19,12 +19,51 @@ from app.assistant.excerpts import _terms
 _MAX_TEXT = 520
 _MAX_PASSAGES = 6
 _CONDITIONS = ("dataset", "split", "model", "budget", "protocol")
-# Common terms in Korean questions about papers written in English.
+# Ranking cues only. A concept earns credit once, even if several aliases are present.
 _CONCEPTS = (
-    ("비용", "cost", "price"), ("지연", "latency"), ("정확도", "accuracy"),
-    ("재현율", "recall"), ("정밀도", "precision"), ("한계", "limitations"),
-    ("데이터셋", "dataset"), ("토큰", "tokens", "token"), ("모델", "model"),
+    ("비용", "cost", "costs", "price"), ("지연", "지연시간", "응답시간", "latency"),
+    ("정확도", "정답률", "accuracy"), ("재현율", "회수율", "recall"), ("정밀도", "precision"),
+    ("한계", "제약", "limitation", "limitations"), ("데이터셋", "dataset", "datasets"),
+    ("토큰", "tokens", "token"), ("모델", "모형", "model", "models"),
+    ("처리량", "throughput"), ("예산", "budget"), ("표본", "sample", "samples"),
+    ("실험", "experiment", "experiments"), ("검정력", "power"), ("유의성", "significance"),
+    ("기준선", "baseline"), ("질의", "질문", "query", "queries", "question", "questions"),
+    ("검색", "retrieval", "retrieve", "search"), ("재정렬", "재순위화", "rerank", "reranking", "re-ranking"),
+    ("후보", "후보군", "candidate", "candidates"), ("색인", "인덱스", "index", "indexing"),
+    ("문서", "document", "documents"), ("인용", "citation", "citations"),
+    ("근거", "evidence"), ("그래프", "graph", "graphs"), ("지식", "knowledge"),
+    ("커뮤니티", "community", "communities"), ("요약", "summary", "summarization"),
+    ("임베딩", "embedding", "embeddings"), ("어텐션", "attention"),
 )
+_ALIAS = {word: group[0] for group in _CONCEPTS for word in group}
+# Preserve complete scientific qualifiers (e.g. 3.1%, 8k, v2.1, Recall@5).
+_TOKEN = re.compile(r"[a-z0-9]+(?:[._/@:=+-][a-z0-9]+)*(?:%p?)?")
+_LATENCY = re.compile(r"\bresponse[- ]+times?\b|(?:응답|지연)\s+시간")
+_PARTICLES = re.compile(r"(?<=[가-힣])(?:에서는|에서의|에서도|으로는|으로도|들과|들의|까지|이나|이나마|보다|에도|마다|에는)(?![가-힣])")
+
+
+def _features(text: str, *, identifiers=True, fragments=True):
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    # A generic mention of time must not rank as a query for response time.
+    normalized = _LATENCY.sub(" latency ", normalized)
+    ascii_only = normalized.isascii()
+    words = _terms(normalized if ascii_only else _PARTICLES.sub("", normalized))
+    concepts = {_ALIAS.get(word, word) for word in words}
+    # Recover joined technical nouns only when both sides are known words.
+    for word in words:
+        if 4 <= len(word) <= 16 and "가" <= word[0] <= "힣":
+            for i in range(2, len(word) - 1):
+                left, right = word[:i], word[i:]
+                if left in _ALIAS and right in _ALIAS:
+                    concepts.update((_ALIAS[left], _ALIAS[right]))
+                    break
+    numbers = {word for word in _TOKEN.findall(normalized) if any(c.isdigit() for c in word)} if identifiers else set()
+    # Weak support for whitespace and inflection differences. Never fuzzy-match digits.
+    grams = set()
+    if fragments and not ascii_only:
+        joined = re.sub(r"(?<=[가-힣])\s+(?=[가-힣])", "", normalized)
+        grams = {w[i:i+3] for w in re.findall(r"[가-힣]{3,}", joined) for i in range(len(w)-2)}
+    return concepts, numbers, grams
 
 
 def _label(value, limit=200) -> str:
@@ -192,21 +231,36 @@ async def _source(principal, kind: str, identity: str):
         return None
 
 
-def _ranked(passages: Iterator[dict], question: str) -> list[dict]:
-    terms = _terms(question)
-    for concept in _CONCEPTS:
-        if terms.intersection(concept):
-            terms.update(concept)
+def _ranked(passages: Iterator[dict], question: str, *, limit: int = _MAX_PASSAGES) -> list[dict]:
+    if type(limit) is not int or not 1 <= limit <= 24:
+        raise ValueError("근거 후보 수는 1~24개 범위여야 합니다.")
+    terms, ids, grams = _features(question)
 
     def score(item):
-        extra = " ".join((item.get("section", ""), *item.get("conditions", {}).values()))
-        hits = len(terms & _terms(item["text"] + " " + extra)) if terms else 0
-        return hits, item["type"] == "table_cell", item["type"] == "verbatim", bool(re.search(r"\d", item["text"]))
+        body, numbers, fragments = _features(item["text"], identifiers=bool(ids), fragments=bool(grams))
+        extra = " ".join((item.get("section", ""), item.get("table", ""), *item.get("conditions", {}).values()))
+        metadata, qualifiers, _ = _features(extra, identifiers=bool(ids), fragments=False)
+        matched = len(terms & body)
+        exact = len(ids & (numbers | qualifiers))
+        context = len((terms - body) & metadata)
+        # Source location is a hint; the passage itself should support the question.
+        points = 5 * matched + 4 * exact + min(3, context) + min(2, len(grams & fragments))
+        return points, exact, item["type"] == "table_cell", item["type"] == "verbatim"
 
-    return heapq.nlargest(_MAX_PASSAGES, passages, key=score)
+    # Keep only the current best candidates and their original keys. Repeated PDF
+    # headers must not crowd out distinct evidence. Never collapse table rows.
+    top = {}
+    for pos, item in enumerate(passages):
+        key = (item.get("paper_id"), " ".join(item["text"].split())) if item["type"] == "document" else pos
+        if key in top:
+            continue
+        top[key] = (score(item), -pos, item)
+        if len(top) > limit:
+            del top[min(top, key=top.get)]
+    return [row[2] for row in sorted(top.values(), reverse=True)]
 
 
-async def collect_evidence(principal, refs: list[dict], question: str) -> list[dict]:
+async def collect_evidence(principal, refs: list[dict], question: str, *, limit: int = _MAX_PASSAGES) -> list[dict]:
     """Return independent, source-attributed search results in requested order."""
     if not 1 <= len(refs) <= 4:
         raise HTTPException(422, "자료는 한 번에 1~4건을 선택하세요.")
@@ -217,7 +271,7 @@ async def collect_evidence(principal, refs: list[dict], question: str) -> list[d
         row = {"kind": kind, "id": identity, "title": "", "status": "unavailable", "passages": []}
         if source is not None:
             title, passages = source
-            selected = await asyncio.to_thread(_ranked, passages, question)
+            selected = await asyncio.to_thread(_ranked, passages, question, limit=limit)
             row.update(title=title, passages=selected, status="ready" if selected else "empty")
         results.append(row)
     return results

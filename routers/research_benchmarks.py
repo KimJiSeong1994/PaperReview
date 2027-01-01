@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from app.assistant import research_embedding as embeddings
 from app.assistant.research_inference import analyze_pairs
+from app.assistant.research_discovery import discovery_summary, prepare_discovery, ranks
 from app.assistant.research_audit import review_case, summarize_cases
 from app.assistant.research_replay import MAX_FILE_BYTES, _SCALE, _scaled
 from app.assistant.research_retrieval import RetrievalEngine, e5_available, minilm_available, model_version, prepare_inputs
@@ -35,7 +36,7 @@ _jobs: set[asyncio.Task] = set()
 class RetrievalPlan(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     title: Label
-    mode: Literal["tfidf", "minilm", "embedding", "e5"]
+    mode: Literal["tfidf", "minilm", "embedding", "e5", "hybrid"]
     case_review: StrictBool = False
     top_k: int = Field(ge=2, le=10)
     threshold: Gain
@@ -78,7 +79,13 @@ def _prepare(body, project_id, state):
     if limit > _SCALE or _scaled(p.minimum_gain, "최소 개선 폭") > 100 * _SCALE:
         raise ValueError("임계값은 0~1, 최소 개선 폭은 0~100%p 범위로 입력하세요.")
     _scaled(p.max_latency_increase, "지연 증가 한도")
-    docs, questions = prepare_inputs(body.corpus, body.queries)
+    if p.mode == "hybrid":
+        docs, questions, alternatives = prepare_discovery(body.corpus, body.queries)
+        if p.top_k < 5:
+            raise ValueError("통합 검색은 후보 수를 5~10개로 지정하세요.")
+    else:
+        docs, questions = prepare_inputs(body.corpus, body.queries)
+        alternatives = None
     if p.top_k > len(docs):
         raise ValueError("재정렬 후보 수는 문서 수 이하여야 합니다.")
     version = model_version(p.mode)
@@ -95,11 +102,13 @@ def _prepare(body, project_id, state):
         "documents": len(docs), "questions": len(questions), "routed": routed, "budget": budget,
         "corpus_sha256": hashlib.sha256(body.corpus.encode()).hexdigest(),
         "queries_sha256": hashlib.sha256(body.queries.encode()).hexdigest(),
-        "protocol": "paired-top1-v2",
+        "protocol": "paired-top1-v3" if alternatives is not None else "paired-top1-v2",
     }
+    if alternatives is not None:
+        quote["judged_multiple"] = sum(bool(v) for v in alternatives)
     binding = [project_id, state["project_revision"], state["revision"], quote]
     quote["quote_id"] = hashlib.sha256(encode(binding).encode()).hexdigest()
-    return quote, docs, questions
+    return quote, docs, questions, alternatives
 
 
 async def _validated(project_id, principal, body):
@@ -166,7 +175,7 @@ def _remote(db, key, query, texts):
     return winner
 
 
-def _measure(db, key, docs, questions):
+def _measure(db, key, docs, questions, alternatives=None):
     engine = None
     try:
         with _live(db, key) as (_, row, data):
@@ -175,7 +184,7 @@ def _measure(db, key, docs, questions):
         start = time.perf_counter()
         engine = RetrievalEngine(docs, mode=p["mode"], top_k=p["top_k"], threshold=p["threshold"],
                                  rerank=lambda query, batch: _remote(db, key, query, batch),
-                                 **({"deadline": deadline} if p["mode"] in ("minilm", "e5") else {}))
+                                 **({"deadline": deadline} if p["mode"] in ("minilm", "e5", "hybrid") else {}))
         if engine.model_version != data["model_version"]:
             raise ValueError("model changed")
         setup = round((time.perf_counter() - start) * 1000, 3)
@@ -194,13 +203,20 @@ def _measure(db, key, docs, questions):
                 choices[use_candidate] = choice
                 correct[use_candidate] = choice == expected
             cases.append(review_case(i, expected, score, p, engine, choices))
+            if alternatives is not None:
+                ranking = ranks(engine, expected, alternatives[i], p["top_k"])
+                if (ranking["hybrid"]["rank"] == 1) != correct[1]:
+                    raise ValueError("inconsistent candidate ranking")
+                cases[-1]["ranking"] = ranking
             outcomes.append(tuple(correct))
             with _live(db, key) as (conn, row, d):
                 d["completed_pairs"] = i + 1
                 ledger.save(conn, row, d, "running")
         report = analyze_pairs(outcomes, minimum_gain=p["minimum_gain"], baseline_ms=before,
                                candidate_ms=after, max_latency_increase=p["max_latency_increase"])
-        report["audit"] = summarize_cases(cases, questions, report)
+        report["audit"] = summarize_cases(cases, questions, report, max_latency_increase=p["max_latency_increase"])
+        if alternatives is not None:
+            report["discovery"] = discovery_summary(cases, p["top_k"], data["judged_multiple"])
         with _live(db, key) as (conn, row, d):
             if p["case_review"]:
                 conn.execute("INSERT INTO retrieval_case_reviews(benchmark_id,cases) VALUES (?,?)",
@@ -232,7 +248,8 @@ async def benchmarks(project_id: Label, principal: Principal, response: Response
         records = ledger.listing(_get_conversation_db(), project_id, _owner(principal))
     service = embeddings.settings()
     service["enabled"] = service["enabled"] and ledger.daily_cap() > 0
-    return {"benchmarks": records, "providers": {"e5": e5_available(), "minilm": minilm_available(), "embedding": service}}
+    local = e5_available()
+    return {"benchmarks": records, "providers": {"e5": local, "hybrid": local, "minilm": minilm_available(), "embedding": service}}
 
 
 @router.get("/{benchmark_id}/cases")
@@ -256,7 +273,7 @@ async def read_cases(project_id: Label, benchmark_id: Label, principal: Principa
 @limiter.limit("10/minute")
 async def estimate(request: Request, response: Response, project_id: Label, body: BenchmarkInput, principal: Principal):
     _private(response)
-    _, (quote, _, _) = await _validated(project_id, principal, body)
+    _, (quote, _, _, _) = await _validated(project_id, principal, body)
     return quote
 
 
@@ -266,7 +283,7 @@ async def start(request: Request, response: Response, project_id: Label, body: A
     _private(response)
     if not body.confirm or (body.program.mode == "embedding" and not body.allow_external):
         raise HTTPException(422, "실측 및 외부 전송 범위를 먼저 승인하세요.")
-    state, (quote, docs, questions) = await _validated(project_id, principal, body)
+    state, (quote, docs, questions, alternatives) = await _validated(project_id, principal, body)
     if quote["quote_id"] != body.quote_id:
         raise HTTPException(409, "파일, 단가 또는 계획이 달라졌습니다. 조건을 다시 확인하세요.")
     if (body.max_cost_microusd < quote["budget"]["max_cost_microusd"]
@@ -281,7 +298,7 @@ async def start(request: Request, response: Response, project_id: Label, body: A
     except Conflict as exc:
         raise HTTPException(409, str(exc)) from None
     if fresh:
-        task = asyncio.create_task(asyncio.to_thread(_measure, db, (project_id, principal, result["id"]), docs, questions))
+        task = asyncio.create_task(asyncio.to_thread(_measure, db, (project_id, principal, result["id"]), docs, questions, alternatives))
         _jobs.add(task)
         task.add_done_callback(_jobs.discard)
     return result
