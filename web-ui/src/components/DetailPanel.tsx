@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import './DetailPanel.css';
+import { KciCitations } from './GraphResearch';
 import type { GraphData, Paper } from '../types';
 import { generateApaCitation } from '../utils/citation';
 import { copyToClipboard } from '../utils/clipboard';
@@ -29,9 +30,9 @@ function DetailPanel({
   const [copied, setCopied] = useState(false);
 
   const formatAuthors = (authors: string[]): string => {
-    if (!authors || authors.length === 0) return 'Unknown authors';
+    if (!authors || authors.length === 0) return '저자 정보 없음';
     if (authors.length <= 3) return authors.join(', ');
-    return `${authors.slice(0, 3).join(', ')} + ${authors.length - 3} authors`;
+    return `${authors.slice(0, 3).join(', ')} 외 ${authors.length - 3}명`;
   };
 
   const getSourceDisplay = (): string => {
@@ -41,9 +42,9 @@ function DetailPanel({
       google_scholar: 'Google Scholar',
       openalex: 'OpenAlex',
       dblp: 'DBLP',
-      openalex_korean: 'Korean Journals',
+      openalex_korean: '국내 학술지',
     };
-    return sourceMap[paper.source || ''] || paper.source || 'Unknown';
+    return sourceMap[paper.source || ''] || paper.source || '';
   };
 
   const edgeMethod = describeEdgeMethod(edgeMeta);
@@ -66,7 +67,9 @@ function DetailPanel({
         {formatAuthors(paper.authors || [])}
         {paper.year && ` · ${paper.year}`}
         {paper.journal && ` · ${paper.journal}`}
-        {` · ${getSourceDisplay()}`}
+        {paper.source && ` · ${getSourceDisplay()}`}
+        {typeof paper.citations === 'number' && Number.isSafeInteger(paper.citations) && paper.citations >= 0 &&
+          <span className="detail-citation-count"> · 피인용 {paper.citations.toLocaleString('ko-KR')}회</span>}
       </div>
 
       <div className="detail-actions">
@@ -79,7 +82,7 @@ function DetailPanel({
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
               <polyline points="14 2 14 8 20 8" />
             </svg>
-            View Paper
+            논문 보기
           </button>
         ) : (paper.pdf_url || paper.url || paper.doi) && (
           <a
@@ -92,23 +95,18 @@ function DetailPanel({
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
               <polyline points="14 2 14 8 20 8" />
             </svg>
-            View Paper
+            논문 보기
           </a>
         )}
         <button
           className={`detail-button cite-button ${copied ? 'copied' : ''}`}
           onClick={handleCopyCitation}
         >
-          {copied ? 'Copied!' : 'Cite'}
+          {copied ? '복사 완료' : '인용 복사'}
         </button>
       </div>
 
-      <div className="detail-divider" />
-
-      <div className="detail-metric">
-        <span className="metric-label">Citations</span>
-        <span className="metric-value">{paper.citations || 0}</span>
-      </div>
+      <KciCitations kciId={paper.kci_id} />
 
       {relatedPapers.length > 0 && (
         <section className="detail-related-section" aria-label="다음에 읽을 논문">
@@ -144,7 +142,7 @@ function DetailPanel({
       )}
 
       <div className="detail-abstract">
-        <h3>Abstract</h3>
+        <h3>초록</h3>
         <p>{paper.abstract || '초록 정보가 없습니다.'}</p>
       </div>
     </div>

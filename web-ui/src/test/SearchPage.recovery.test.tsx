@@ -129,6 +129,36 @@ describe('SearchPage failure recovery', () => {
     expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('transformer attention');
   });
 
+  it('keeps server details and client exceptions out of sticky failure guidance', async () => {
+    await failSlowly('retrieval', {
+      message: 'private request url',
+      response: { status: 500, data: { detail: 'internal trace' } },
+    });
+    await act(async () => { vi.advanceTimersByTime(9000); });
+    expect(screen.getByText(/검색 중 오류가 발생했습니다/)).toBeVisible();
+    expect(screen.queryByText(/private request|internal trace/)).toBeNull();
+  });
+
+  it.each([{ name: 'AbortError' }, { name: 'CanceledError' }, { code: 'ERR_CANCELED' }])(
+    'returns a cancelled search to its previous screen without a false failure or empty result (%o)',
+    async (reason) => {
+      await failSlowly('retrieval', reason);
+      expect(screen.queryByText(/검색 중 오류|검색 결과가 없습니다/)).toBeNull();
+      expect(screen.getByRole('textbox')).toHaveValue('retrieval');
+    },
+  );
+
+  it('keeps the query and reopens sign-in on an expired session', async () => {
+    await failSlowly('retrieval', { response: { status: 401 } });
+    expect(authState.setShowLoginModal).toHaveBeenCalledWith(true);
+    expect(screen.getByRole('textbox')).toHaveValue('retrieval');
+  });
+
+  it('handles a rejection without an error object', async () => {
+    await failSlowly('retrieval', null);
+    expect(screen.getByText(/검색 중 오류가 발생했습니다/)).toBeVisible();
+  });
+
   it('leaves the non-academic hint up long enough to read', async () => {
     vi.mocked(searchPapers).mockResolvedValue({
       results: {},

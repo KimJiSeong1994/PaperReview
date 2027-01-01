@@ -4,7 +4,6 @@ import type { Data, Layout } from '../PlotlyChart';
 import './GraphView.css';
 import type { GraphData, Paper } from '../types';
 import type { GraphStats } from './graph/types';
-import { useGraphData } from './graph/useGraphData';
 import { useThemeObserver } from '../theme';
 import {
   graphEdgeKey,
@@ -211,16 +210,11 @@ function GraphView({ graphData, selectedPaper, highlightedPapers, papers, onNode
     return counts;
   }, [visibleGraphData.nodes]);
 
-  // Sigma mode: use shared stats from useGraphData hook
-  const { stats: sigmaStats } = useGraphData(
-    useSigma ? visibleGraphData : null,
-    minCitations,
-    yearFilter,
-    theme,
-  );
+  // The active Sigma renderer already owns its filtered Graphology instance.
+  const [sigmaStats, setSigmaStats] = useState<GraphStats | null>(null);
 
   const { plotData, layout, stats } = useMemo(() => {
-    if (!visibleGraphData || visibleGraphData.nodes.length === 0) {
+    if (useSigma || !visibleGraphData || visibleGraphData.nodes.length === 0) {
       return { plotData: [], layout: {}, stats: { nodes: 0, edges: 0, avgCitations: 0, yearRange: [0, 0] as [number, number] } };
     }
 
@@ -259,7 +253,7 @@ function GraphView({ graphData, selectedPaper, highlightedPapers, papers, onNode
     // 노드 조회 최적화: Map 사용
     const nodeMap = new Map<string, typeof nodes[0]>();
     nodes.forEach(node => {
-      const nodeId = String((node as any).doc_id || node.id);
+      const nodeId = String(node.doc_id || node.id);
       nodeMap.set(nodeId, node);
       nodeMap.set(String(node.id), node); // id로도 조회 가능하도록
     });
@@ -451,7 +445,7 @@ function GraphView({ graphData, selectedPaper, highlightedPapers, papers, onNode
     const selectedNodes: typeof nodes = [];
     
     nodes.forEach(n => {
-      const nodeId = String((n as any).doc_id || n.id);
+      const nodeId = String(n.doc_id || n.id);
       if (activeSelectedPaperId === nodeId) {
         selectedNodes.push(n);
       } else if (originPaperId === nodeId) {
@@ -511,7 +505,7 @@ function GraphView({ graphData, selectedPaper, highlightedPapers, papers, onNode
       const isHighlighted = status === 'highlighted';
       const isSelected = status === 'selected';
       const isOrigin = status === 'origin';
-      const containsOrigin = nodeList.some(n => String((n as any).doc_id || n.id) === originPaperId);
+      const containsOrigin = nodeList.some(n => String(n.doc_id || n.id) === originPaperId);
       
       const nodeX = nodeList.map(n => n.x);
       const nodeY = nodeList.map(n => n.y);
@@ -576,7 +570,7 @@ function GraphView({ graphData, selectedPaper, highlightedPapers, papers, onNode
         marker: {
           size: nodeSizes,
           color: validColors, // Use validated colors array (opacity already in rgba values)
-          symbol: nodeList.map(n => String((n as any).doc_id || n.id) === originPaperId ? 'diamond' : 'circle'),
+          symbol: nodeList.map(n => String(n.doc_id || n.id) === originPaperId ? 'diamond' : 'circle'),
           showscale: false, // Disable color scale to use direct color values
           line: {
             width: lineWidths,
@@ -587,7 +581,7 @@ function GraphView({ graphData, selectedPaper, highlightedPapers, papers, onNode
         hoverinfo: 'text',
         showlegend: false,
         customdata: nodeList.map(n => {
-          const nodeDocId = (n as any).doc_id || n.id;
+          const nodeDocId = n.doc_id || n.id;
           return nodeDocId;
         }),
       };
@@ -665,8 +659,8 @@ function GraphView({ graphData, selectedPaper, highlightedPapers, papers, onNode
     // Create text traces (only if labels are enabled)
     const rankedLabelNodes = [...normalNodes]
       .sort((left, right) => {
-        const leftId = String((left as any).doc_id || left.id);
-        const rightId = String((right as any).doc_id || right.id);
+        const leftId = String(left.doc_id || left.id);
+        const rightId = String(right.doc_id || right.id);
         return (weightedDegree.get(rightId) || 0) - (weightedDegree.get(leftId) || 0);
       });
     const labelLimit = selectedPaper ? 5 : 7;
@@ -950,7 +944,7 @@ function GraphView({ graphData, selectedPaper, highlightedPapers, papers, onNode
   }
 
   // Use sigma stats when in Sigma mode, Plotly stats otherwise
-  const activeStats: GraphStats = useSigma ? sigmaStats : stats;
+  const activeStats: GraphStats = sigmaStats ?? stats;
   const edgeMethod = describeEdgeMethod(graphData.meta);
   const edgeMethodLabel = edgeMethod.label;
   const edgeThreshold = graphData.meta?.edge_threshold;
@@ -1244,6 +1238,7 @@ function GraphView({ graphData, selectedPaper, highlightedPapers, papers, onNode
             <Suspense fallback={<div className="graph-empty"><p>Loading Sigma...</p></div>}>
               <SigmaGraphView
                 key={viewRevision}
+                onStatsChange={setSigmaStats}
                 graphData={visibleGraphData}
                 selectedPaper={selectedPaper}
                 highlightedPapers={effectiveHighlightedPapers}

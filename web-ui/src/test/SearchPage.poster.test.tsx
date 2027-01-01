@@ -8,6 +8,7 @@ import {
   fetchBatchReferences,
   generatePoster,
   getGraphData,
+  saveBookmark,
   searchPapers,
   startDeepReview,
 } from '../api/client';
@@ -314,6 +315,32 @@ describe('Poster survives closing the modal', () => {
     // The panel is gone because showReport was cleared; the report text itself
     // is dropped by the hook's own reset, which SearchPage must ask for.
     expect(reviewMocks.resetReview).toHaveBeenCalled();
+  });
+
+  it.each(['review', 'bookmark'])('opens login after %s authorization expires', async action => {
+    await renderSearched();
+    const reason = { response: { status: 401 }, message: 'private status' };
+    if (action === 'review') vi.mocked(startDeepReview).mockRejectedValueOnce(reason);
+    await startReview();
+    if (action === 'bookmark') {
+      vi.mocked(saveBookmark).mockRejectedValueOnce(reason);
+      await act(async () => { fireEvent.click(screen.getByTitle('Save as Bookmark')); });
+    }
+    expect(authState.setShowLoginModal).toHaveBeenCalledWith(true);
+    expect(screen.queryByText(/private status/)).toBeNull();
+  });
+
+  it.each(['review', 'bookmark'])('does not disclose %s exception payloads', async action => {
+    await renderSearched();
+    const error = new Error('private server trace');
+    if (action === 'review') vi.mocked(startDeepReview).mockRejectedValueOnce(error);
+    await startReview();
+    if (action === 'bookmark') {
+      vi.mocked(saveBookmark).mockRejectedValueOnce(error);
+      await act(async () => { fireEvent.click(screen.getByTitle('Save as Bookmark')); });
+    }
+    expect(screen.queryByText(/private server trace/)).toBeNull();
+    expect(screen.getByText(action === 'review' ? /리뷰를 시작하지 못했습니다/ : /북마크를 저장하지 못했습니다/)).toBeVisible();
   });
 
   it('clears the review selection on logout', async () => {

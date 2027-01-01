@@ -2,6 +2,7 @@ import type { GraphData, Paper } from '../../types';
 import type { GraphMode } from './graphPresentation';
 
 export interface SigmaGraphViewProps {
+  onStatsChange?: (stats: GraphStats) => void;
   graphData: GraphData;
   selectedPaper: Paper | null;
   highlightedPapers: Set<string>;

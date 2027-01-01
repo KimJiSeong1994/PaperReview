@@ -21,15 +21,16 @@ import unicodedata
 from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
 
 from starlette.requests import Request
 
 from .deps import (
+    get_current_user,
     get_openai_client,
     get_optional_user,
     limiter,
@@ -52,6 +53,7 @@ from app.SearchAgent.search_agent import (
     apply_search_filters,
     classify_search_route,
 )
+from app.SearchAgent.graph_research import GraphResearchAgent, evidence_page, graph_enabled, select_passages
 from src.utils.paper_utils import generate_doc_id, generate_paper_id, generate_result_key, normalize_title
 from src.utils.model_defaults import DEFAULT_SEARCH_MODEL
 from src.utils.search_runs import record_search_run
@@ -1526,6 +1528,7 @@ async def _dedup_and_rank_deep_search(
     deadline=None,
     stop_event=None,
     metadata: Optional[Dict[str, Any]] = None,
+    preserve_sources: bool = False,
 ) -> List[Dict[str, Any]]:
     """Give the deep-search paths the same dedup and fusion as ``/api/search``.
 
@@ -1549,10 +1552,13 @@ async def _dedup_and_rank_deep_search(
         return papers
     deadline = deadline if deadline is not None else time.monotonic() + _RANKING_TIMEOUT
 
-    try:
-        papers = search_agent.deduplicator.deduplicate(papers)
-    except Exception as exc:  # noqa: BLE001 - ranking still worth attempting
-        logger.warning("[Deep Search] Dedup failed (continuing): %s", exc)
+    # Graph results are already unique by result_key. Title-based merging
+    # could reattribute a passage or a path to another paper or version.
+    if not preserve_sources:
+        try:
+            papers = search_agent.deduplicator.deduplicate(papers)
+        except Exception as exc:  # noqa: BLE001 - ranking still worth attempting
+            logger.warning("[Deep Search] Dedup failed (continuing): %s", exc)
 
     if _hybrid_ranker is None:
         if metadata is not None:
@@ -1836,9 +1842,127 @@ async def smart_search(
         raise HTTPException(status_code=500, detail=f"Smart search failed: {str(e)}")
 
 
+class KciCitationRequest(BaseModel, extra="forbid"):
+    kci_id: str = Field(pattern=r"^ART[0-9]{9}$")
+    direction: Literal["citing", "references"] = "citing"
+    query: str = Field(default="", max_length=200)
+    limit: int = Field(default=5, ge=1, le=6, strict=True)
+    max_hops: int = Field(default=2, ge=1, le=2, strict=True)
+    doi_only: StrictBool = True
+
+
+def _require_graph(username):
+    if not graph_enabled():
+        raise HTTPException(404, "Graph exploration is disabled")
+    if not username:
+        raise HTTPException(401, "Authentication required")
+
+
+async def _watch_graph_disconnect(request, stop):
+    while not stop.is_set():
+        if await request.is_disconnected():
+            stop.set()
+            return
+        await asyncio.sleep(0.05)
+
+
+async def _finish_graph_request(stop, observer):
+    stop.set()
+    with _router_admission_lock:
+        _router_request_stops.discard(stop)
+    if observer is not None:
+        observer.cancel()
+        await asyncio.gather(observer, return_exceptions=True)
+
+
+@router.post("/search/kci-citations")
+@limiter.limit("20/minute")
+async def kci_citations(
+    request: Request, payload: KciCitationRequest, username: str = Depends(get_current_user),
+):
+    """Read the local citation index. Never fetch, save or generate a review."""
+    _require_graph(username)
+    from src.collector.paper.kci_exploration import explore_kci
+    stop = threading.Event()
+    observer = asyncio.create_task(_watch_graph_disconnect(request, stop))
+    with _router_admission_lock:
+        _router_request_stops.add(stop)
+    try:
+        return await _run_owned(
+            "search_graph",
+            partial(explore_kci, **payload.model_dump(), stop_event=stop,
+                    deadline=time.monotonic() + _GRAPHRAG_TIMEOUT),
+            _GRAPHRAG_TIMEOUT, stop,
+        )
+    except ValueError:
+        raise HTTPException(422, "Invalid citation search parameters") from None
+    except asyncio.TimeoutError:
+        raise HTTPException(504, "Citation lookup timed out") from None
+    except SearchCapacityExceeded as exc:
+        raise _search_capacity_unavailable(exc)
+    finally:
+        await _finish_graph_request(stop, observer)
+
+
+class DeepSearchRequest(LLMSearchRequest):
+    graph_agentic: StrictBool = False
+
+
+def _check_graph_request(request, username):
+    _require_graph(username)
+    if (not request.query.strip() or len(request.query) > 400 or request.context
+            or not 1 <= request.max_results <= 20
+            or ("save_papers" in request.model_fields_set and request.save_papers)):
+        raise HTTPException(422, "Graph search takes a public question, 1–20 results and no save or context")
+
+
+async def _graph_search(request, deadline, stop):
+    """Shared by JSON and SSE. The generic save and post-hoc expansion paths are skipped."""
+    started = time.monotonic()
+    client = get_openai_client()
+    agent = GraphResearchAgent(search_agent, client, _load_graph_cached)
+    result = await agent.search(
+        request.query.strip(), max_results=request.max_results, deadline=deadline, stop_event=stop,
+    )
+    metadata = result["metadata"]
+    if stop.is_set() or time.monotonic() >= deadline:
+        raise asyncio.TimeoutError
+    papers = await _dedup_and_rank_deep_search(
+        request.query, result["papers"], "paper_search",
+        deadline=deadline, stop_event=stop, metadata=metadata, preserve_sources=True,
+    )
+    papers, evidence, reasons = evidence_page(papers, request.query, request.max_results)
+    _stamp_global_rank(papers)
+    metadata["evidence_version"] = 2
+    metadata["review_reasons"] = reasons
+    metadata["evidence"] = evidence
+    metadata["turns_used"] = result["turns"]
+    metadata["evidence_status"] = "abstract_only" if evidence else "insufficient_evidence"
+    answer = []
+    metadata["answer_status"] = "review_required" if reasons else "insufficient_evidence"
+    metadata["answer_calls"] = 0
+    remaining = min(15, deadline - time.monotonic())
+    if evidence and not reasons and client and not stop.is_set() and remaining > 0.5:
+        try:
+            metadata["answer_calls"] = 1
+            answer = await _run_owned(
+                "search_analysis",
+                partial(select_passages, client, DEFAULT_SEARCH_MODEL, request.query,
+                        evidence, min(deadline, time.monotonic() + remaining), stop),
+                remaining, stop,
+            )
+            if answer:
+                metadata["answer_status"] = "extractive"
+        except Exception:
+            metadata["answer_status"] = "unavailable"
+    metadata["search_time"] = round(time.monotonic() - started, 3)
+    return {"papers": papers, "total": len(papers), "answer": answer, "search_time": metadata["search_time"],
+            "metadata": metadata, "evaluation": None}
+
+
 @router.post("/deep-search")
 async def deep_search(
-    request: LLMSearchRequest, username: Optional[str] = Depends(get_optional_user)
+    request: DeepSearchRequest, username: Optional[str] = Depends(get_optional_user), http_request: Request = None,
 ):
     """ArxivQA 스타일 멀티턴 심층 검색.
 
@@ -1846,10 +1970,19 @@ async def deep_search(
     RaR rubric으로 결과 세트를 평가한다.
     """
 
+    enabled = getattr(request, "graph_agentic", False)
+    if enabled:
+        _check_graph_request(request, username)
     deadline, stop = time.monotonic() + _SEARCH_TIMEOUT, threading.Event()
+    observer = (
+        asyncio.create_task(_watch_graph_disconnect(http_request, stop))
+        if enabled and http_request is not None else None
+    )
     with _router_admission_lock:
         _router_request_stops.add(stop)
     try:
+        if enabled:
+            return await _graph_search(request, deadline, stop)
         start_time = time.time()
         logger.info("[API] Deep Search: %s", request.query)
 
@@ -1979,12 +2112,13 @@ async def deep_search(
         logger.error("[API] Deep Search timed out")
         raise HTTPException(status_code=504, detail="Deep search timed out")
     except Exception as e:
+        if enabled:
+            logger.error("[API] Graph search failed: %s", type(e).__name__)
+            raise HTTPException(status_code=503, detail="Graph search unavailable") from None
         logger.error("[API] Deep Search failed: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail=f"Deep search failed: {str(e)}")
     finally:
-        stop.set()
-        with _router_admission_lock:
-            _router_request_stops.discard(stop)
+        await _finish_graph_request(stop, observer)
 
 
 @router.post("/search", response_model=SearchResponse)
@@ -2860,6 +2994,7 @@ class DeepSearchStreamRequest(BaseModel):
     max_results: int = 20
     context: str = ""
     save_papers: bool = True
+    graph_agentic: StrictBool = False
 
 
 @router.post("/deep-search-stream")
@@ -2879,6 +3014,9 @@ async def deep_search_stream(
     - ``error``: An error occurred
     """
 
+    if request.graph_agentic:
+        _check_graph_request(request, username)
+
     async def event_generator():
         """Generate SSE events during deep search execution."""
         deadline, stop = time.monotonic() + _SEARCH_TIMEOUT, threading.Event()
@@ -2886,6 +3024,14 @@ async def deep_search_stream(
             _router_request_stops.add(stop)
         try:
             start_time = time.time()
+
+            if request.graph_agentic:
+                yield _sse_event("turn_start", {"turn": 1, "phase": "graph_search", "max_turns": 3})
+                result = await _graph_search(request, deadline, stop)
+                yield _sse_event("papers_found", {"count": result["total"],
+                                                 "turns_used": result["metadata"]["turns_used"]})
+                yield _sse_event("complete", result)
+                return
 
             # ── Turn 0: Query analysis ────────────────────────────
             yield _sse_event("turn_start", {"turn": 0, "phase": "query_analysis"})
@@ -3056,8 +3202,11 @@ async def deep_search_stream(
                 },
             )
         except Exception as e:
-            logger.error("[API] Deep Search Stream failed: %s", e, exc_info=True)
-            yield _sse_event("error", {"message": str(e)})
+            if request.graph_agentic:
+                logger.error("[API] Graph stream failed: %s", type(e).__name__)
+            else:
+                logger.error("[API] Deep Search Stream failed: %s", e, exc_info=True)
+            yield _sse_event("error", {"message": "Graph search unavailable" if request.graph_agentic else str(e)})
         finally:
             stop.set()
             with _router_admission_lock:

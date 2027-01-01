@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, type ComponentProps, type ComponentType } from 'react';
 import { Link, Routes, Route, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import './App.css';
+import { GraphResearchProvider } from './components/GraphResearch';
 import LoginModal from './components/LoginPage';
 import MascotFace from './components/home/MascotFace';
 import AnalyticsConsentBanner from './components/AnalyticsConsentBanner';
@@ -380,7 +381,9 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
           element={
             isAuthenticated ? (
               <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
-                <ConversationRoute />
+                <GraphResearchProvider active={isAuthenticated && !verificationError}>
+                  <ConversationRoute />
+                </GraphResearchProvider>
               </Suspense>
             ) : (
               <SignInRequired />
@@ -466,7 +469,9 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
                 robots={INDEX_ROBOTS}
               />
               <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
-                <SearchPage header={header} />
+                <GraphResearchProvider active={isAuthenticated && !verificationError}>
+                  <SearchPage header={header} />
+                </GraphResearchProvider>
               </Suspense>
             </>
           }

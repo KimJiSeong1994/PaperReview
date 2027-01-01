@@ -952,8 +952,9 @@ def test_graph_data_failure_keeps_results_without_graph_or_next_read(
         )
         _record_assertion(
             steps,
-            "graph-data failure leaves the center pane empty without rendering Plotly",
+            "graph-data failure offers local retry without rendering Plotly or claiming an empty graph",
             page.locator(".center-panel .js-plotly-plot").count() == 0
+            and page.get_by_role("button", name="그래프 데이터 다시 받기").is_visible()
             and page.locator(".center-panel .graph-empty").count() == 0
             and page.locator(".center-panel .app-loading").count() == 0,
         )
@@ -998,7 +999,7 @@ def test_search_request_failure_keeps_the_search_error_state(
     status = "passed"
     error = None
     try:
-        page.get_by_text("fixture search request failed", exact=False).wait_for(
+        page.get_by_text("검색 중 오류가 발생했습니다.", exact=False).wait_for(
             timeout=15_000
         )
         steps.append(
@@ -1010,8 +1011,9 @@ def test_search_request_failure_keeps_the_search_error_state(
         )
         _record_assertion(
             steps,
-            "search request failure preserves the real error message and no fabricated results",
-            "fixture search request failed" in page.locator("body").inner_text()
+            "search failure remains visible without exposing raw diagnostics or fabricating results",
+            "검색 중 오류가 발생했습니다." in page.locator("body").inner_text()
+            and "fixture search request failed" not in page.locator("body").inner_text()
             and page.locator(".paper-card").count() == 0,
         )
         _record_assertion(

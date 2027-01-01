@@ -240,9 +240,11 @@ describe('SearchPage result ordering', () => {
     fireEvent.click(container.querySelector('.paper-card')!);
     expect(container.querySelector('.detail-meta')).toHaveTextContent('KCI');
     expect(container.querySelector('.detail-meta')).toHaveTextContent('홍길동');
+    expect(container.querySelector('.detail-panel')).not.toHaveTextContent('피인용 0회');
+    expect(container.querySelector('.detail-panel .metric-value')).toBeNull();
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     try {
-      fireEvent.click(screen.getByRole('button', { name: 'View Paper' }));
+      fireEvent.click(screen.getByRole('button', { name: '논문 보기' }));
       const opened = new URL(String(open.mock.calls[0][0]), 'https://example.test');
       expect(opened.pathname).toBe('/paper-viewer');
       expect([...opened.searchParams.values()]).toContain(kciUrl);
@@ -491,7 +493,8 @@ describe('SearchPage result ordering', () => {
     const first = { ...paper('legacy', 'Same title'), result_key: 'doi:one' };
     const second = { ...paper('legacy', 'Same title'), result_key: 'doi:two' };
     const onNodeClick = vi.fn();
-    render(<SigmaGraphView
+    const stats = vi.fn();
+    render(<SigmaGraphView onStatsChange={stats}
       graphData={{
         nodes: [
           { id: first.result_key, title: first.title, x: 0, y: 0 },
@@ -503,6 +506,7 @@ describe('SearchPage result ordering', () => {
       showLabels={true} edgeOpacity={0.5} minCitations={0} yearFilter={null}
       graphMode="landscape" pathEdgeKeys={new Set()}
     />);
+    expect(stats).toHaveBeenCalledWith(expect.objectContaining({ nodes: 2, edges: 0 }));
     const handlers = sigmaMock.registerEvents.mock.calls.at(-1)![0];
     handlers.clickNode({ node: second.result_key });
     expect(onNodeClick).toHaveBeenCalledExactlyOnceWith(second);
@@ -688,6 +692,7 @@ describe('SearchPage result ordering', () => {
       source_timeouts: { dblp: true, 'unknown-timeout-token': true },
       metadata: {
         executed_queries: { 'unknown-query-provider-token': 'translated query' },
+        source_errors: { 'unknown-secret-provider': { reason: 'private failure' } },
         partial: true, save_status: 'accepted',
       },
     });
@@ -704,6 +709,30 @@ describe('SearchPage result ordering', () => {
     await submitSearch('capacity');
     expect(screen.getByText(/현재 요청을 처리할 수 없습니다\(503\)/)).toBeInTheDocument();
     expect(screen.queryByText(/다른 키워드로 시도/)).not.toBeInTheDocument();
+  });
+
+  it('preserves server identity and metadata and fills missing storage identifiers before review', async () => {
+    const korean = { ...paper('kci-store', 'Journal study', 1), result_key: 'doi:10.1111/j',
+      kci_id: 'ART123456789', source: 'KCI', venue: '정보 연구', doi: '10.1111/j' };
+    const legacy = { title: 'Legacy item', authors: [], _rank: 0, result_key: 'arxiv:2601.00001',
+      arxiv_id: '2601.00001v2', paper_url: 'https://arxiv.org/abs/2601.00001v2', published: '2026' };
+    vi.mocked(searchPapers).mockResolvedValueOnce({
+      results: { openalex_korean: [korean], arxiv: [legacy] }, total: 2,
+    } as never);
+    vi.mocked(startDeepReview).mockResolvedValueOnce({ session_id: 'review' } as never);
+    render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    await submitSearch('retrieval');
+    for (const box of screen.getAllByRole('checkbox')) fireEvent.click(box);
+    fireEvent.click(screen.getByRole('button', { name: 'Tools' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Deep Research (2)' }));
+    await waitFor(() => expect(startDeepReview).toHaveBeenCalledWith({
+      paper_ids: [expect.stringMatching(/^\d+$/), 'kci-store'],
+      papers: [
+        expect.objectContaining({ ...legacy, source: 'arxiv', year: legacy.published, url: legacy.paper_url }),
+        expect.objectContaining({ ...korean, journal: korean.venue }),
+      ],
+      num_researchers: 2,
+    }));
   });
 
   it('ignores old reference enrichment after a newer search and selection', async () => {
@@ -909,9 +938,55 @@ describe('SearchPage result ordering', () => {
     const { container } = render(<MemoryRouter><SearchPage /></MemoryRouter>);
     await submitSearch('failed enrichment');
 
-    await waitFor(() => expect(screen.getByText('그래프 준비 완료')).toBeInTheDocument());
+    const retry = await screen.findByRole('button', { name: '그래프 데이터 다시 받기' });
+    expect(screen.queryByText('그래프 준비 완료')).toBeNull();
     expect(renderedTitles(container)).toEqual(['Primary result survives']);
     expect(warn).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('graph failed');
+    vi.mocked(getGraphData).mockResolvedValueOnce({ nodes: [], edges: [] });
+    fireEvent.click(retry);
+    expect(await screen.findByText('그래프 데이터가 없습니다.')).toBeVisible();
+    expect(getGraphData).toHaveBeenCalledTimes(2);
+    expect(searchPapers).toHaveBeenCalledTimes(1);
+    expect(fetchBatchReferences).toHaveBeenCalledTimes(1);
+    expect(renderedTitles(container)).toEqual(['Primary result survives']);
+    warn.mockRestore();
+  });
+
+  it.each([
+    { nodes: [null], edges: [] },
+    { nodes: [], edges: [null] },
+    { nodes: [], edges: [{ source: 'seed', target: 'other', weight: 0.7, shared_terms: {} }] },
+    { nodes: [{ id: 'seed', title: 'Study', x: 0, y: 0, community_id: 0, community_label: {} }], edges: [] },
+    { nodes: [], edges: [], meta: { edge_method: 'semantic_cosine', edge_label: {} } },
+  ])('keeps the selected paper and offers retry on a malformed graph %#', async broken => {
+    vi.mocked(searchPapers).mockResolvedValue({
+      results: { arxiv: [paper('seed', 'Study', 0)] }, total: 1,
+    });
+    vi.mocked(getGraphData).mockResolvedValueOnce(broken as never);
+    const { container } = render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    await submitSearch('topic');
+    expect(await screen.findByRole('button', { name: '그래프 데이터 다시 받기' })).toBeEnabled();
+    expect(container.querySelector('.detail-title')).toHaveTextContent('Study');
+    expect(screen.queryByText('그래프 준비 완료')).toBeNull();
+  });
+
+  it('does not repaint the previous graph after retrying and starting a new search', async () => {
+    const pending = deferred<{ nodes: []; edges: [] }>();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(getGraphData).mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(pending.promise);
+    vi.mocked(searchPapers)
+      .mockResolvedValueOnce({ results: { arxiv: [paper('one', 'Old paper', 0)] }, total: 1 } as never)
+      .mockResolvedValueOnce({ results: { arxiv: [paper('two', 'Current paper', 0)] }, total: 1 } as never);
+    const { container } = render(<MemoryRouter><SearchPage /></MemoryRouter>);
+    await submitSearch('previous request');
+    fireEvent.click(await screen.findByRole('button', { name: '그래프 데이터 다시 받기' }));
+    const retrySignal = vi.mocked(getGraphData).mock.calls[1][1]!;
+    await submitSearch('next request');
+    expect(retrySignal.aborted).toBe(true);
+    await act(async () => { pending.resolve({ nodes: [], edges: [] }); });
+    expect(renderedTitles(container)).toEqual(['Current paper']);
+    expect(screen.queryByRole('button', { name: '그래프 데이터 다시 받기' })).toBeNull();
     warn.mockRestore();
   });
 

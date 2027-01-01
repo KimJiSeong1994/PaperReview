@@ -14,6 +14,7 @@ import re
 from typing import Dict, List, Any, Optional
 from dotenv import load_dotenv
 from src.utils.model_defaults import DEFAULT_TOOL_MODEL
+from src.utils.paper_utils import generate_paper_id, normalize_title, normalize_doi
 from src.utils.openai_responses_compat import async_create_chat_completion
 
 load_dotenv()
@@ -89,10 +90,12 @@ class EntityExtractor:
 
         return "\n\n".join(parts)
 
-    def _get_paper_id(self, paper: Dict[str, Any]) -> str:
+    @staticmethod
+    def _get_paper_id(paper: Dict[str, Any]) -> str:
         """논문 ID 생성"""
-        title = paper.get("title", "unknown")
-        return title[:100].lower().strip().replace(" ", "_")
+        if not (normalize_title(paper.get("title")) or normalize_doi(paper.get("doi"))):
+            raise ValueError("A paper needs a title or DOI to be indexed")
+        return generate_paper_id(paper)
 
     async def extract_from_paper(self, paper: Dict[str, Any]) -> Dict[str, Any]:
         """단일 논문에서 엔티티/관계 추출"""
@@ -187,6 +190,8 @@ class EntityExtractor:
     @staticmethod
     def chunk_text(text: str, chunk_size: int = 1200, overlap: int = 100) -> List[str]:
         """텍스트를 청크로 분할"""
+        if not 0 <= overlap < chunk_size:
+            raise ValueError("Chunk overlap must be smaller than the chunk size")
         if len(text) <= chunk_size:
             return [text]
 
@@ -201,6 +206,8 @@ class EntityExtractor:
                     end = boundary + 1
 
             chunks.append(text[start:end].strip())
-            start = end - overlap
+            if end >= len(text):
+                break
+            start = max(start + 1, end - overlap)
 
         return [c for c in chunks if c]
