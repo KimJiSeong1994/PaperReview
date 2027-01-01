@@ -1068,7 +1068,7 @@ async def route_turn(
 
 async def run_search(
     query: str, username: str, year_start: Optional[int] = None, year_end: Optional[int] = None,
-    sort_by: str = "relevance", save_papers: bool = True,
+    sort_by: str = "relevance", save_papers: bool = True, fast_mode: bool = False,
 ) -> Any:
     """Call the ``/api/search`` handler directly (no HTTP request, so no QUERY_SUBMIT event).
 
@@ -1078,8 +1078,8 @@ async def run_search(
 
     request = SearchRequest(
         query=query, max_results=MAX_BLOCK_PAPERS, sources=SOURCES, sort_by=sort_by,
-        use_llm_search=False, year_start=year_start, year_end=year_end, include_related=True,
-        save_papers=save_papers,
+        use_llm_search=False, year_start=year_start, year_end=year_end, include_related=not fast_mode,
+        save_papers=save_papers, fast_mode=fast_mode,
     )
     return await search_papers(request, username, None)
 
@@ -1579,7 +1579,7 @@ def _reopen_comparison(state: Discussion, history: list[dict], principal: Any) -
 
 async def run_turn(
     db: Any, conversation_id: str, turn_id: str, principal: Any, turns: List[Dict[str, Any]], emit: Emit,
-    *, research_ref: Optional[Dict[str, Any]] = None, private: bool = False,
+    *, research_ref: Optional[Dict[str, Any]] = None, private: bool = False, fast_mode: bool = False,
 ) -> None:
     """Execute the assistant turn *turn_id* answering the last user turn in *turns*.
 
@@ -1747,7 +1747,7 @@ async def run_turn(
             from app.assistant.tools import TOOLS_BY_NAME, Turn
 
             turn = Turn(message, history, principal, route, latest, latest_papers, memory, emit,
-                        intent=intent, bookmarks=bookmarks, private=private)
+                        intent=intent, bookmarks=bookmarks, private=private, fast_mode=fast_mode)
             try:
                 # Outer bound for every tool; cancelling abandons any worker thread it awaits.
                 await asyncio.wait_for(TOOLS_BY_NAME[route["tool"]].run(turn), TOOL_DEADLINE_SEC)

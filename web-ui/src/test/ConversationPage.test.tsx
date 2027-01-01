@@ -2,6 +2,8 @@ import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api } from '../api/base';
+import { GraphResearchProvider } from '../components/GraphResearch';
 import ConversationPage from '../components/conversation/ConversationPage';
 import { fetchConversation, stopTurn, streamTurn, type TurnStreamHandlers } from '../api/conversations';
 import { getDocumentPage } from '../api/documents';
@@ -397,6 +399,48 @@ describe('ConversationPage', () => {
     await screen.findByRole('heading', { name: '그래프 RAG' });
     expect(screen.getByRole('tab', { name: '리뷰' })).toHaveAttribute('aria-selected', 'true');
     expect(streamTurn).not.toHaveBeenCalled();
+  });
+
+  it('checks one new public search once across streamed updates and never replays a saved turn', async () => {
+    const get = vi.spyOn(api, 'get').mockResolvedValue({ data: { capabilities: ['graph_agentic', 'graph_followup'] } });
+    const post = vi.spyOn(api, 'post').mockResolvedValue({ data: {
+      reason: 'weak', stop_reason: 'no_progress', needs_external: true, steps: [], additions: [], evidence: [],
+    } });
+    const block = {
+      type: 'search_results' as const, query: 'graph models', total: 2, query_hash: 'graph-test', partial: false,
+      degraded: [], allow_graph_followup: true, papers, year_start: 2020,
+    };
+    const view = (run: boolean) => render(<MemoryRouter initialEntries={[{ pathname: '/c/conv-1', state: { run } }]}>
+      <GraphResearchProvider active><ConversationPage id="conv-1" /></GraphResearchProvider>
+    </MemoryRouter>);
+    try {
+      const active = view(true);
+      await waitFor(() => expect(live).toBeTruthy());
+      act(() => live!.onBlock(block));
+      expect(await screen.findByText('색인에서 추가 근거를 찾지 못했습니다.')).toBeVisible();
+      act(() => {
+        live!.onDelta('첫 논문 [1]');
+        live!.onDone({ turn_id: 'a2', intent: 'search' });
+      });
+      expect(screen.getByText('색인에서 추가 근거를 찾지 못했습니다.')).toBeVisible();
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(post.mock.calls[0][0]).toBe('/api/search/graph-followup');
+      expect(post.mock.calls[0][1]).toMatchObject({ query: 'graph models', year_start: 2020 });
+      expect(JSON.stringify(post.mock.calls[0][1])).not.toContain('그래프 RAG');
+      active.unmount();
+      vi.mocked(fetchConversation).mockResolvedValueOnce({
+        id: 'conv-1', title: '저장된 대화', created_at: '', updated_at: '',
+        turns: [{ id: 'a2', seq: 2, role: 'assistant', content: '자료', blocks: [block], intent: 'search',
+          status: 'done', created_at: '' }],
+      });
+      view(false);
+      await screen.findByRole('region', { name: '검색 결과 2편' });
+      expect(screen.queryByText('초록과 인용 관계 확인 중')).toBeNull();
+      expect(post).toHaveBeenCalledTimes(1);
+    } finally {
+      get.mockRestore();
+      post.mockRestore();
+    }
   });
 
   it('runs the pending turn, streams status, results, graph and answer into the thread and artifact', async () => {

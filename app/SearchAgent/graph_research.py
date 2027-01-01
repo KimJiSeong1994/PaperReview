@@ -30,6 +30,10 @@ def graph_enabled():
     return os.getenv("JH_GRAPH_AGENTIC_RAG") == "1"
 
 
+def followup_enabled() -> bool:
+    return graph_enabled() and os.getenv("JH_GRAPH_FOLLOWUP", "1") == "1"
+
+
 def _public(paper):
     """The graph also carries ingestion queries, user fields and full texts."""
     fields = (

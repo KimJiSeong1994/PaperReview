@@ -18,7 +18,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import BaseModel, Field, StrictBool, StringConstraints, model_validator
 
 from app.assistant import turn_runner
 from .deps.auth import AuthenticatedPrincipal, get_authenticated_principal
@@ -78,6 +78,7 @@ class RenameRequest(BaseModel):
 
 
 class TurnRequest(BaseModel):
+    fast_mode: StrictBool = False
     message: Optional[str] = Field(default=None, min_length=1, max_length=2000)
     research_ref: Optional[ResearchRef] = None
 
@@ -234,7 +235,7 @@ async def run_turn(
     task = asyncio.create_task(
         turn_runner.run_turn(
             db, conversation_id, turn_id, principal, history, emit,
-            research_ref=resolved_ref, private=_uses_document(turns),
+            research_ref=resolved_ref, private=_uses_document(turns), fast_mode=body.fast_mode,
         )
     )
     active = _RunningTurn(turn_id, task, queue, text, blocks_so_far)

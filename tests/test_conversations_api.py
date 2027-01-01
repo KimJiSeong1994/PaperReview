@@ -85,7 +85,8 @@ def env(tmp_path, monkeypatch):
 
     calls = {"search": [], "llm": [], "years": [], "route_inputs": []}
 
-    async def fake_search(query, username, year_start=None, year_end=None, sort_by="relevance", save_papers=True):
+    async def fake_search(query, username, year_start=None, year_end=None, sort_by="relevance", save_papers=True, fast_mode=False):
+        calls.setdefault("fast", []).append(fast_mode)
         calls["search"].append((query, username))
         calls.setdefault("save_papers", []).append(save_papers)
         calls["years"].append((year_start, year_end))
@@ -328,6 +329,7 @@ def test_search_turn_stream_order_and_persistence(env):
 
     block = events[kinds.index("block:search_results")]["block"]
     assert [p["result_key"] for p in block["papers"]] == ["k0", "k1"]  # rank-sorted, de-duplicated
+    assert block["allow_graph_followup"] is True
     assert block["total"] == 2 and block["executed_query"] == "exec q" and block["query_hash"] == "qh1"
     assert env.calls["search"] == [("트랜스포머", "alice")]
 
@@ -340,6 +342,24 @@ def test_search_turn_stream_order_and_persistence(env):
 
     # The message is answered: running again without a new message is rejected.
     assert env.client.post(f"/api/conversations/{conv_id}/turns", json={}).status_code == 400
+
+
+def test_quick_search_setting_is_scoped_to_the_requested_turn(env):
+    conv_id = env.client.post("/api/conversations", json={"message": "트랜스포머"}).json()["id"]
+    response = env.client.post(f"/api/conversations/{conv_id}/turns", json={"fast_mode": "true"})
+    assert response.status_code == 422
+    _events(env.client, conv_id, {"fast_mode": True})
+    assert env.calls["fast"] == [True]
+    _events(env.client, conv_id, "딥러닝 최적화 논문 검색")
+    assert env.calls["fast"] == [True, False]
+
+
+def test_pdf_context_is_not_eligible_for_graph_followup(env, monkeypatch):
+    monkeypatch.setattr("routers.conversations._uses_document", lambda _turns: True)
+    conv_id = env.client.post("/api/conversations", json={"message": "트랜스포머"}).json()["id"]
+    events = _events(env.client, conv_id)
+    block = events[_kinds(events).index("block:search_results")]["block"]
+    assert block["papers"] and "allow_graph_followup" not in block
 
 
 def test_non_academic_and_empty_results_reply_conversationally(env):
@@ -419,6 +439,8 @@ def test_stream_llm_preserves_chunk_order_and_run_search_wiring(monkeypatch):
         return (request, username, http_request)
 
     monkeypatch.setattr(rs, "search_papers", fake_search_papers)
+    quick = asyncio.run(turn_runner.run_search("gnn", "alice", fast_mode=True))[0]
+    assert quick.fast_mode is True and quick.include_related is False
     request, username, http_request = asyncio.run(turn_runner.run_search("gnn", "alice"))
     assert (request.query, request.max_results, len(request.sources), username, http_request) == ("gnn", 50, 6, "alice", None)
     assert request.save_papers is True

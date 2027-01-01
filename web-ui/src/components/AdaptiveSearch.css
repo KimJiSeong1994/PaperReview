@@ -1,0 +1,66 @@
+.ag-mode, .ag-row {
+  font: inherit;
+  font-size: 13px;
+  color: var(--ws-body, var(--text));
+}
+.ag-mode {
+  cursor: pointer;
+  color: var(--ws-accent, var(--indigo-strong));
+  font-weight: 600;
+  min-height: 34px;
+  max-width: 100%;
+  padding: 4px 6px;
+  border: 1px solid var(--ws-line, var(--wov-10));
+  border-radius: 8px;
+  background-color: var(--ws-paper, var(--bg-input));
+}
+.ag-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  line-height: 1.6;
+  padding-inline: 6px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1920px;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+.conv-results .ag-row { padding-inline: 0; margin: 6px 0; }
+.ag-row > span { color: var(--text-muted); }
+.ag-row button, .ag-summary, .ag-body a {
+  cursor: pointer;
+  color: var(--ws-accent, var(--indigo-strong));
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+.ag-row button { padding: 4px 8px; background: transparent; border: 0; min-height: 34px; }
+.ag-row :is(button, a):hover { text-decoration: underline; text-underline-offset: 3px; }
+.ag-mode:focus-visible, .ag-row :focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
+.ag-row .ag-summary { padding: 6px 2px; text-align: left; }
+.ag-body {
+  flex: 0 0 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  border-left: 2px solid var(--ws-line, var(--ibd-20));
+  padding: 2px 12px;
+  margin: 5px 0 8px;
+  max-width: 80ch;
+  max-height: min(38dvh, 360px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-size: 14px;
+}
+.ag-body > p, .ag-body section > span { margin: 0; font-size: 13px; color: var(--text-muted); }
+.ag-body section + section, .ag-body p + section, .ag-body section + p { margin-top: 14px; }
+.ag-body a, .ag-body strong { display: block; }
+.ag-body section > .ag-caution { color: color-mix(in srgb, var(--amber) 58%, var(--text-strong)); }
+.ag-body blockquote { margin: 4px 0; line-height: 1.7; }
+@media (max-width: 740px) {
+  .ag-mode, .ag-row button, .ag-summary { min-height: 44px; box-sizing: border-box; }
+  .ag-row { gap: 2px 8px; padding-inline: 0; }
+  .ag-row > span { flex: 1; min-width: 8em; }
+  .home-composer-row:has(.ag-mode) { flex-wrap: wrap; }
+}
