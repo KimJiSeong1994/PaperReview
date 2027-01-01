@@ -9,6 +9,8 @@ import { exportEvidence, type EvidenceCard } from '../../utils/projectEvidence';
 import { plainMarkdown } from '../../utils/plainMarkdown';
 import { useModalDialog } from './useModalDialog';
 import EvidenceMatrix from './EvidenceMatrix';
+import { Icon } from './HomeRow';
+import { Mark, OpenBook } from './EvidenceArt';
 import WorkspaceDocuments from './WorkspaceDocuments';
 import WorkspaceSources, { CardExcerpt, type Material } from './WorkspaceSources';
 import './ProjectWorkspace.css';
@@ -53,41 +55,58 @@ function PlanPanel({ book, selected, edit, status, setStatus, text, setText, rev
   status: DecisionStatus; setStatus: (v: DecisionStatus) => void; text: string;
   setText: (v: string) => void; revisit: (keys: string[]) => void;
 }) {
-  return <section className="ew-plan">
-    <h3>실험 계획</h3>
-    <div className="ew-plan-fields">
-      {fields.map(key => <label key={key} className="ew-field">{planFields[key]}
-        <textarea rows={2} placeholder={hints[key]} value={book[key]} maxLength={2000}
-          onChange={e => edit({ ...book, [key]: e.target.value })} />
-      </label>)}
+  return <section className="ew-split ew-plan">
+    <div className="ew-main">
+      <h3 className="ew-title">실험 계획</h3>
+      <div className="ew-plan-fields">
+        {fields.map(key => <label key={key} className="ew-field">{planFields[key]}
+          <textarea rows={2} placeholder={hints[key]} value={book[key]} maxLength={2000}
+            onChange={e => edit({ ...book, [key]: e.target.value })} />
+        </label>)}
+      </div>
+      <div className="ew-decision">
+        <div className="ew-row">
+          <h3 className="ew-title">새 판단 기록</h3>
+          <select data-status={status} aria-label="판단 상태" value={status} onChange={event => setStatus(event.target.value as DecisionStatus)}>
+            {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </div>
+        <textarea aria-label="판단과 이유" rows={4} maxLength={2000} value={text} onChange={e => setText(e.target.value)}
+          placeholder={status === 'experiment_result' ? '직접 실행한 조건, 측정값, 실행 기록 주소를 남기세요.' : '판단의 이유와 다음에 검증할 내용을 남기세요.'} />
+        <p className="ew-caption">{selected.length ? '선택한 근거 ' + selected.length + '건과 현재 계획이 이력에 남습니다.' : '선택한 근거 없이 현재 계획과 판단만 기록합니다.'} 변경 사항은 새 기록으로 추가하세요.</p>
+      </div>
     </div>
-    <div className="ew-decision">
-      <h3>새 판단 기록</h3>
-      <p className="ew-caption">{selected.length ? '선택한 근거 ' + selected.length + '건과 현재 계획을 함께 기록합니다.' : '선택한 근거 없이 현재 계획과 판단만 기록합니다.'}
-        {' '}저장한 판단은 이력에 남습니다. 변경 사항은 새 기록으로 추가하세요.</p>
-      {selected.map((card, i) => <div className="ew-caption" key={card.key}>{i + 1}. {card.title || '근거를 다시 확인하세요'}</div>)}
-      <select aria-label="판단 상태" value={status} onChange={event => setStatus(event.target.value as DecisionStatus)}>
-        {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-      </select>
-      <textarea aria-label="판단과 이유" rows={3} maxLength={2000} value={text} onChange={e => setText(e.target.value)}
-        placeholder={status === 'experiment_result' ? '직접 실행한 조건, 측정값, 실행 기록 주소를 남기세요.' : '이 결정을 내린 이유와 다음 검증 항목을 적어 주세요.'} />
+    <div className="ew-rail">
+      <h3 className="ew-title">선택한 근거 <span className="ew-total">{selected.length}건</span></h3>
+      {selected.length ? <ol className="ew-citations">{selected.map((card, i) =>
+        <li key={card.key}><span className="ew-rank">{i + 1}</span>
+          <div>{card.title || '근거를 다시 확인하세요'}<small>{card.passage?.page ? card.passage.page + '쪽 · ' : ''}{card.passage?.table || (i === 0 ? '비교 기준' : '비교 대상')}</small></div>
+        </li>)}</ol> : <p className="ew-caption">근거 노트에서 비교할 근거를 선택하면 판단에 연결됩니다.</p>}
+      <div className="ew-timeline">
+        <h3 className="ew-title">판단 이력 · {book.decisions.length}건</h3>
+        {!book.decisions.length && <div className="ew-timeline-empty"><Icon name="clock" /><p>첫 판단을 저장하면 당시의 계획과 근거를 다시 볼 수 있습니다.</p></div>}
+        {[...book.decisions].reverse().map((d, index) => {
+          const remaining = d.evidence.filter(ref => book.cards.some(card => card.key === ref.key));
+          const date = new Date(d.created_at);
+          return <details key={d.created_at + index} className="ew-history">
+            <summary>
+              <span className="ew-tag" data-status={d.status}>{statuses[d.status]}</span>
+              <time dateTime={d.created_at} title={date.toLocaleString('ko-KR')}>{date.toLocaleDateString('ko-KR')}</time>
+              <Mark name="down" size={16} />
+            </summary>
+            <p className="ew-quote">{d.text}</p>
+            <dl>{fields.map(key => d.plan[key] && <div key={key}><dt>{planFields[key]}</dt><dd>{d.plan[key]}</dd></div>)}</dl>
+            {d.evidence.length > remaining.length && <p>노트에서 제거한 근거가 있습니다.</p>}
+            {!!remaining.length && <button type="button" onClick={() => revisit(remaining.map(item => item.key))}>당시 근거 {remaining.length}건 보기</button>}
+          </details>;
+        })}
+        {!!book.decisions.length && <details className="ew-history">
+          <summary><Mark name="save" size={16} />판단 기록 내보내기<Mark name="down" size={16} /></summary>
+          <p className="ew-caption">현재 계획과 이전 판단을 포함합니다. 공개하기 전 개인 메모를 확인하세요.</p>
+          <textarea readOnly aria-label="판단 기록 Markdown" rows={6} value={decisionHistory(book, book.cards)} />
+        </details>}
+      </div>
     </div>
-    <h3>판단 이력 · {book.decisions.length}건</h3>
-    {[...book.decisions].reverse().map((d, index) => {
-      const remaining = d.evidence.filter(ref => book.cards.some(card => card.key === ref.key));
-      return <details key={d.created_at + index} className="ew-history">
-        <summary>{statuses[d.status]} · {new Date(d.created_at).toLocaleString('ko-KR')}</summary>
-        <p className="ew-quote">{d.text}</p>
-        {fields.map(key => d.plan[key] && <p key={key}><b>{planFields[key]}</b> · {d.plan[key]}</p>)}
-        {d.evidence.length > remaining.length && <p>노트에서 제거한 근거가 있습니다.</p>}
-        {!!remaining.length && <button type="button" onClick={() => revisit(remaining.map(item => item.key))}>당시 근거 {remaining.length}건 보기</button>}
-      </details>;
-    })}
-    {!!book.decisions.length && <details className="ew-history">
-      <summary>판단 기록 내보내기</summary>
-      <p className="ew-caption">현재 계획과 이전 판단을 포함합니다. 공개하기 전 개인 메모를 확인하세요.</p>
-      <textarea readOnly aria-label="판단 기록 Markdown" rows={6} value={decisionHistory(book, book.cards)} />
-    </details>}
   </section>;
 }
 
@@ -127,7 +146,7 @@ function NotebookEditor({ project, linked, close, initial, documents, docsFailed
     if (book.cards.length >= 40 || book.cards.some(c => c.key === card.key)) return;
     const comparison = selected.length < 4 ? [...book.comparison, card.key] : book.comparison;
     edit({ ...book, cards: [...book.cards, card], comparison });
-    setFeedback('근거를 담았습니다. 저장하면 다음에 다시 열 수 있습니다.');
+    setFeedback('노트에 담았습니다. 저장해 주세요.');
   }
   function link(pdf: StoredDocument) {
     edit({ ...book, documents: [...book.documents, { id: pdf.id, title: pdf.title, available: true }] });
@@ -173,18 +192,25 @@ function NotebookEditor({ project, linked, close, initial, documents, docsFailed
   }, [close, dirty, confirm, saving, uploading]);
 
   return <>
-    <div className="ew-heading"><div><span>{project.name}</span><h2 id="ew-title">연구 근거표</h2></div>
-      <button type="button" aria-label="근거표 닫기" disabled={saving || uploading} onClick={() => leave('close')}>×</button>
+    <div className="ew-heading">
+      <div className="ew-identity">
+        <span className="ew-emblem"><Icon name="book" /></span>
+        <div><h2 id="ew-title">연구 근거표</h2><span title={project.name}>{project.name}</span></div>
+      </div>
+      <nav className="ew-tabs" aria-label="근거표 작업">
+        {tabs.map((name, i) => <button key={name} type="button" aria-pressed={tab === i}
+          onClick={() => go(i)}>
+          {i === 0 ? <Icon name="search" /> : <Mark name={i === 1 ? 'notebook' : 'flask'} />}
+          {name}{i === 1 && !!book.cards.length && <span className="ew-tab-count">{book.cards.length}</span>}
+        </button>)}
+      </nav>
+      <button className="ew-icon ew-close" type="button" aria-label="근거표 닫기" disabled={saving || uploading} onClick={() => leave('close')}><Mark name="close" size={22} /></button>
     </div>
-    <nav className="ew-tabs" aria-label="근거표 작업">
-      {tabs.map((name, i) => <button key={name} type="button" aria-pressed={tab === i}
-        onClick={() => go(i)}>{name}{i === 1 ? ' ' + book.cards.length : ''}</button>)}
-    </nav>
     <div className="ew-body" ref={scroll}>
       <fieldset disabled={saving || !!confirm || uploading}>
-        <section hidden={tab !== 0}>
+        <section className="ew-gather" hidden={tab !== 0}>
           <WorkspaceSources projectId={project.id} initialQuestion={project.questions} materials={materials}
-            cards={book.cards} add={add} compare={() => go(1)} />
+            cards={book.cards} add={add} compare={() => go(1)}>
           <WorkspaceDocuments onUpload={setUploading} linked={book.documents} documents={available} failed={docsFailed} link={link}
             created={doc => { setAvailable([doc, ...available]); link(doc); }}
             unlink={id => {
@@ -194,49 +220,66 @@ function NotebookEditor({ project, linked, close, initial, documents, docsFailed
               setError('');
               edit({ ...book, documents: book.documents.filter(d => d.id !== id) });
             }} />
+          </WorkspaceSources>
         </section>
-        {tab === 1 && <section>
-          <div className="ew-row"><h3>비교할 근거 · {selected.length} / 4</h3>
-            <button type="button" onClick={() => go(0)}>+ 근거 찾기</button>
-          </div>
-          {!book.cards.length ? <div className="ew-empty">
-            <h3>비교를 시작할 근거가 없습니다.</h3>
-            <p>저장 자료, 딥리뷰, 내 PDF에서 필요한 문장이나 원문 표를 찾아 담으세요.</p>
-            <button className="ew-primary" type="button" onClick={() => go(0)}>자료 선택하기</button>
-          </div> : <>
-            <div className="ew-row">
-              <p className="ew-caption">첫 번째 선택이 기준입니다. 메모와 선택 순서는 저장 후 유지됩니다.</p>
-              {selected.length >= 2 && <button type="button" onClick={() => {
+        {tab === 1 && (book.cards.length === 0 ? <div className="ew-welcome ew-no-cards">
+          <OpenBook />
+          <h3>첫 번째 근거를 담아 보세요</h3>
+          <p>저장 자료, 딥리뷰, 내 PDF에서 필요한 문장이나 표를 찾을 수 있습니다.</p>
+          <button className="ew-primary" type="button" onClick={() => go(0)}>자료 선택하기<Mark name="next" /></button>
+        </div> : <section className="ew-split ew-notes">
+          <div className="ew-rail" tabIndex={-1}>
+            <div className="ew-row ew-note-top">
+              <h3 className="ew-title">비교할 근거 <span className="ew-total">{selected.length} / 4</span></h3>
+              {selected.length >= 2 && <button type="button" className="ew-jump" onClick={() => {
                 const table = scroll.current?.querySelector<HTMLElement>('.ew-matrix-scroll');
-                table?.scrollIntoView({ block: 'start' });
+                if (scroll.current) scroll.current.scrollTop = 0;
                 table?.focus({ preventScroll: true });
-              }}>비교표 보기 ↓</button>}
+              }}>비교표 보기 <span aria-hidden="true">↑</span></button>}
+              <button type="button" className="ew-icon" title="근거 찾기" aria-label="근거 찾기" onClick={() => go(0)}><Mark name="add" /></button>
             </div>
+            <p className="ew-caption">처음 선택한 근거가 비교 기준이 됩니다.</p>
             {book.cards.map((card, i) => {
               const n = book.comparison.indexOf(card.key);
-              return <article key={card.key} className="ew-card">
-                <div className="ew-row"><label className="ew-check">
-                  <input type="checkbox" checked={n >= 0} disabled={n < 0 && selected.length >= 4}
-                    onChange={() => edit({ ...book, comparison: n < 0 ? [...book.comparison, card.key] : book.comparison.filter(k => k !== card.key) })} />
-                  {n >= 0 && <span className="ew-chip">{n === 0 ? '기준' : n + 1}</span>}{card.title || '원문 확인 불가'}
+              return <article key={card.key} className="ew-card" data-selected={n >= 0}>
+                <div className="ew-row">
+                  <label className="ew-check">
+                    <input type="checkbox" checked={n >= 0} disabled={n < 0 && selected.length >= 4}
+                      onChange={() => edit({ ...book, comparison: n < 0 ? [...book.comparison, card.key] : book.comparison.filter(k => k !== card.key) })} />
+                    <span>{n >= 0 && <span className="ew-rank">{n === 0 ? '기준' : n + 1}</span>}{card.title || '원문 확인 불가'}</span>
+                  </label>
+                  <button type="button" className="ew-icon ew-remove" title="노트에서 제거" aria-label={(i + 1) + '번 근거 제거'}
+                    onClick={() => edit({ ...book, cards: book.cards.filter(c => c.key !== card.key),
+                      comparison: book.comparison.filter(k => k !== card.key) })}><Mark name="trash" size={16} /></button>
+                </div>
+                <CardExcerpt card={card} compact />
+                <label className="ew-memo">
+                  <Mark name="pen" size={15} />
+                  <textarea rows={1} maxLength={1000} value={card.note} placeholder="메모 남기기" aria-label={(i + 1) + '번 근거 메모'}
+                    onChange={e => edit({ ...book, cards: book.cards.map(c => c.key === card.key ? { ...c, note: e.target.value } : c) })} />
                 </label>
-                <button type="button" onClick={() => edit({ ...book, cards: book.cards.filter(c => c.key !== card.key),
-                  comparison: book.comparison.filter(k => k !== card.key) })}>제거</button></div>
-                <CardExcerpt card={card} />
-                <textarea rows={1} maxLength={1000} value={card.note} placeholder="이 근거에 대한 메모" aria-label={(i + 1) + '번 근거 메모'}
-                  onChange={e => edit({ ...book, cards: book.cards.map(c => c.key === card.key ? { ...c, note: e.target.value } : c) })} />
               </article>;
             })}
-            <EvidenceMatrix cards={selected} />
-            <div className="ew-actions">
-              <button type="button" className="ew-primary" onClick={() => go(2)}>실험과 판단 기록</button>
-              <label className="ew-check"><input type="checkbox" checked={notes} onChange={e => setNotes(e.target.checked)} />메모 포함</label>
-              {(['csv', 'md'] as const).map(format => <button type="button" key={format} disabled={!selected.length}
-                onClick={() => download(selected, format, notes)}>{format === 'csv' ? 'CSV' : 'Markdown'} 저장</button>)}
+          </div>
+          <div className="ew-main">
+            <div className="ew-row">
+              <h3 className="ew-title">근거 비교</h3>
+              <button type="button" className="ew-next" onClick={() => go(2)}>실험과 판단 기록<Mark name="next" size={16} /></button>
             </div>
-            <p className="ew-caption">파일에는 선택한 발췌가 포함됩니다. 개인 자료를 공유하기 전에 내용을 확인하세요.</p>
-          </>}
-        </section>}
+            <button type="button" className="ew-jump" onClick={() => {
+              const rail = scroll.current?.querySelector<HTMLElement>('.ew-notes .ew-rail');
+              rail?.scrollIntoView({ block: 'start' });
+              rail?.focus({ preventScroll: true });
+            }}>근거 선택 · {selected.length} / 4 <Mark name="down" size={15} /></button>
+            <EvidenceMatrix cards={selected} />
+            <div className="ew-actions ew-export">
+              <label className="ew-check"><input type="checkbox" checked={notes} onChange={e => setNotes(e.target.checked)} />메모 포함</label>
+              {(['csv', 'md'] as const).map(format => <button type="button" className="ew-secondary" key={format} disabled={!selected.length}
+                onClick={() => download(selected, format, notes)}><Mark name="save" size={15} />{format === 'csv' ? 'CSV' : 'Markdown'} 저장</button>)}
+            </div>
+            <p className="ew-caption">발췌 원문이 포함됩니다. 공유 전 개인 자료를 확인하세요.</p>
+          </div>
+        </section>)}
         {tab === 2 && <PlanPanel book={book} selected={selected} edit={edit} status={status}
           setStatus={setStatus} text={text} setText={setText}
           revisit={keys => { edit({ ...book, comparison: keys }); go(1); }} />}
@@ -248,11 +291,13 @@ function NotebookEditor({ project, linked, close, initial, documents, docsFailed
         <button type="button" onClick={() => setConfirm(undefined)}>계속 편집</button>
         <button type="button" onClick={confirm === 'close' ? close : reload}>변경 버리기</button>
       </div> : <>
-        <div>{error ? <span role="alert">{error}</span> : <span role="status">{feedback || (dirty ? '저장 전 변경 사항' : '내 프로젝트에만 표시')}</span>}
+        <div className="ew-state" data-dirty={dirty}>{error ? <span role="alert">{error}</span> : <span role="status">
+          {dirty ? <i /> : <Mark name={feedback ? 'check' : 'lock'} size={15} />}
+          {feedback || (dirty ? '저장하지 않은 변경 사항' : '내 프로젝트에만 표시')}</span>}
           {text.trim() && unavailable && <span role="alert">만료된 근거를 선택 해제해 주세요.</span>}</div>
-        <button type="button" disabled={saving || uploading} onClick={() => leave('reload')}>다시 불러오기</button>
+        <button className="ew-reload" type="button" title="다시 불러오기" aria-label="다시 불러오기" disabled={saving || uploading} onClick={() => leave('reload')}><Mark name="refresh" size={16} /><span>다시 불러오기</span></button>
         <button type="button" className="ew-primary" disabled={saving || uploading || !dirty || (!!text.trim() && unavailable)} onClick={save}>
-          {saving ? '저장 중…' : text.trim() ? '판단 추가 및 저장' : '근거표 저장'}
+          <Mark name="check" size={17} />{saving ? '저장 중…' : text.trim() ? '판단 추가 및 저장' : '근거표 저장'}
         </button>
       </>}
     </div>

@@ -324,7 +324,7 @@ export default function ResearchLibrary() {
     const targets = [...edges[other]].filter(id => inScope(other, id));
     const savedItem = key === 'saved' ? savedById.get(item.id) : undefined;
     const direct = savedItem?.manual_conversation_id;
-    const missingLink = !edges.history.size && (direct || savedItem?.source_conversation_ids?.length);
+    const missingLink = !edges.history.size && Boolean(direct || savedItem?.source_conversation_ids?.length);
     const checking = missingLink && (history.status === 'loading' || history.linkStatus === 'loading');
     const follow = () => {
       // Only scope to a conversation that owns both ends of this particular edge.

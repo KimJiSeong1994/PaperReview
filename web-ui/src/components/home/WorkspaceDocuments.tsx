@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { Mark } from './EvidenceArt';
 import { createDocument, type StoredDocument } from '../../api/documents';
 import type { LinkedPdf } from '../../api/projectWorkspace';
 import type { LocalPdfText } from '../../utils/pdfText';
@@ -41,8 +42,8 @@ export default function WorkspaceDocuments({ linked, documents, link, unlink, cr
     finally { setBusy(false); onUpload(false); }
   }
   return <details className="ew-pdfs">
-    <summary>내 PDF 연결 · {linked.length}건</summary>
-    <p className="ew-caption">원본 파일은 이 기기에 남습니다. 추가를 승인하면 추출한 본문을 내 자료에 저장합니다. 마지막 이용 후 30일간 보관하며 프로젝트에서 연결을 해제해도 원본 자료는 삭제되지 않습니다.</p>
+    <summary><Mark name="upload" size={17} />내 PDF 연결{linked.length > 0 && <span>{linked.length}</span>}<Mark name="down" size={16} /></summary>
+    <p className="ew-caption">원본은 기기에 남고 승인한 본문만 내 자료에 저장됩니다. 마지막 이용 후 30일간 보관하며 연결을 해제해도 자료는 유지됩니다.</p>
     {failed && <p role="alert">내 PDF 목록을 불러오지 못했습니다. 근거표를 다시 열어 주세요.</p>}
     {linked.filter(doc => !doc.available).map(doc => <div className="ew-row" key={doc.id}>
       <span>삭제 또는 보관 만료 · 다시 추가 필요</span>

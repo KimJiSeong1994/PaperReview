@@ -87,4 +87,20 @@ describe('private project evidence', () => {
     expect(dialog.getByText('판단 추가 및 저장')).toBeDisabled();
     expect(api.put).not.toHaveBeenCalled();
   });
+
+  it('keeps an unsent question and the explicit AI setting across tasks', async () => {
+    const dialog = await open();
+    const question = await dialog.findByLabelText('연구 질문');
+    const ai = dialog.getByRole('checkbox', { name: 'AI 답변 함께 받기' });
+    expect(ai).not.toBeChecked();
+    fireEvent.change(question, { target: { value: 'What changes under the same budget?' } });
+    fireEvent.click(ai);
+    fireEvent.click(dialog.getByText('근거 노트'));
+    expect(dialog.getByText('자료 선택하기')).toBeVisible();
+    fireEvent.click(dialog.getByText('자료 선택하기'));
+    expect(question).toHaveValue('What changes under the same budget?');
+    expect(ai).toBeChecked();
+    expect(api.post).not.toHaveBeenCalled();
+    expect(api.put).not.toHaveBeenCalled();
+  });
 });

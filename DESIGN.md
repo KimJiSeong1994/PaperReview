@@ -1,7 +1,7 @@
 # Design
 
 ## Source of truth
-Active, refreshed 2026-12-31. [Product design](docs/DESIGN.md) governs the whole site. This companion covers the research conversation in `web-ui/src/components/conversation/`, its reply composer and the shared paper list. Evidence comes from `data/samples/conversations/`, `app/assistant/turn_runner.py` (latest search and numbered references), `app/assistant/tools.py` (search blocks), and the rendered React views. The examples illustrate workflows, not usage frequencies.
+Active, refreshed 2027-01-01. [Product design](docs/DESIGN.md) governs the whole site. This companion covers the research conversation in `web-ui/src/components/conversation/`, its reply composer and the shared paper list. Evidence comes from `data/samples/conversations/`, `app/assistant/turn_runner.py` (latest search and numbered references), `app/assistant/tools.py` (search blocks), and the rendered React views. The examples illustrate workflows, not usage frequencies.
 
 ## Brand
 Use the site's calm, Korean-first academic voice. Retain the mascot, dark and light palettes, and verifiable links to papers. Avoid implying that viewing a paper changes the assistant's memory.
@@ -34,6 +34,16 @@ The research library uses the existing /mypage route with library=history, saved
 The address decides what is open in /curriculum. Without a course it is a catalogue; with one it shows the outline and papers, plus the paper detail once one is chosen. Below 1240px the detail replaces the papers, and below 860px the outline is a native module picker.
 
 Call these places 내 연구, 저장한 논문, 커리큘럼 and 블로그 everywhere. Open modal dialogs with `useModalDialog` so focus returns to the control that opened them, and never let the second click of a double-click confirm a permanent deletion.
+
+## Project evidence notebook
+
+The project workspace under 내 연구 uses the existing modal and keeps the selected project visible. This section covers the three tasks in `ProjectWorkspace.tsx`, `WorkspaceSources.tsx`, `WorkspaceDocuments.tsx` and `EvidenceMatrix.tsx`. The first desktop and 390px renders of the evidence notebook informed the layout.
+
+- Put the project and the task switcher in the top bar. Keep comparison selections, the current question and unsaved edits intact across tasks. Use a fixed save area with visible draft, success, conflict and discard states.
+- Pair a lightly tinted context column with a reading surface. Materials belong beside the question, notes beside their comparison, and cited evidence and past decisions beside the experiment plan. Avoid nesting boxes around each field. On phones, stack the two surfaces and provide a shortcut for moving to a long comparison.
+- Use the existing Pretendard font and workspace theme colors. Distinguish the source type in words and icons, use indigo for actions, and reserve warm and jade accents for held and comparable results. Status text and the reference column must remain legible while scrolling.
+- Keep the AI option off by default. Show the transfer scope beside the switch. Selecting a PDF is separate from approving text storage. Notes stay excluded from file exports until explicitly selected.
+- Test mobile and desktop, both themes, keyboard focus and dismissal, long mixed-language passages, zero, two and four selected cards, source changes, and decisions with and without prior history. Preserve the saved order and the exact comparison rules.
 
 ## Admin operations
 

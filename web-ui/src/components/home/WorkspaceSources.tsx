@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Icon } from './HomeRow';
+import { Excerpt } from './EvidenceMatrix';
+import { Mark, OpenBook } from './EvidenceArt';
 import { getDocumentPage } from '../../api/documents';
 import type { EvidenceResults } from '../../api/projectWorkspace';
 import { askWorkspace } from '../../api/projectWorkspace';
@@ -38,11 +41,11 @@ export function SourcePage({ card }: { card: EvidenceCard }) {
   </>;
 }
 
-export function CardExcerpt({ card }: { card: EvidenceCard }) {
+export function CardExcerpt({ card, compact = false }: { card: EvidenceCard; compact?: boolean }) {
   const { fields } = evidenceColumn(card, null, false);
   return <>
-    <div className="ew-caption">{fields[0][1]} · {fields[1][1]}</div>
-    <p className="ew-quote">{fields[2][1]}</p>
+    <div className="ew-provenance"><span>{fields[0][1]}</span>{fields[1][1] !== card.title && <span>{fields[1][1]}</span>}</div>
+    <Excerpt text={fields[2][1]} shorten={compact} />
     <SourcePage card={card} />
     {card.passage && card.kind !== 'document' &&
       <a className="ew-open" target="_blank" rel="noreferrer"
@@ -52,7 +55,8 @@ export function CardExcerpt({ card }: { card: EvidenceCard }) {
   </>;
 }
 
-export default function WorkspaceSources({ projectId, initialQuestion, materials, cards, add, compare }: {
+export default function WorkspaceSources({ projectId, initialQuestion, materials, cards, add, compare, children }: {
+  children: ReactNode;
   projectId: string; initialQuestion: string; materials: Material[]; cards: EvidenceCard[];
   add: (card: EvidenceCard) => void; compare: () => void;
 }) {
@@ -61,6 +65,7 @@ export default function WorkspaceSources({ projectId, initialQuestion, materials
   const [question, setQuestion] = useState(initialQuestion.slice(0, 2000));
   const [synthesize, setSynthesize] = useState(false);
   const [response, setResult] = useState<EvidenceResults>();
+  const resultHeading = useRef<HTMLHeadingElement>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const request = useRef<AbortController | null>(null);
@@ -69,6 +74,9 @@ export default function WorkspaceSources({ projectId, initialQuestion, materials
   const result = response?.sources.every((s, i) => sources[i] && refKey(sources[i]) === refKey(s))
     && response.sources.length === sources.length ? response : undefined;
   const visible = materials.filter(m => m.title.toLowerCase().includes(term.trim().toLowerCase()));
+  useEffect(() => {
+    if (result && resultHeading.current?.getClientRects().length) resultHeading.current.focus();
+  }, [result]);
   const canQuery = sources.length > 0 && sources.length <= 4 && question.trim().length > 0 && !busy;
   async function query() {
     if (!canQuery) return;
@@ -84,39 +92,59 @@ export default function WorkspaceSources({ projectId, initialQuestion, materials
       if (!controller.signal.aborted) setError('선택한 자료와 접근 권한을 확인한 뒤 다시 시도하세요.');
     } finally { if (!controller.signal.aborted) setBusy(false); }
   }
-  return <div className="ew-sources">
-    <fieldset disabled={busy}>
-      <legend>근거로 쓸 자료 <span>{sources.length} / 4</span></legend>
-      {materials.length > 6 && <input type="search" aria-label="자료 찾기" value={term} placeholder="제목으로 찾기"
-        onChange={event => setTerm(event.target.value)} />}
-      <div className="ew-pick">
-        {visible.map(item => {
-          const key = refKey(item);
-          const active = selected.includes(key);
-          return <label key={key}>
-            <input type="checkbox" checked={active} disabled={!active && sources.length >= 4}
-              onChange={() => { setResult(undefined); setSelected(active ? selected.filter(v => v !== key) : [...selected, key]); }} />
-            <span className="ew-chip">{sourceName[item.kind]}</span><span>{item.title}</span>
-          </label>;
-        })}
-        {!visible.length && <p>{term ? '일치하는 자료가 없습니다.' : '프로젝트의 자료 관리에서 논문이나 완료된 리뷰를 직접 연결하거나 아래에서 PDF를 추가하세요.'}</p>}
-      </div>
-      <label className="ew-field">연구 질문
-        <textarea rows={2} maxLength={2000} value={question} placeholder="두 논문의 데이터셋과 평가 지표는 어떻게 다른가요?"
-          onChange={event => { setQuestion(event.target.value); setResult(undefined); }} />
-      </label>
-      <label className="ew-check"><input type="checkbox" checked={synthesize}
-        onChange={event => { setSynthesize(event.target.checked); setResult(undefined); }} />
-        AI 답변 함께 받기</label>
-      <p className="ew-caption">기본 검색은 선택 자료 안에서만 발췌합니다. AI 답변을 켜면 질문과 발췌를 모델에 보냅니다. 답변과 질문은 자동 저장하지 않습니다.</p>
-    </fieldset>
-    <div className="ew-actions">
-      <button type="button" className="ew-primary" onClick={query} disabled={!canQuery}>{busy ? '근거 확인 중…' : '선택 자료에서 찾기'}</button>
-      {busy && <button type="button" onClick={() => { request.current?.abort(); setBusy(false); }}>취소</button>}
-      {!!cards.length && <button type="button" onClick={compare}>노트에서 비교하기 →</button>}
+  return <div className="ew-split ew-sources">
+    <div className="ew-rail">
+      <fieldset disabled={busy}>
+        <legend className="ew-title">연구 자료 <span className="ew-total">{sources.length} / 4</span></legend>
+        <p className="ew-caption">질문에 사용할 자료를 선택하세요.</p>
+        {materials.length > 6 && <input type="search" aria-label="자료 찾기" value={term} placeholder="제목으로 찾기"
+          onChange={event => setTerm(event.target.value)} />}
+        <div className="ew-pick">
+          {visible.map(item => {
+            const key = refKey(item);
+            const active = selected.includes(key);
+            return <label key={key} data-kind={item.kind}>
+              <span className="ew-type"><Icon name={item.kind === 'document' ? 'doc' : item.kind} /></span>
+              <span><small>{sourceName[item.kind]}</small>{item.title}</span>
+              <input type="checkbox" checked={active} disabled={!active && sources.length >= 4}
+                onChange={() => { setResult(undefined); setSelected(active ? selected.filter(v => v !== key) : [...selected, key]); }} />
+            </label>;
+          })}
+          {!visible.length && <p className="ew-caption">{term ? '일치하는 자료가 없습니다.' : '자료 관리에서 논문과 리뷰를 연결하거나 내 PDF를 추가하세요.'}</p>}
+        </div>
+      </fieldset>
+      {children}
     </div>
+    <div className="ew-main ew-inquiry">
+      <fieldset disabled={busy}>
+        <label className="ew-title" htmlFor="ew-question">연구 질문</label>
+        <div className="ew-composer">
+          <textarea id="ew-question" rows={3} maxLength={2000} value={question} placeholder="두 논문의 데이터셋과 평가 지표는 어떻게 다른가요?"
+            onChange={event => { setQuestion(event.target.value); setResult(undefined); }} />
+          <div className="ew-row">
+            <label className="ew-check ew-switch">
+              <input type="checkbox" checked={synthesize}
+                onChange={event => { setSynthesize(event.target.checked); setResult(undefined); }} />
+              AI 답변 함께 받기
+            </label>
+            {busy ? <button type="button" className="ew-secondary" disabled>근거 확인 중…</button>
+              : <button type="button" className="ew-primary" onClick={query} disabled={!canQuery}><Icon name="search" />선택 자료에서 찾기</button>}
+          </div>
+        </div>
+        <p className="ew-caption ew-scope" aria-live="polite"><Mark name={synthesize ? 'spark' : 'lock'} size={15} />
+          {synthesize ? '질문과 발췌를 AI 모델에 보냅니다. 질문과 답변은 저장되지 않습니다.' : '선택한 자료 안에서만 찾습니다. AI 답변을 켜면 질문과 발췌를 모델에 보냅니다.'}
+        </p>
+      </fieldset>
+      {busy && <button type="button" onClick={() => { request.current?.abort(); setBusy(false); }}>검색 취소</button>}
+      {!!cards.length && <button type="button" className="ew-next" onClick={compare}>노트에서 비교하기 →</button>}
+      {!result && !error && <div className="ew-welcome" role="status">
+        <OpenBook />
+        <h3>{busy ? '선택한 자료에서 근거를 찾고 있습니다' : '근거를 나란히 비교하세요'}</h3>
+        <p>문장이나 표를 찾아 근거 노트에 담아 보세요.</p>
+      </div>}
     {error && <p role="alert">{error}</p>}
     {result && <section aria-label="찾은 근거" className="ew-results">
+      <div className="ew-row"><h3 tabIndex={-1} ref={resultHeading}>찾은 근거 <span className="ew-total">{result.sources.reduce((n, s) => n + s.passages.length, 0)}건</span></h3></div>
       {synthesize && <div className="ew-summary">
         <h3>AI 답변</h3>
         {result.answers.length ? result.answers.map((row, i) => <p key={i}>{row.text} {row.citations.map(cite =>
@@ -124,7 +152,7 @@ export default function WorkspaceSources({ projectId, initialQuestion, materials
         )}</p>) : <p>출처를 연결한 답변을 만들지 못했습니다. 아래에서 직접 근거를 확인하세요.</p>}
         <p className="ew-caption">인용 번호로 발췌를 확인하세요. 모델의 해석은 원문 대조와 구분됩니다.</p>
       </div>}
-      <p className="ew-caption">자료별로 질문과 관련된 발췌를 최대 6개씩 표시합니다. 일치하는 단어가 적으면 관련성이 낮을 수 있습니다.</p>
+      <p className="ew-caption">자료별 최대 6건입니다. 원문에서 문맥을 함께 확인하세요.</p>
       {cards.length >= 40 && <p role="status">노트에 근거 40건을 담았습니다. 더 담으려면 기존 근거를 제거하세요.</p>}
       {result.sources.map((source, i) => <section key={refKey(source)}>
         <h3>{i + 1}. {source.title || '확인할 수 없는 자료'}</h3>
@@ -133,8 +161,8 @@ export default function WorkspaceSources({ projectId, initialQuestion, materials
           const key = (i + 1) + '.' + (j + 1);
           const card: EvidenceCard = { kind: source.kind, id: source.id, title: p.paper_title || source.title, key: p.key, passage: p, note: '' };
           const added = cards.some(c => c.key === p.key);
-          return <article className="ew-card" key={p.key} id={'ew-source-' + key} tabIndex={-1}>
-            <div className="ew-row"><b>[{key}]</b>
+          return <article className="ew-result" key={p.key} id={'ew-source-' + key} tabIndex={-1}>
+            <div className="ew-row"><b className="ew-ref">[{key}]</b>
               <button type="button" disabled={added || cards.length >= 40} onClick={() => add(card)}>{added ? '노트에 담음' : '+ 근거 담기'}</button>
             </div>
             {p.paper_title && p.paper_title !== source.title && <b>{p.paper_title}</b>}
@@ -143,5 +171,6 @@ export default function WorkspaceSources({ projectId, initialQuestion, materials
         })}
       </section>)}
     </section>}
+    </div>
   </div>;
 }

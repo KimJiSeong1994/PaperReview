@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import EvidenceMatrix from '../components/home/EvidenceMatrix';
 import type { EvidenceCard } from '../utils/projectEvidence';
@@ -42,4 +42,24 @@ it('uses the actual source title for a claim inside a multi-paper review', () =>
   item.passage!.paper_title = 'Actual source';
   render(<EvidenceMatrix cards={[item, card('B', '61.5%')]} />);
   expect(screen.getByText('1. Actual source')).toBeVisible();
+});
+
+it('makes long text and unreported rows available without changing the original evidence', () => {
+  const text = 'Repeated source sentence. '.repeat(12) + 'End of quotation.';
+  const cards: EvidenceCard[] = ['first', 'second'].map(key => ({
+    kind: 'document', id: key, key, note: '', title: key, passage: { type: 'document', text, key, page: 3 },
+  }));
+  render(<EvidenceMatrix cards={cards} />);
+  const more = screen.getByRole('button', { name: /값이 없는 항목/ });
+  expect(more).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByText('평가 절차')).toBeNull();
+  expect(screen.getByText(/비교 보류/)).toBeVisible();
+  fireEvent.click(more);
+  expect(screen.getByText('평가 절차')).toBeVisible();
+  expect(screen.queryByText(/End of quotation/)).toBeNull();
+  fireEvent.click(screen.getAllByRole('button', { name: '발췌 더 보기' })[0]);
+  expect(screen.getByText(text)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: '발췌 접기' }));
+  expect(screen.queryByText(/End of quotation/)).toBeNull();
+  expect(cards[0].passage?.text).toBe(text);
 });

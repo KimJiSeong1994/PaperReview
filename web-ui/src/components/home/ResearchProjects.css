@@ -5,15 +5,27 @@
   gap: 8px;
 }
 .project-overview {
-  padding: 12px 18px;
-  margin: 14px 0;
-  border-radius: 14px;
+  padding: 18px 22px;
+  margin: 18px 0 12px;
+  border-radius: 16px;
   border: 1px solid var(--ws-line);
   background: var(--ws-soft);
   overflow-wrap: anywhere;
 }
 .project-overview header, .project-option { justify-content: space-between; }
-.project-overview strong { min-width: 0; font-size: 18px; }
+.project-symbol {
+  display: grid; place-items: center; flex: none; width: 36px; height: 36px;
+  background: var(--ws-wash); color: var(--ws-accent); border-radius: 10px;
+}
+.ws-library .project-overview > header > button, .project-overview-actions button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+}
+.ws-library .project-overview > header > button { color: var(--ws-muted); font-size: 13px; }
+.ws-library .project-overview > header > button svg, .project-overview-actions button svg { color: inherit; }
+.ws-library .project-overview > header > button:hover, .ws-library .project-overview-actions button:not(.project-primary):hover {
+  color: var(--ws-accent); background: var(--ws-wash);
+}
+.project-overview strong { min-width: 0; font-size: 19px; gap: 11px; }
 .project-overview svg { flex: none; color: var(--ws-accent); }
 .project-overview p { margin: 0; font-size: 15px; line-height: 1.7; white-space: pre-wrap; color: var(--ws-body); }
 .project-overview h3 { font-size: 14px; margin-top: 10px; }
@@ -40,17 +52,27 @@
   flex-wrap: wrap;
   gap: 0 16px;
 }
-.project-totals { font-size: 13px; color: var(--ws-muted); margin: 12px 0; }
+.project-totals { font-size: 13px; color: var(--ws-muted); margin: 8px 0 14px; }
+.project-totals span { display: inline-flex; align-items: center; gap: 5px; }
+.project-totals span + span::before {
+  content: ''; width: 3px; height: 3px; border-radius: 50%; margin-right: 9px; background: var(--ws-muted);
+}
+.project-totals { column-gap: 12px; }
 .project-totals b { font-variant-numeric: tabular-nums; color: var(--ws-ink); }
 .project-notes { border-top: var(--home-line); }
-.project-notes summary { min-height: 44px; color: var(--ws-body); font-weight: 550; }
+.project-notes summary { min-height: 44px; color: var(--ws-body); font-weight: 550; display: flex; align-items: center; gap: 7px; }
+.project-notes summary::-webkit-details-marker { display: none; }
+.project-notes:not([open]) summary svg { transform: rotate(-90deg); }
+.project-notes summary:hover { color: var(--ws-accent); }
 .project-notes[open] { padding-bottom: 12px; }
 .project-notes h3 { margin-bottom: 2px; }
 .project-next { margin: 2px 0 12px; border-left: 3px solid var(--ws-jade); padding-left: 12px; }
 .project-next span { display: block; margin-bottom: 4px; font-size: 13px; color: var(--ws-jade); font-weight: 650; }
 .project-next p { color: var(--ws-ink); font-weight: 550; }
 .project-notes[open] + .project-next { display: none; }
-.project-overview-actions { gap: 2px 6px; }
+.project-overview-actions { gap: 4px 8px; margin-top: 16px; }
+.ws-library .project-overview-actions button:not(.project-primary) { font-weight: 560; color: var(--ws-body); }
+.project-overview-actions button:last-child { margin-left: auto; }
 .ws-library .project-overview-actions .project-primary { background: var(--ws-brand); color: white; padding: 8px 16px; }
 .project-overview p.project-warning { color: var(--ws-amber); margin: 8px 0; font-size: 14px; }
 .ws-library .project-work { width: min(550px, calc(100% - 28px)); max-height: 90dvh; scroll-padding-block: 68px 92px; }
@@ -135,7 +157,15 @@
   .project-controls { gap: 0; }
   .ws-library .project-controls button { font-size: 13px; padding: 4px; }
   .ws-library .project-dialog button { font-size: 13px; padding-inline: 7px; }
-  .project-overview { padding: 10px 13px; }
+  .project-overview { padding: 14px; }
+  .project-overview strong { font-size: 17px; gap: 8px; }
+  .project-symbol { width: 30px; height: 32px; }
+  .ws-library .project-overview > header > button { gap: 2px; padding-inline: 3px; }
+  .project-totals { gap: 4px 10px; }
+  .project-totals span + span::before { margin-right: 4px; }
+  .project-overview .project-overview-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .project-overview-actions button:last-child { margin-left: 0; }
+  .ws-library .project-overview-actions button:not(.project-primary) { background: var(--ws-paper); border: var(--home-line); }
 }
 
 .project-dialog > header, .project-form-buttons {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { deleteProject, saveProject, type Project, type ProjectBody, type ProjectLink } from '../../api/researchProjects';
 import { Link } from 'react-router-dom';
 import { Icon } from './HomeRow';
+import { Mark } from './EvidenceArt';
 import { categories, type Category } from './libraryConnections';
 import type { useProjects } from './useProjects';
 import type { ResearchSource } from '../../types';
@@ -286,7 +287,10 @@ export function ProjectOverview({ project, items, savedById, incomplete, clear, 
 
   return (
     <section className="project-overview" aria-label="현재 프로젝트">
-      <header><strong><Icon name="library" />{project.name}</strong><button type="button" onClick={clear}>전체 연구 ×</button></header>
+      <header>
+        <strong><span className="project-symbol"><Icon name="library" /></span>{project.name}</strong>
+        <button type="button" onClick={clear}>전체 연구 <Mark name="close" size={15} /></button>
+      </header>
       {project.goal && <p className="project-goal">{project.goal}</p>}
       {items && <div className="project-totals">
         <span>대화 <b>{items.history.length}</b></span>
@@ -297,7 +301,7 @@ export function ProjectOverview({ project, items, savedById, incomplete, clear, 
       {unseen > 0 && <p className="project-warning">확인할 수 없는 연결 자료 {unseen}건은 제외했어요.</p>}
       {(project.goal || project.findings || project.conflicts || project.questions) && (
         <details className="project-notes">
-          <summary>연구 메모와 미해결 질문</summary>
+          <summary><Mark name="down" size={16} />연구 메모와 미해결 질문</summary>
           {fields.map(([key, label]) => project[key] && (
             <div key={key}><h3>{label}</h3><p>{project[key]}</p></div>
           ))}
@@ -310,16 +314,16 @@ export function ProjectOverview({ project, items, savedById, incomplete, clear, 
       {notebook && <ProjectWorkspace project={project} linked={direct} close={() => setNotebook(false)} />}
       <div className="project-overview-actions">
         {items && <>
-          <button type="button" className="project-primary" onClick={() => setNotebook(true)}>연구 근거표</button>
-          <button type="button" onClick={event => { trigger.current = event.currentTarget; setPanel('compose'); }}>질문 준비</button>
+          <button type="button" className="project-primary" onClick={() => setNotebook(true)}><Icon name="book" />연구 근거표</button>
+          <button type="button" onClick={event => { trigger.current = event.currentTarget; setPanel('compose'); }}><Icon name="chat" />질문 준비</button>
           <button type="button" disabled={incomplete} onClick={event => {
             trigger.current = event.currentTarget;
             setIncludeNotes(false);
             setDownloadFailed(false);
             setPanel('export');
-          }}>결과 내보내기</button>
+          }}><Mark name="save" size={17} />결과 내보내기</button>
         </>}
-        <button type="button" onClick={open}>자료 관리</button>
+        <button type="button" onClick={open}><Icon name="library" />자료 관리</button>
       </div>
       {panel && items && <dialog className="library-dialog project-dialog project-work" ref={dialog}
         aria-labelledby="project-work-title" onCancel={event => { event.preventDefault(); closePanel(); }}>
