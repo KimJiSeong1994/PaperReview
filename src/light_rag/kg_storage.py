@@ -106,6 +106,7 @@ class KGStorage:
             "text": data.get("text", ""),
             "paper_id": data.get("paper_id", ""),
             "chunk_index": data.get("chunk_index", 0),
+            **({"source_facts": data["source_facts"]} if "source_facts" in data else {}),
         }
 
     def get_entity(self, name: str) -> Optional[Dict[str, Any]]:

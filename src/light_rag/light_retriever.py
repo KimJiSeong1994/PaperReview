@@ -124,6 +124,7 @@ class LightRetriever:
                         "target": neighbor,
                         "description": edge_data.get("description", ""),
                         "keywords": edge_data.get("keywords", []),
+                        "source_papers": edge_data.get("source_papers", []),
                     })
                     paper_ids.update(edge_data.get("source_papers", []))
 

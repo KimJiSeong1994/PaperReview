@@ -99,9 +99,10 @@ describe('blog reading levels', () => {
     mockPost({ deep_content: '' });
     mount('/blog/example-paper?view=deep');
     await screen.findByText('EASY_ONLY');
-    expect(trackBlogEvent).toHaveBeenCalledExactlyOnceWith('blog_read', {
+    // The text can become visible before the passive exposure effect runs.
+    await waitFor(() => expect(trackBlogEvent).toHaveBeenCalledExactlyOnceWith('blog_read', {
       blog_slug: 'example-paper', reading_mode: 'easy',
-    });
+    }));
   });
 
   it('counts only the current article once when consent is granted after arrival', async () => {

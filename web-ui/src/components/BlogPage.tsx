@@ -7,6 +7,7 @@ import remarkMath from 'remark-math';
 import rehypeRaw from 'rehype-raw';
 import rehypeSlug from 'rehype-slug';
 import rehypeKatex from 'rehype-katex';
+import 'katex/dist/katex.min.css';
 import rehypeKoreanStrong from '../utils/rehypeKoreanStrong';
 import rehypeFigureSizes from '../utils/rehypeFigureSizes';
 import './BlogPage.css';

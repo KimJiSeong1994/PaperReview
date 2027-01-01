@@ -9,6 +9,7 @@ import ReadingMap from './ReadingMap';
 import SavePaperButton from './SavePaperButton';
 import { initialSettings, paperKey, readingGraph, type ReadingContext } from './readingGraphData';
 import './EvidencePanel.css';
+import { KciCitations } from '../GraphResearch';
 
 interface Props {
   all?: boolean;
@@ -48,6 +49,7 @@ function PaperDetail({ paper, rank, cited, onBack, onInsertNumber, all, onMap }:
       {onInsertNumber && <button type="button" onClick={() => onInsertNumber(rank)}>질문에 {rank}번 넣기</button>}
     </div>
     {notice && <p className="conv-evidence-notice" role="status">{notice}</p>}
+    <KciCitations kciId={paper.kci_id} />
     {paper.doi && <p className="conv-evidence-doi">DOI · {paper.doi}</p>}
     {onMap && <button type="button" className="conv-evidence-back" onClick={onMap}>이 논문의 연결 살펴보기 →</button>}
     <details open className="conv-evidence-abstract"><summary>초록</summary><p>{paper.abstract?.trim() || '제공된 초록이 없습니다.'}</p></details>

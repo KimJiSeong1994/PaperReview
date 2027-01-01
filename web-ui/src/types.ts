@@ -12,6 +12,18 @@ export interface Paper {
   url?: string;
   pdf_url?: string;
   doi?: string;
+  arxiv_id?: string;
+  kci_id?: string;
+  openalex_id?: string;
+  semantic_scholar_id?: string;
+  pmid?: string;
+  publication?: string;
+  published?: number | string;
+  published_date?: string;
+  journal_ref?: string;
+  comment?: string;
+  venue?: string;
+  paper_url?: string;
   citations?: number;
   source?: string;
   /**
@@ -20,11 +32,12 @@ export interface Paper {
    * survives — render in this order, not in bucket order.
    */
   _rank?: number;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 export interface GraphNode {
   id: string;
+  doc_id?: string;
   x: number;
   y: number;
   title: string;
@@ -87,7 +100,7 @@ export interface QueryAnalysis {
   intent: string;
   keywords: string[];
   improved_query: string;
-  search_filters: Record<string, any>;
+  search_filters: Record<string, unknown>;
   confidence: number;
   original_query: string;
   analysis_details?: string;

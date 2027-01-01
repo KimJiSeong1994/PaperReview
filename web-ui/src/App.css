@@ -933,6 +933,43 @@ body {
   display: none;
 }
 
+.chart-message {
+  display: grid;
+  flex: 1;
+  min-height: 120px;
+  height: 100%;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+  color: var(--text-soft);
+  font-size: 14px;
+  line-height: 1.75;
+  word-break: keep-all;
+}
+.graph-partial {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  gap: 8px;
+  color: var(--text-soft);
+  font-size: 14px;
+}
+:is(.chart-message, .graph-partial) button {
+  min-height: 44px;
+  padding: 8px 16px;
+  background: var(--ibd-06);
+  border: 1px solid var(--ibd-30);
+  border-radius: 8px;
+  color: var(--indigo-strong);
+  cursor: pointer;
+  font: inherit;
+}
+:is(.chart-message, .graph-partial) button:focus-visible { outline: 2px solid var(--indigo); outline-offset: 3px; }
+
 .center-panel {
   grid-area: graph;
   min-width: 0;

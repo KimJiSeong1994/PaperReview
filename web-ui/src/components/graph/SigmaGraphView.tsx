@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useState, useCallback, useMemo } from 'react';
 import { SigmaContainer, useRegisterEvents, useSetSettings, useSigma } from '@react-sigma/core';
 import { drawDiscNodeHover, type NodeHoverDrawingFunction } from 'sigma/rendering';
 import '@react-sigma/core/lib/react-sigma.min.css';
@@ -237,6 +237,7 @@ function GraphEvents({
  * Drop-in replacement for Plotly rendering, activated via VITE_USE_SIGMA flag.
  */
 function SigmaGraphView({
+  onStatsChange,
   graphData,
   selectedPaper,
   highlightedPapers,
@@ -250,7 +251,8 @@ function SigmaGraphView({
   pathEdgeKeys,
 }: SigmaGraphViewProps) {
   const theme = useThemeObserver();
-  const { graph } = useGraphData(graphData, minCitations, yearFilter, theme);
+  const { graph, stats } = useGraphData(graphData, minCitations, yearFilter, theme);
+  useLayoutEffect(() => { onStatsChange?.(stats); }, [onStatsChange, stats]);
   const colors = THEME_COLORS[theme];
 
   if (!graphData || graphData.nodes.length === 0) {
