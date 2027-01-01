@@ -1,0 +1,27 @@
+.lab-trial .data-trial { display: grid; gap: 14px; min-width: 0; grid-template-columns: minmax(0, 1fr); font-variant-numeric: tabular-nums; }
+.lab-trial .data-trial .data-slider { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.lab-trial .data-slider input[type=range] { flex: 1; min-width: 84px; width: auto; accent-color: var(--ws-accent); cursor: pointer; padding: 0; box-shadow: none; border: 0; }
+.lab-trial .data-slider strong { min-width: 3ch; text-align: right; color: var(--ws-accent); }
+.lab-trial .data-trial .data-summary { display: flex; flex-wrap: wrap; gap: 4px 15px; align-items: baseline; }
+.lab-trial .data-summary strong { margin-right: auto; }
+.lab-trial .data-query label:first-child { flex: 1 1 148px; min-width: 0; }
+.lab-trial .data-query label:last-child { flex: 0 0 90px; }
+.lab-trial .data-query :is(input,select) { width: 100%; }
+.lab-trial .data-trial textarea { width: 100%; min-height: 106px; font: 14px/1.5 ui-monospace, monospace; resize: vertical; }
+.lab-trial .data-trial [role=alert] { color: var(--ws-danger); }
+.lab-trial .data-trial th[scope=row] { font-weight: 550; color: var(--ws-body); }
+.lab-trial .data-trial :is(th,td) { overflow-wrap: anywhere; }
+.lab-trial .data-trial small { display: block; color: var(--ws-muted); margin-top: 3px; }
+.lab-trial .data-trial summary { display: list-item; cursor: pointer; color: var(--ws-accent); line-height: 2.5; }
+.lab-trial .data-trial details p { padding-block: 8px; border-bottom: 1px solid var(--ws-line); }
+.lab-trial .data-origin { display: grid; gap: 2px; font-size: 13px; line-height: 1.65; color: var(--ws-muted); }
+.lab-trial .data-origin strong { font-size: 15px; color: var(--ws-ink); }
+.lab-trial .data-transfer { gap: 7px 12px; }
+.lab-trial .data-confirm { flex-basis: 100%; order: 2; }
+.lab-trial .data-confirm > span { flex-basis: 100%; }
+.lab-trial .data-trial textarea[aria-invalid=true] { border-color: var(--ws-danger); }
+.lab-trial .data-trial details .trial-row { margin-block: 9px; }
+@media (max-width: 480px) {
+  .lab-trial .data-trial .trial-scroll table { font-size: 13px; }
+  .lab-trial .data-trial :is(td, th) { padding: 7px 4px; }
+}

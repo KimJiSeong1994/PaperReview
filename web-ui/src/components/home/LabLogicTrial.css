@@ -1,0 +1,25 @@
+.lab-trial .logic-trial {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.logic-trial .logic-terms {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 12px;
+}
+.logic-trial .logic-terms label { display: grid; gap: 5px; }
+.logic-trial .logic-terms select { width: 100%; min-height: 44px; }
+.lab-trial .logic-trial table { width: 100%; min-width: 0; }
+.lab-trial .logic-trial :is(th, td) {
+  padding: 6px 3px;
+  text-align: center;
+  white-space: nowrap;
+  line-height: 1.45;
+  font-size: 13px;
+}
+.logic-trial tr[data-counter=true] td {
+  color: var(--ws-amber);
+  background-color: color-mix(in srgb, var(--ws-amber) 8%, transparent);
+}
+.logic-trial td:last-child { font-weight: 650; }

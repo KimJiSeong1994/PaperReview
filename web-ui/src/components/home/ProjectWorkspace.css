@@ -369,3 +369,14 @@
   .ws-library .ew-shell input[type=checkbox] { appearance: auto; }
   .ws-library .ew-shell input[type=checkbox]::after { display: none; }
 }
+
+.ew-shell .ew-template { margin: auto; padding: 28px; width: min(100%, 540px); overflow: auto; }
+.ew-shell .ew-template h2 { margin-bottom: 12px; }
+.ew-shell .ew-template dl {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 24px;
+  margin-block: 20px; padding-block: 18px; border-block: var(--home-line); font-size: 14px;
+}
+.ew-template dt { color: var(--ws-muted); }
+.ew-template dd { color: var(--ws-ink); font-weight: 620; }
+.ew-template .ew-actions { justify-content: flex-end; margin-top: 24px; }
+.ws-library .ew-shell:has(.ew-template) { width: min(544px, calc(100vw - 28px)); height: fit-content; max-height: calc(100dvh - 48px); }

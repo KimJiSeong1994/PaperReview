@@ -1,0 +1,40 @@
+.lab-evidence-trial { display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+.lab-evidence-trial > * { min-width: 0; }
+.lab-trial .lab-evidence-trial input[type=search] { min-width: 130px; flex: 1; }
+.let-sources { padding: 0; margin: 0; list-style: none; }
+.let-sources li {
+  display: grid; grid-template-columns: 66px minmax(0,1fr) auto; align-items: center;
+  gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--ws-line); font-size: 14px; line-height: 1.6;
+}
+.let-sources b { font-size: 13px; color: var(--ws-muted); font-weight: 580; }
+.lab-evidence-trial q { font-weight: 450; color: var(--ws-body); }
+.lab-trial .lab-evidence-trial button.let-action { border: 0; color: var(--ws-accent); padding-inline: 6px; white-space: nowrap; }
+.lab-evidence-trial fieldset { padding: 0; margin: 0; min-width: 0; border: 0; }
+.lab-evidence-trial legend { font-size: 13px; font-weight: 640; padding: 0; }
+.lab-trial .lab-evidence-trial .let-choice {
+  display: flex; align-items: center; gap: 8px; min-height: 36px;
+  font-weight: 450; font-size: 14px; cursor: pointer;
+}
+.lab-trial .let-choice input:is([type=checkbox],[type=radio]) {
+  accent-color: var(--ws-accent); width: 17px; height: 17px; min-height: 0; margin: 0; flex: none;
+}
+.lab-evidence-trial summary { color: var(--ws-accent); cursor: pointer; min-width: 70px; padding: 6px 0; }
+.lab-evidence-trial th q { display: block; padding: 4px 0; max-width: 210px; white-space: normal; }
+.lab-evidence-trial .trial-output { white-space: pre-line; }
+@media (max-width: 600px) {
+  .let-sources li { grid-template-columns: 1fr auto; gap: 4px; padding: 10px 0; }
+  .let-sources q { grid-area: 2 / 1 / 3 / 3; }
+  .lab-trial .lab-evidence-trial .let-choice { min-height: 44px; }
+}
+
+.lab-trial .lab-evidence-trial label > input[type=text] { display: block; width: 100%; margin-top: 4px; font-weight: 450; }
+.lab-trial .lab-evidence-trial tbody td { font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 490px) {
+  .lab-trial .lab-evidence-trial :is(th,td) { padding: 6px 3px; font-size: 13px; }
+  .lab-trial .lab-evidence-trial thead th { white-space: nowrap; }
+  .lab-trial .lab-evidence-trial th q { width: 92px; }
+}
+.lab-evidence-trial .let-removed { border-left: 3px solid var(--ws-amber); padding-left: 12px; }
+.lab-evidence-trial .let-removed p { margin-bottom: 6px; font-size: 14px; color: var(--ws-amber); }
+.lab-evidence-trial .let-removed .trial-row { margin-block: 4px; }
+.lab-evidence-trial .let-removed span { font-weight: 580; font-size: 14px; }

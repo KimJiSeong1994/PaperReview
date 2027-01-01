@@ -1,6 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, startTransition, useContext, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { TrialSession } from './TrialSession';
 import { verifyToken } from '../api/client';
 
 interface AuthContextValue {
@@ -31,6 +32,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [verificationError, setVerificationError] = useState(false);
   const [verificationAttempt, setVerificationAttempt] = useState(0);
   const [sessionExpired, setSessionExpired] = useState(false);
+  const [trialSession, setTrialSession] = useState(0);
+
+  useEffect(() => {
+    function changed(event: StorageEvent) {
+      if (event.key === null || event.key === 'access_token' || event.key === 'username') {
+        setTrialSession(n => n + 1);
+      }
+    }
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, []);
 
   // A timeout or 5xx cannot establish that a session is invalid. Ignore
   // responses for an old account if the user signs in or out in the meantime.
@@ -74,6 +86,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Listen for forced logout from API interceptor (e.g. expired/invalid token)
   useEffect(() => {
     const handleForceLogout = () => {
+      setTrialSession(n => n + 1);
       setSessionExpired(true);
       setVerificationError(false);
       setIsAuthenticated(false);
@@ -85,6 +98,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = () => {
+    setTrialSession(n => n + 1);
     setSessionExpired(false);
     setVerificationError(false);
     setIsAuthenticated(true);
@@ -95,6 +109,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = () => {
+    setTrialSession(n => n + 1);
     setSessionExpired(false);
     setVerificationError(false);
     localStorage.removeItem('access_token');
@@ -114,7 +129,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{ isAuthenticated, userRole, showLoginModal, setShowLoginModal, login, logout,
         verificationError, retryVerification, sessionExpired }}
     >
-      {children}
+      <TrialSession session={trialSession}>{children}</TrialSession>
     </AuthContext.Provider>
   );
 }

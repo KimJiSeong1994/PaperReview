@@ -1,0 +1,108 @@
+/* Working examples stay on one sheet. Rules separate the index, data and result. */
+.lab-trial {
+  --trial-ink: var(--ws-ink);
+  --trial-active: var(--ws-accent);
+  display: grid;
+  grid-template-columns: clamp(155px, 15vw, 190px) minmax(0, 1fr);
+  gap: clamp(24px, 3.3vw, 46px);
+  border-top: var(--home-line);
+  font-size: 14px;
+  line-height: 1.65;
+  font-variant-numeric: tabular-nums;
+}
+.lab-trial [hidden] { display: none; }
+.lab-trial .trial-nav { border-right: var(--home-line); padding: 28px 18px 34px 0; }
+.trial-nav section + section { margin-top: 21px; }
+.lab-trial .trial-nav h2 { color: var(--ws-muted); font-size: 12px; font-weight: 590; margin: 0 0 6px 11px; }
+.lab-page .trial-nav button {
+  width: 100%; display: flex; align-items: center; gap: 4px; min-height: 41px;
+  margin: 1px 0; padding: 6px 11px; text-align: left; color: var(--ws-body);
+  font-size: 14px; border-radius: 6px; font-weight: 500;
+}
+.lab-page .trial-nav button:hover { background: var(--ws-soft); }
+.lab-page .trial-nav button[aria-pressed=true] { color: var(--trial-active); font-weight: 680; background: var(--ws-wash); }
+.lab-page .trial-nav button[aria-pressed=true]::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-left: auto; }
+.trial-work { padding: 29px 0 15px; min-width: 0; max-width: 792px; color: var(--ws-body); }
+.trial-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin-bottom: 18px; }
+.trial-top span { color: var(--trial-active); font-size: 13px; font-weight: 690; }
+.trial-top small { color: var(--ws-muted); font-size: 12.5px; }
+.lab-trial .trial-work h2 { line-height: 1.4; font-size: 25px; font-weight: 730; color: var(--trial-ink); letter-spacing: -.036em; margin: 0 0 9px; }
+.trial-work h2:focus-visible { outline: 2px solid var(--ws-accent); outline-offset: 4px; }
+.trial-work p { font-size: 14px; line-height: 1.75; }
+.lab-trial h3 { font-size: 16px; font-weight: 640; color: var(--ws-ink); }
+.lab-trial label { font-weight: 590; min-width: 0; }
+
+.lab-trial .trial-work :where(input:not([type=checkbox],[type=radio],[type=range]), textarea, select) {
+  background: var(--ws-paper); border: 1px solid var(--lab-rule); padding: 8px 10px;
+  min-height: 40px; max-width: 100%; font: inherit; color: var(--ws-ink); border-radius: 6px; box-sizing: border-box;
+}
+.lab-trial .trial-work textarea { display: block; width: 100%; margin-top: 4px; resize: vertical; font-weight: 450; }
+.lab-trial .trial-work :is(input,select,textarea,summary):focus-visible { outline: 2px solid var(--ws-accent); outline-offset: 2px; }
+.lab-trial .trial-work :where(button) {
+  background: var(--ws-paper); border-radius: 6px; min-height: 38px; color: var(--ws-body);
+  line-height: 1.4; border: 1px solid var(--lab-rule); padding: 5px 12px; font-size: 13px; font-weight: 600;
+}
+.lab-trial .trial-work button:hover:enabled { color: var(--ws-accent); background: var(--ws-wash); }
+.lab-trial .trial-work button.trial-primary { color: white; background: var(--ws-brand); border-color: transparent; }
+.lab-trial .trial-work .trial-primary:enabled:hover { color: white; background: #4543b7; }
+.trial-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.trial-scroll { overflow-x: auto; min-width: 0; }
+.lab-trial table { width: 100%; border-spacing: 0; border-collapse: collapse; color: var(--ws-body); text-align: left; font-size: 14px; }
+.lab-trial :is(td,th) { padding: 10px; border-bottom: var(--home-line); }
+.lab-trial th { font-weight: 600; color: var(--ws-ink); }
+.lab-trial thead th { font-size: 13px; font-weight: 550; color: var(--ws-muted); border-top: 1px solid var(--lab-rule); background: var(--ws-soft); }
+.lab-trial .trial-caption { color: var(--ws-muted); font-size: 13px; }
+.trial-output { background: var(--ws-soft); padding: 13px 16px; line-height: 1.75; overflow-wrap: anywhere; }
+.trial-output strong { color: var(--ws-ink); margin-right: 8px; }
+.lab-trial [role=alert] { color: var(--ws-danger); }
+.lab-trial .trial-work h2 { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.trial-work h2 > span { font-size: 15px; color: var(--ws-muted); font-weight: 520; padding-right: 12px; border-right: var(--home-line); }
+.lab-trial .trial-top { margin-bottom: 11px; align-items: center; min-height: 39px; }
+.trial-backup, .trial-transfer { display: flex; align-items: center; flex-wrap: wrap; }
+.trial-backup { margin-left: auto; gap: 12px; }
+.lab-trial .trial-work .trial-backup button { border: 0; color: var(--ws-accent); padding: 0 3px; }
+.lab-trial .trial-work .trial-backup button:last-child { color: var(--ws-muted); }
+.trial-transfer { gap: 8px 16px; border-top: var(--home-line); margin-top: 18px; padding-top: 16px; justify-content: space-between; }
+.trial-transfer p { font-size: 13px; color: var(--ws-muted); }
+.lab-trial .trial-transfer button { display: inline-flex; align-items: center; gap: 8px; }
+.lab-trial .trial-switch { display: none; }
+.trial-clear { background: var(--ws-paper); color: var(--ws-ink); border: var(--home-line); border-radius: 14px; padding: 22px; width: min(410px, calc(100% - 30px)); margin: auto; }
+.trial-clear::backdrop { background: #15234555; }
+.trial-clear p { margin: 12px 0 18px; }
+.trial-clear .trial-row { justify-content: flex-end; }
+.trial-clear .trial-row button:last-child { color: var(--ws-danger); }
+@media (min-width: 1001px) {
+  .lab-trial .trial-nav { position: sticky; top: 0; align-self: start; max-height: 91dvh; overflow: auto; }
+}
+@media (max-width: 1120px) {
+  .lab-trial { grid-template-columns: 155px minmax(0,1fr); gap: 24px; }
+  .lab-trial .trial-nav { padding-right: 10px; }
+}
+@media (max-width: 1000px) {
+  .lab-trial { display: block; }
+  .trial-work { max-width: none; padding-top: 9px; }
+  .lab-trial .trial-nav { display: none; }
+  .lab-trial .trial-nav[data-expanded=true] { display: grid; padding: 8px 0 13px; gap: 5px; border-right: none; border-bottom: var(--home-line); }
+  .trial-nav section + section { margin-top: 0; }
+  .lab-trial .trial-nav section { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; }
+  .lab-trial .trial-nav h2 { grid-column: 1/-1; margin: 2px 4px; }
+  .lab-page .trial-nav button { justify-content: center; background: var(--ws-soft); margin: 0; font-size: 13px; min-height: 44px; padding: 5px 2px; text-align: center; }
+  .lab-page .trial-nav button[aria-pressed=true]::after { display: none; }
+  .lab-trial .trial-switch {
+    position: sticky; top: 0; z-index: 1; background: var(--ws-bg); display: flex; align-items: center; justify-content: space-between; width: 100%; border-bottom: var(--home-line); border-radius: 0; padding: 0 2px; font-size: 15px; min-height: 51px; }
+  .trial-switch span { display: flex; align-items: center; gap: 5px; color: var(--ws-accent); font-size: 13px; }
+  .trial-switch[aria-expanded=true] svg { transform: rotate(180deg); }
+  .trial-work h2 > span { display: none; }
+  .lab-trial .trial-work :where(button) { min-height: 44px; }
+}
+@media (max-width: 860px) {
+  .lab-trial .trial-switch { top: 58px; }
+  .lab-page .lab-trial :is(input,textarea,select,button:not(.trial-switch),h2) { scroll-margin-block: 54px; }
+}
+@media (max-width: 610px) {
+  .trial-backup { margin-left: 0; }
+  .lab-trial .trial-work h2 { font-size: 21px; }
+  .lab-trial .trial-work :is(input:not([type=range],[type=checkbox],[type=radio]), textarea, select) { font-size: 16px; }
+  .lab-trial .trial-work .data-trial :is(th,td) { padding-inline: 4px; font-size: 13px; }
+  .trial-output { padding: 10px 12px; }
+}
