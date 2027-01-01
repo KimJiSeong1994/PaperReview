@@ -1,10 +1,11 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import HomeWorkspace from '../components/home/HomeWorkspace';
 import { fetchRecommendationNotifications, mutateRecommendation } from '../api/recommendations';
 import { fetchMyConversations } from '../api/conversations';
 import { fetchMyReviewSessions } from '../api/me';
+import { fetchCurricula } from '../api/curriculum';
 import { relativeLabel } from '../components/home/homeTime';
 import { userInitials } from '../components/home/userInitials';
 
@@ -91,6 +92,7 @@ describe('HomeWorkspace', () => {
     samplesApi.fetchSampleConversations.mockReset().mockResolvedValue([]);
     samplesApi.fetchSampleConversation.mockReset();
     vi.mocked(fetchMyReviewSessions).mockClear();
+    vi.mocked(fetchCurricula).mockClear();
     authState.isAuthenticated = true;
     authState.userRole = 'user';
     sessionStorage.clear();
@@ -104,11 +106,13 @@ describe('HomeWorkspace', () => {
   it('shows the member workspace: history, continue rows, picks, and account', async () => {
     const onSearch = renderHome();
 
-    expect(await screen.findByText('GRAG 딥리뷰')).toBeTruthy();
-    expect(screen.getByText('진행 중')).toBeTruthy();
+    expect(await screen.findByRole('link', { name: /딥리뷰 · 진행 중\s*GRAG/ })).toBeTruthy();
     // The sidebar reuses the home's review list instead of requesting it again.
     expect(fetchMyReviewSessions).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('link', { name: /GraphRAG 입문/ })).toBeTruthy();
+    // Courses are asked for only when the reader opens the list.
+    expect(fetchCurricula).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '내 강좌' }));
+    expect(await screen.findByRole('link', { name: /GraphRAG 입문/ })).toHaveAttribute('href', '/curriculum?course=c1');
     expect(screen.getByText('jiseong')).toBeTruthy();
 
     expect(screen.getByRole('heading', { name: '이어서 하기' })).toBeTruthy();
@@ -128,30 +132,96 @@ describe('HomeWorkspace', () => {
     expect(onSearch).not.toHaveBeenCalled();
   });
 
-  it('clears the composer on 새 연구 시작 and toggles the drawer accessibly', async () => {
+  it('sets the draft aside on 새 질문 and swaps it back with what was written since', async () => {
     renderHome();
-    const box = screen.getByRole('textbox', { name: '논문 검색' }) as HTMLTextAreaElement;
-    fireEvent.change(box, { target: { value: 'draft' } });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '새 연구 시작' }));
-    });
-    // 새 연구 시작 remounts the composer, so query the fresh box.
-    expect((screen.getByRole('textbox', { name: '논문 검색' }) as HTMLTextAreaElement).value).toBe('');
+    const box = () => screen.getByRole('textbox', { name: '논문 검색' });
+    const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    press('새 질문');
+    expect(screen.queryByRole('complementary', { name: '보관한 초안' })).toBeNull();
+    fireEvent.change(box(), { target: { value: '첫 질문' } });
+    press('새 질문');
+    expect(box()).toHaveValue('');
+    // A second press has nothing to keep and must not wipe the shelf.
+    press('새 질문');
+    fireEvent.change(box(), { target: { value: '둘째 질문' } });
+    expect(screen.getByRole('complementary', { name: '보관한 초안' })).toHaveTextContent('첫 질문');
+    press('이어서 작성');
+    expect(box()).toHaveValue('첫 질문');
+    expect(screen.getByRole('complementary', { name: '보관한 초안' })).toHaveTextContent('둘째 질문');
+  });
 
+  it('keeps every draft, and restores one with its own source after another offer', () => {
+    const source = { kind: 'bookmark', id: 'selected', title: '연구 근거' };
+    render(<MemoryRouter initialEntries={[{ pathname: '/', state: { researchDraft: '첫 질문', researchRef: source } }]}>
+      <HomeWorkspace attemptedQuery="" onSearch={vi.fn()} guidanceMessage={null} guidanceSticky={false} onQueryChange={vi.fn()} />
+    </MemoryRouter>);
+    const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+    const box = () => screen.getByRole('textbox', { name: '논문 검색' });
+    const shelf = () => screen.queryByRole('complementary', { name: '보관한 초안' });
+    press('새 질문');
+    fireEvent.change(box(), { target: { value: '둘째 질문' } });
+    press(/GraphRAG가 기존/);
+    expect(shelf()).toBeNull(); // one offer at a time
+    press('새 질문');
+    expect(shelf()).toHaveTextContent('보관한 초안 3개둘째 질문');
+    press('이어서 작성');
+    press('새 질문');
+    press('보관한 초안 삭제');
+    expect(shelf()).toHaveTextContent('보관한 초안 2개GraphRAG가 기존');
+    press('보관한 초안 삭제');
+    press('이어서 작성');
+    expect(box()).toHaveValue('첫 질문');
+    expect(screen.getByRole('group', { name: '이번 질문의 근거' })).toHaveTextContent('연구 근거');
+    expect(shelf()).toBeNull();
+  });
+
+  it('keeps a replaced draft with its source across a remount, for this account only', () => {
+    const source = { kind: 'bookmark', id: 'selected', title: '연구 근거' };
+    const view = <MemoryRouter initialEntries={[{ pathname: '/', state: { researchDraft: '연구 요약', researchRef: source } }]}>
+      <HomeWorkspace attemptedQuery="" onSearch={vi.fn()} guidanceMessage={null} guidanceSticky={false} onQueryChange={vi.fn()} />
+    </MemoryRouter>;
+    const first = render(view);
+    fireEvent.click(screen.getByRole('button', { name: /GraphRAG가 기존/ }));
+    fireEvent.click(screen.getByRole('button', { name: '가져온 질문으로 교체' }));
+    expect(screen.queryByRole('group', { name: '이번 질문의 근거' })).toBeNull();
+    first.unmount();
+
+    localStorage.setItem('username', 'someone-else');
+    const other = render(<MemoryRouter><HomeWorkspace attemptedQuery="" onSearch={vi.fn()} guidanceMessage={null}
+      guidanceSticky={false} onQueryChange={vi.fn()} /></MemoryRouter>);
+    expect(screen.queryByRole('complementary', { name: '보관한 초안' })).toBeNull();
+    other.unmount();
+
+    localStorage.setItem('username', 'jiseong');
+    renderHome();
+    fireEvent.click(screen.getByRole('button', { name: '이어서 작성' }));
+    expect(screen.getByRole('textbox')).toHaveValue('연구 요약');
+    expect(screen.getByRole('group', { name: '이번 질문의 근거' })).toHaveTextContent('연구 근거');
+  });
+
+  it('opens the drawer on 닫기 and shuts out everything behind it, skip link included', () => {
+    render(<><a href="#main">본문 바로가기</a><MemoryRouter><HomeWorkspace attemptedQuery="" onSearch={vi.fn()}
+      guidanceMessage={null} guidanceSticky={false} onQueryChange={vi.fn()} /></MemoryRouter></>);
+    const skip = screen.getByText('본문 바로가기');
     // Vitest loads the CSS, which hides the drawer button at desktop width; include hidden elements.
-    const menu = screen.getByLabelText('기록 열기');
-    expect(menu.getAttribute('aria-expanded')).toBe('false');
+    const menu = screen.getByLabelText('메뉴 열기');
     fireEvent.click(menu);
     expect(menu.getAttribute('aria-expanded')).toBe('true');
+    // Not 새 질문: a second Enter must not touch the draft.
+    expect(screen.getByLabelText('메뉴 닫기')).toHaveFocus();
+    expect(skip.inert).toBe(true);
+    expect(document.querySelector<HTMLElement>('main')!.inert).toBe(true);
+    expect(document.querySelector<HTMLElement>('#home-sidebar')!.inert).toBeFalsy();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(menu.getAttribute('aria-expanded')).toBe('false');
+    expect(skip.inert).toBe(false);
   });
 
   it('gives guests the research navigation and a direct sample home without account blocks', async () => {
     authState.isAuthenticated = false;
     renderHome();
 
-    expect(screen.getByRole('navigation', { name: '내 기록' })).toBeTruthy();
+    expect(screen.getByRole('navigation', { name: '주요 메뉴' })).toBeTruthy();
     expect(screen.queryByRole('complementary', { name: '오늘의 추천' })).toBeNull();
     expect(screen.queryByRole('heading', { name: '이어서 하기' })).toBeNull();
     expect(screen.getByText('질문을 적거나, 공개 예시에서 답변과 근거를 먼저 살펴보세요.')).toBeTruthy();
@@ -166,7 +236,7 @@ describe('HomeWorkspace', () => {
     );
     renderHome();
 
-    expect(await screen.findByText('GRAG 딥리뷰')).toBeTruthy();
+    expect(await screen.findByRole('link', { name: /딥리뷰 · 진행 중/ })).toBeTruthy();
     expect(screen.getByRole('textbox', { name: '논문 검색' })).toBeTruthy();
     expect(screen.queryByText('Dynamic Graph RAG with Event-Centric Reasoning')).toBeNull();
   });
@@ -176,13 +246,13 @@ describe('HomeWorkspace', () => {
       { id: 'conv-9', title: 'LightRAG 비교', updated_at: new Date().toISOString(), turn_count: 2, last_intent: 'search' },
     ]);
     renderHome();
-    const nav = screen.getByRole('navigation', { name: '내 기록' });
+    const nav = screen.getByRole('navigation', { name: '주요 메뉴' });
     const link = await within(nav).findByRole('link', { name: /LightRAG 비교/ });
     expect(link.getAttribute('href')).toBe('/c/conv-9');
     expect(within(nav).queryByText('graph retrieval augmented generation')).toBeNull();
   });
 
-  it('continues the actual conversation and sends a course directly to its own page', async () => {
+  it('continues the actual conversation and opens the saved papers', async () => {
     vi.mocked(fetchMyConversations).mockClear().mockResolvedValueOnce([
       { id: 'd9', title: '실험 범위', last_intent: 'search', updated_at: new Date().toISOString(), turn_count: 3 },
     ]);
@@ -191,7 +261,6 @@ describe('HomeWorkspace', () => {
     const main = within(screen.getByRole('main'));
     expect(await main.findByRole('link', { name: /실험 범위.*조건별 차이는/ })).toHaveAttribute('href', '/c/d9');
     expect(main.getByRole('link', { name: /저장한 논문 열기/ })).toHaveAttribute('href', '/mypage?library=saved');
-    expect(screen.getByRole('link', { name: /GraphRAG 입문/ })).toHaveAttribute('href', '/curriculum?course=c1');
     expect(fetchMyConversations).toHaveBeenCalledTimes(1);
   });
 
@@ -257,36 +326,50 @@ describe('HomeWorkspace', () => {
     expect(img.getAttribute('alt')).toBe('');
   });
 
-  it('scrolls the history between a fixed 새 대화 button and a pinned account footer', async () => {
+  it('scrolls the history between a fixed 새 질문 button and a pinned account footer', async () => {
     renderHome();
-    const nav = screen.getByRole('navigation', { name: '내 기록' });
-    await within(nav).findByText('GRAG 딥리뷰');
+    const nav = screen.getByRole('navigation', { name: '주요 메뉴' });
+    await within(nav).findByText('GRAG');
     const children = [...nav.children];
     const scroll = nav.querySelector('.home-sidebar-scroll')!;
     const account = nav.querySelector('.home-account')!;
     // Brand, new-research action, scrolling history, then account stay in focus order.
     expect(children.at(-1)?.className).toBe('home-account');
-    expect(scroll.contains(within(nav).getByText('GRAG 딥리뷰'))).toBe(true);
+    expect(scroll.contains(within(nav).getByText('GRAG'))).toBe(true);
     expect(scroll.contains(account)).toBe(false);
     expect(getComputedStyle(scroll).overflowY).toBe('auto');
   });
 
-  it('shows a user card with initials, name and role, then Agent Key and 로그아웃', () => {
+  it('opens account actions from the user card and explains the token before copying it', () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    localStorage.setItem('access_token', 'jwt');
     renderHome();
-    const account = document.querySelector('.home-account') as HTMLElement;
-    expect(account.querySelector('.home-account-avatar')!.textContent).toBe('JI');
-    expect(within(account).getByText('jiseong')).toBeTruthy();
-    expect(within(account).getByText('연구자')).toBeTruthy();
-    expect(within(account).getByRole('button', { name: /Agent Key/ })).toBeTruthy();
-    expect(document.querySelector('.ws-links a[href="/curriculum"]')).toHaveTextContent('커리큘럼');
-    fireEvent.click(within(account).getByRole('button', { name: '로그아웃' }));
+    const account = within(document.querySelector('.home-account') as HTMLElement);
+    expect(document.querySelector('.home-account-avatar')!.textContent).toBe('JI');
+    expect(account.getByText('연구자')).toBeTruthy();
+    expect(account.queryByRole('button', { name: '로그아웃' })).toBeNull();
+    fireEvent.click(account.getByRole('button', { name: /계정 메뉴/ }));
+    expect(account.queryByRole('link', { name: '관리자 페이지' })).toBeNull();
+    fireEvent.click(account.getByRole('button', { name: /에이전트 연결/ }));
+    expect(writeText).not.toHaveBeenCalled();
+    const dialog = within(screen.getByRole('dialog', { name: '에이전트 연결' }));
+    expect(dialog.getByRole('button', { name: '닫기' })).toHaveFocus();
+    fireEvent.click(dialog.getByRole('button', { name: '로그인 토큰 복사' }));
+    expect(writeText).toHaveBeenCalledWith('jwt');
+    fireEvent.click(dialog.getByRole('button', { name: '닫기' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(account.getByRole('button', { name: '로그아웃' }));
     expect(authState.logout).toHaveBeenCalled();
   });
 
   it('labels an admin account 관리자', () => {
     authState.userRole = 'admin';
     renderHome();
-    expect(within(document.querySelector('.home-account') as HTMLElement).getByText('관리자')).toBeTruthy();
+    const account = within(document.querySelector('.home-account') as HTMLElement);
+    expect(account.getByText('관리자')).toBeTruthy();
+    fireEvent.click(account.getByRole('button', { name: /계정 메뉴/ }));
+    expect(account.getByRole('link', { name: '관리자 페이지' })).toHaveAttribute('href', '/admin');
   });
 
   it('derives avatar initials', () => {

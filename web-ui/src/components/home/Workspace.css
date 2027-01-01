@@ -62,7 +62,7 @@
   background: var(--ws-rail);
 }
 .ws-brand, .ws-brand a, .ws-links a, .ws-signin-actions { display: flex; align-items: center; }
-.ws-brand { height: var(--ws-bar); flex: none; justify-content: space-between; padding: 0 4px; }
+.ws-brand { position: sticky; top: 0; z-index: 1; background: var(--ws-rail); height: var(--ws-bar); flex: none; justify-content: space-between; padding: 0 4px; }
 .ws-brand a { color: var(--ws-ink); font-size: 20px; font-weight: 745; letter-spacing: -.05em; text-decoration: none; gap: 8px; }
 .ws-brand img { border-radius: 50%; background: white; border: var(--home-line); }
 .ws-brand button { display: none; }
@@ -82,10 +82,39 @@
 .home-shell .home-sidebar > .home-btn:hover { background: #4642bb; }
 .home-shell .home-sidebar-scroll {
   margin: 0 -14px;
-  padding: 0 14px;
+  padding: 6px 14px 0;
   gap: 20px;
+  flex: 1 0 104px;
+  height: 0;
+  border-top: var(--home-line);
 }
 .home-sidebar-scroll > * { flex: none; }
+.ws-links, .ws-more-links, .home-shell .home-account, .home-shell .home-signin { flex: none; }
+.ws-links .home-row-status { margin-left: auto; white-space: nowrap; }
+.ws-link-pair { display: flex; }
+.ws-link-pair a { flex: 1; min-width: 0; }
+.ws-link-pair button {
+  display: grid; place-items: center; width: 40px; flex: none; border: 0; border-radius: 9px;
+  background: none; color: var(--ws-muted); cursor: pointer;
+}
+.ws-link-pair button:hover { background: var(--ws-line); }
+.ws-link-pair button[aria-expanded=true] svg { transform: rotate(90deg); }
+.home-shell #home-courses { padding-left: 28px; }
+.ws-recent-head { display: flex; align-items: center; justify-content: space-between; }
+.home-shell .home-sidebar .ws-recent-head .home-label { margin: 0 11px; }
+.ws-recent-head a, .home-sidebar .home-empty button {
+  display: inline-flex; align-items: center; min-height: 32px; padding: 0 11px; border: 0; background: none;
+  color: var(--ws-accent); font: inherit; font-size: 12.5px; font-weight: 600; text-decoration: none; cursor: pointer;
+}
+.home-sidebar .home-empty button { padding: 0 4px; }
+.ws-recent-head a:hover, .home-sidebar .home-empty button:hover { text-decoration: underline; text-underline-offset: 4px; }
+.ws-more-links { display: flex; margin: -14px; padding: 3px 14px; border-top: var(--home-line); }
+.ws-more-links a {
+  display: flex; flex: 1; align-items: center; justify-content: center; gap: 7px; min-height: 40px; border-radius: 9px;
+  color: var(--ws-body); font-size: 13px; text-decoration: none; white-space: nowrap;
+}
+.ws-more-links a:hover { background: var(--ws-line); }
+.ws-more-links svg { width: 16px; height: 16px; color: var(--ws-muted); }
 .home-shell .home-sidebar .home-list li { border: 0; }
 .ws-links a, .home-shell .home-sidebar .home-row {
   min-height: 40px;
@@ -109,8 +138,10 @@
 .home-sidebar .home-empty { padding-inline: 11px; }
 .ws-landscape { margin: auto -14px 0; width: calc(100% + 28px); max-height: 160px; object-fit: cover; object-position: bottom; pointer-events: none; }
 :root[data-theme=dark] .ws-landscape { opacity: .46; }
-.home-shell .home-account, .home-shell .home-signin { padding-top: 11px; margin-top: -14px; }
-.home-shell .home-account-actions { gap: 12px; align-items: center; flex-wrap: wrap; }
+@media (max-height: 959px) { .ws-landscape { display: none; } }
+.home-shell .home-account, .home-shell .home-signin { padding-top: 8px; gap: 4px; }
+/* Opens upwards, so the card stays under the pointer; the card comes first for the keyboard. */
+.home-shell .home-account { flex-direction: column-reverse; }
 .ws-signin-actions { gap: 8px; }
 .ws-signin-actions .home-btn { flex: 1; border-radius: 9px; }
 .home-shell .home-signin p { font-size: 12px; }
@@ -146,11 +177,17 @@
   .app .home-shell, .home-shell { --ws-bar: 58px; --ws-pad: clamp(17px, 5vw, 36px); grid-template-columns: minmax(0, 1fr); }
   .home-shell .home-sidebar { top: 0; height: 100dvh; width: min(290px, 84vw); z-index: 55; }
   .home-shell .home-scrim { z-index: 54; inset: 0; }
-  .ws-fold, .home-menu-label { display: none; }
+  .ws-fold { display: none; }
   .ws-brand button { display: flex; font-size: 25px; width: 44px; height: 44px; }
   .home-shell .home-menu-btn { border: 0; color: var(--ws-body); padding: 0; justify-content: center; left: 6px; top: 7px; }
   .home-shell .home-menu-btn svg { width: 19px; height: 19px; }
-  .home-shell .ws-links a, .home-shell .home-sidebar .home-row, .home-shell .theme-toggle { min-height: 44px; }
+  .home-shell .ws-links a, .home-shell .home-sidebar .home-row, .home-shell .theme-toggle,
+  .ws-more-links a, .ws-recent-head a, .home-sidebar .home-empty button { min-height: 44px; }
+  .ws-link-pair button { width: 44px; }
+}
+/* Small phones and phones on their side: one scroll for the whole menu, with 메뉴 닫기 kept in view. */
+@media (max-height: 640px) {
+  .home-shell .home-sidebar-scroll { flex: none; height: auto; overflow: visible; }
 }
 
 
@@ -169,17 +206,9 @@
 }
 .research-home-main .home-lead { margin: 0 0 10px; }
 .research-home-main .home-disclaimer { margin: 25px 0 0; }
-.home-shell .home-account-actions { gap: 8px; }
-.home-shell .home-account-actions .theme-toggle { width: 30px; height: 32px; justify-content: center; }
-.home-shell .home-account-actions a svg { display: none; }
-.home-shell .home-account-actions > a, .home-shell .home-account-actions > button { font-size: 12px; }
-.home-shell .home-account-actions button:not(.theme-toggle) svg { width: 14px; }
 .home-shell .home-composer .home-paper-picker button, .home-shell .home-composer .home-pdf-preview button,
 .ws-library [role=alert] button { background: transparent; border: none; color: inherit; font: inherit; cursor: pointer; }
 .home-shell .home-composer .home-paper-picker > div > button { border-bottom: var(--home-line); text-align: left; }
-@media(max-width:860px) {
-  .home-shell .home-account-actions .theme-toggle { width: 44px; height: 44px; }
-}
 
 .home-shell .research-home-main .research-home-mascot { margin-bottom: 5px; }
 .home-shell .research-home-main .research-home-mascot img { width: 100%; height: 100%; }
@@ -281,3 +310,7 @@
 .home-shell .thread-dialog form button { border: none; background: var(--ws-brand); color: #fff; }
 .home-shell .thread-dialog .thread-delete { border-color: currentColor; color: var(--ws-danger); }
 @media (max-width: 480px) { .thread-dialog section p { flex-basis: 100%; } }
+.thread-dialog ul { margin: 10px 0 0; padding-left: 20px; font-size: 14px; line-height: 1.65; color: var(--ws-body); }
+.thread-dialog li + li { margin-top: 6px; }
+.thread-dialog a { color: var(--ws-accent); }
+.home-shell .thread-dialog .agent-copy { display: inline-flex; align-items: center; border: none; background: var(--ws-brand); color: #fff; }

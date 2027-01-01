@@ -153,7 +153,7 @@ describe('SEO-sensitive routes', () => {
     expect(screen.getByText('질문을 적거나, 공개 예시에서 답변과 근거를 먼저 살펴보세요.')).toBeInTheDocument();
     expect(screen.getByRole('textbox')).toBeInTheDocument();
     // Guest sign-in and theme controls are part of the workspace navigation.
-    expect(within(screen.getByRole('navigation', { name: '내 기록' })).getByRole('button', { name: '로그인' })).toBeInTheDocument();
+    expect(within(screen.getByRole('navigation', { name: '주요 메뉴' })).getByRole('button', { name: '로그인' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '마이페이지' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', {
       name: /집현전이 여러 소스에서 찾아 근거까지 읽어 드려요\./,
@@ -176,7 +176,7 @@ describe('SEO-sensitive routes', () => {
     );
 
     const themeToggle = screen.getByRole('button', { name: '라이트 모드로 전환' });
-    const navigation = screen.getByRole('navigation', { name: '내 기록' });
+    const navigation = screen.getByRole('navigation', { name: '주요 메뉴' });
     expect(within(screen.getByRole('banner')).getByRole('link', { name: '소개' })).toHaveAttribute('href', '/ko/introduce/');
     expect(within(navigation).getByRole('link', { name: '블로그' })).toHaveAttribute('href', '/blog');
     expect(within(navigation).getByRole('button', { name: '라이트 모드로 전환' })).toBe(themeToggle);

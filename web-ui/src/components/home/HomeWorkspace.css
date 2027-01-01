@@ -255,9 +255,9 @@
   position: sticky;
   top: 0;
   align-self: start;
-  /* The sidebar itself never scrolls: 새 대화 stays on top, the account footer at the bottom,
-     and only the history in between scrolls. */
-  overflow: hidden;
+  /* Destinations stay on top and the account at the bottom; only the recent list between them
+     scrolls. The sidebar itself scrolls once opened lists leave no room for that. */
+  overflow: hidden auto;
   padding-bottom: 16px;
   gap: 20px;
   border-right: var(--home-line);
@@ -301,15 +301,30 @@
 }
 
 .home-sidebar .home-row-title {
-  display: block;
+  /* Two lines: near-identical titles differ at the end. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-size: 13.5px;
   font-weight: 500;
+  line-height: 1.45;
 }
 
-/* Pinned footer: a user card (initials, name, role) over a row of two small text actions. */
+.home-row-status {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+
+.home-row-status.is-processing { color: var(--indigo); }
+.home-row-status.is-completed { color: var(--green); }
+.home-row-status.is-failed { color: var(--danger); }
+
+/* Pinned footer: a user card that opens the account actions above it. */
 .home-account {
   flex-shrink: 0;
   display: flex;
@@ -324,6 +339,20 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.home-account-card:hover,
+.home-account-actions > :hover {
+  background: var(--ws-line);
 }
 
 .home-account-avatar {
@@ -342,6 +371,7 @@
 
 .home-account-text {
   display: flex;
+  flex: 1;
   flex-direction: column;
   min-width: 0;
 }
@@ -360,30 +390,25 @@
   color: var(--text-muted);
 }
 
-.home-account-actions {
-  display: flex;
-  gap: 16px;
-  padding-left: 2px;
+.home-account-actions:not([hidden]) {
+  display: grid;
 }
 
-.home-account-actions a,
-.home-account-actions button {
-  display: inline-flex;
+.home-account-actions > * {
+  display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 0;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 11px;
   border: 0;
+  border-radius: 9px;
   background: none;
-  color: var(--text-muted);
+  color: var(--ws-body);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13.5px;
+  text-align: left;
   text-decoration: none;
   cursor: pointer;
-}
-
-.home-account-actions a:hover,
-.home-account-actions button:hover {
-  color: var(--text-hi);
 }
 
 .home-signin {
@@ -747,8 +772,7 @@
     padding-bottom: 16px;
   }
 
-  .home-account-actions a,
-  .home-account-actions button,
+  .home-account-actions > *,
   .home-more {
     min-height: 44px;
   }

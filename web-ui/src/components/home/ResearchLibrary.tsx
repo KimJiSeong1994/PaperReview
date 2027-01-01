@@ -189,7 +189,10 @@ export default function ResearchLibrary() {
     })),
   };
   const sidebar = <HomeSidebar onNew={() => navigate('/')} onAsk={researchDraft => navigate('/', { state: { researchDraft } })}
-        conversationList={recent} reviewSessions={sessions} />;
+        conversationList={recent} reviewSessions={sessions}
+        historyStatus={[history, reviews].some(source => source.status === 'error') ? 'error'
+          : [history, reviews].some(source => source.status === 'loading') ? 'loading' : 'ready'}
+        onRetryHistory={() => [history, reviews].forEach(source => { if (source.status === 'error') source.reload(); })} />;
   if (isLab) {
     const failed = categories.filter(key => sources[key].status === 'error');
     const handoff = context?.conversationPapers;

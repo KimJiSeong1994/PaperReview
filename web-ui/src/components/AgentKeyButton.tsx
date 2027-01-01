@@ -5,9 +5,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * localStorage to the clipboard so the user can paste it into an MCP host
  * (Claude Code / Claude Desktop) as the ``JIPHYEONJEON_TOKEN`` env var.
  *
- * Rendered inline with the MyPage tab buttons but does NOT participate in
- * tab-state — clicking it only copies + flashes a feedback label.
+ * Lives in AgentConnectDialog, which explains the token first. Clicking it
+ * only copies and flashes a feedback label.
  */
+const IDLE_LABEL = '로그인 토큰 복사';
 
 interface AgentKeyButtonProps {
   /** Optional className override — defaults to the MyPage nav-button style. */
@@ -35,7 +36,7 @@ function AgentKeyButton({
   feedbackMs = 2000,
   getToken = defaultGetToken,
 }: AgentKeyButtonProps) {
-  const [label, setLabel] = useState<string>('Agent Key');
+  const [label, setLabel] = useState<string>(IDLE_LABEL);
   const timerRef = useRef<number | null>(null);
   // Prevents rapid double-clicks from re-entering the handler while the
   // feedback flash is still showing.
@@ -49,7 +50,7 @@ function AgentKeyButton({
         window.clearTimeout(timerRef.current);
       }
       timerRef.current = window.setTimeout(() => {
-        setLabel('Agent Key');
+        setLabel(IDLE_LABEL);
         busyRef.current = false;
         timerRef.current = null;
       }, feedbackMs);
@@ -66,7 +67,7 @@ function AgentKeyButton({
     const token = getToken();
     if (!token) {
       // Never log token (missing or not). Only user-facing text.
-      alert('로그인이 필요합니다. 먼저 로그인 후 Agent Key 를 복사하세요.');
+      alert('로그인이 필요합니다. 먼저 로그인한 뒤 토큰을 복사하세요.');
       return;
     }
 
@@ -74,7 +75,7 @@ function AgentKeyButton({
     if (navigator.clipboard?.writeText) {
       try {
         await navigator.clipboard.writeText(token);
-        flashLabel('Copied!');
+        flashLabel('복사했어요');
         return;
       } catch {
         // fall through to legacy path below
@@ -102,7 +103,7 @@ function AgentKeyButton({
         textarea.parentNode.removeChild(textarea);
       }
     }
-    flashLabel(ok ? 'Copied!' : 'Copy failed');
+    flashLabel(ok ? '복사했어요' : '복사하지 못했어요');
   }, [flashLabel, getToken]);
 
   useEffect(() => {
@@ -118,8 +119,6 @@ function AgentKeyButton({
       type="button"
       className={className}
       onClick={handleClick}
-      title="현재 로그인 토큰을 클립보드로 복사합니다 (Claude MCP agent/skill 연동용)"
-      aria-label="Agent Key — 로그인 토큰을 클립보드로 복사"
       data-testid="agent-key-btn"
     >
       <svg
@@ -137,7 +136,7 @@ function AgentKeyButton({
       >
         <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
       </svg>
-      {label}
+      <span aria-live="polite">{label}</span>
     </button>
   );
 }
