@@ -1,0 +1,45 @@
+.ew-shell .la-panel .la-head { flex-wrap: wrap; margin-bottom: 9px; }
+.ew-shell .la-panel .ra-goal { margin-top: 15px; }
+.ew-shell .la-panel .ra-goal textarea, .la-panel code, .la-panel pre { font-family: ui-monospace, monospace; }
+.ew-shell .la-atom, .ew-shell .la-facts p { display: grid; grid-template-columns: 29px minmax(0,1fr); align-items: center; gap: 9px; margin: 7px 0; font-size: 14px; }
+.ew-shell .la-atom b, .la-facts b, .la-table th b {
+  display: inline-block; color: var(--ws-accent); background: var(--ws-wash); padding: 3px 6px;
+  min-width: 24px; border-radius: 6px; text-align: center; font-size: 13px;
+}
+.la-table td[data-value=true] { color: var(--ws-jade); }
+.la-table td[data-value=false] { color: var(--ws-amber); }
+.la-table th b { margin-right: 7px; }
+.ew-shell .la-table :is(td,th):not(:first-child) { white-space: nowrap; }
+.ew-shell .la-table th { font-weight: 510; }
+.ew-shell .la-table tbody tr:first-child { background: transparent; font-weight: 500; }
+.ew-shell .la-table tbody th small { margin: 5px 0 0 32px; font-family: ui-monospace,monospace; font-weight: 430; }
+.ew-shell .la-caption { font-weight: 600; margin: 18px 0 10px; font-size: 14px; }
+.la-examples { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 12px 0 8px; }
+.la-examples > span { color: var(--ws-muted); margin-right: 10px; font-size: 13px; }
+.ws-library .ew-shell .la-examples button { min-height: 34px; padding: 6px 8px; background: var(--ew-tint); font-size: 13px; }
+.la-outcome { margin: 16px 0 10px; border-radius: 10px; background: var(--ew-tint); padding: 15px 17px; }
+.la-outcome strong { font-size: 18px; color: var(--ws-amber); margin-right: 14px; }
+.la-outcome[data-satisfied=true] strong { color: var(--ws-jade); }
+.ew-shell .la-outcome p { font-size: 14px; color: var(--ws-body); margin-top: 4px; }
+.la-reasons { font-size: 14px; padding: 10px 0; }
+.la-reasons div { display: flex; gap: 12px; justify-content: space-between; padding: 6px 0; }
+.la-reasons span { color: var(--ws-accent); font-size: 13px; flex: none; }
+.la-panel pre { background: var(--ew-tint); padding: 13px; max-height: 265px; overflow: auto; font-size: 12px; }
+@media(max-width:820px) {
+  .ws-library .ew-shell .ra-panel .ew-rail .ra-options { grid-template-columns: repeat(5,minmax(0,1fr)); }
+  .ws-library .ew-shell .ra-panel .ew-rail .ra-options button { gap: 4px; padding-inline: 1px; }
+}
+@media(max-width:600px) {
+  .ws-library .ew-shell .ra-panel .ew-rail .ra-options { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; }
+  .ws-library .ew-shell .ra-panel .ew-rail .ra-options button { min-height: 35px; }
+  .la-examples > span { width: 100%; }
+  .la-reasons code { font-size: 13px; }
+  .ew-shell .la-table tbody th small { margin-left: 0; font-size: 11px; }
+}
+
+.ew-shell .la-panel .la-failed { color: var(--ws-amber); font-weight: 630; font-size: 14px; }
+.ew-shell .la-table tbody th small { color: var(--ws-muted); font-size: 12px; }
+@media(max-width:600px) {
+  .ew-shell .la-table tbody th small { margin-left: 0; font-size: 11px; }
+  .ew-shell .la-head .xp-status { font-size: 11px; }
+}

@@ -4,11 +4,26 @@ import { Excerpt } from './EvidenceMatrix';
 import { Mark, OpenBook } from './EvidenceArt';
 import { getDocumentPage } from '../../api/documents';
 import type { EvidenceResults } from '../../api/projectWorkspace';
-import { askWorkspace } from '../../api/projectWorkspace';
+import { askWorkspace, prepareWorkspaceSearch } from '../../api/projectWorkspace';
 import { evidenceColumn, type EvidenceCard, type EvidenceRef } from '../../utils/projectEvidence';
 
 export type Material = EvidenceRef & { title: string };
 const sourceName = { bookmark: '저장 자료', review: '딥리뷰', document: '내 PDF' };
+const fallback = {
+  unavailable: '서버에 의미 검색 모델이 준비되지 않았습니다.',
+  busy: '다른 의미 검색을 처리 중입니다.',
+  too_long: '의미 검색은 질문 300자까지 지원합니다.',
+  insufficient: '비교할 발췌나 검색어가 부족합니다.',
+  error: '의미 검색을 완료하지 못했습니다.',
+};
+
+function SearchNotice({ info }: { info: EvidenceResults['search_info'] }) {
+  if (!info) return <p role="status">의미 검색 적용 여부를 확인할 수 없습니다.</p>;
+  return <p role="status" className="ew-caption">{info.mode === 'hybrid' && info.reason === 'ok'
+    ? '통합 검색 · 발췌 ' + info.candidate_count + '건의 의미와 용어를 비교했습니다.'
+    : (info.reason === 'ok' ? '' : fallback[info.reason]) + ' 용어 검색 결과를 표시합니다.'}</p>;
+}
+
 const refKey = (r: EvidenceRef) => r.kind + ':' + r.id;
 
 export function SourcePage({ card }: { card: EvidenceCard }) {
@@ -63,6 +78,17 @@ export default function WorkspaceSources({ projectId, initialQuestion, materials
   const [selected, setSelected] = useState<string[]>([]);
   const [term, setTerm] = useState('');
   const [question, setQuestion] = useState(initialQuestion.slice(0, 2000));
+  const [semantic, setSemantic] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  useEffect(() => {
+    if (!semantic) return;
+    const controller = new AbortController();
+    // Preparation is best effort. The authenticated query always checks model availability again.
+    void prepareWorkspaceSearch(projectId, controller.signal).catch(() => {}).finally(() => {
+      if (!controller.signal.aborted) setPreparing(false);
+    });
+    return () => controller.abort();
+  }, [projectId, semantic]);
   const [synthesize, setSynthesize] = useState(false);
   const [response, setResult] = useState<EvidenceResults>();
   const resultHeading = useRef<HTMLHeadingElement>(null);
@@ -86,7 +112,7 @@ export default function WorkspaceSources({ projectId, initialQuestion, materials
     setResult(undefined);
     setBusy(true);
     try {
-      const data = await askWorkspace(projectId, sources, question.trim(), synthesize, controller.signal);
+      const data = await askWorkspace(projectId, sources, question.trim(), synthesize, controller.signal, semantic);
       if (!controller.signal.aborted) setResult(data);
     } catch {
       if (!controller.signal.aborted) setError('선택한 자료와 접근 권한을 확인한 뒤 다시 시도하세요.');
@@ -123,6 +149,11 @@ export default function WorkspaceSources({ projectId, initialQuestion, materials
             onChange={event => { setQuestion(event.target.value); setResult(undefined); }} />
           <div className="ew-row">
             <label className="ew-check ew-switch">
+              <input type="checkbox" checked={semantic} aria-describedby="ew-meaning"
+                onChange={event => { setSemantic(event.target.checked); setPreparing(event.target.checked); setResult(undefined); }} />
+              의미 검색
+            </label>
+            <label className="ew-check ew-switch">
               <input type="checkbox" checked={synthesize}
                 onChange={event => { setSynthesize(event.target.checked); setResult(undefined); }} />
               AI 답변 함께 받기
@@ -131,6 +162,10 @@ export default function WorkspaceSources({ projectId, initialQuestion, materials
               : <button type="button" className="ew-primary" onClick={query} disabled={!canQuery}><Icon name="search" />선택 자료에서 찾기</button>}
           </div>
         </div>
+        <p className="ew-caption" id="ew-meaning" hidden={!semantic}>
+          {preparing && !busy && !result && <span role="status">서버에서 모델을 준비하고 있습니다. 지금 질문을 입력해도 됩니다. </span>}
+          질문 300자까지, 자료별 발췌 24건까지 비교합니다. 같은 프로젝트의 검색 색인을 서버 메모리에서 잠시 재사용합니다.
+        </p>
         <p className="ew-caption ew-scope" aria-live="polite"><Mark name={synthesize ? 'spark' : 'lock'} size={15} />
           {synthesize ? '질문과 발췌를 AI 모델에 보냅니다. 질문과 답변은 저장되지 않습니다.' : '선택한 자료 안에서만 찾습니다. AI 답변을 켜면 질문과 발췌를 모델에 보냅니다.'}
         </p>
@@ -145,6 +180,7 @@ export default function WorkspaceSources({ projectId, initialQuestion, materials
     {error && <p role="alert">{error}</p>}
     {result && <section aria-label="찾은 근거" className="ew-results">
       <div className="ew-row"><h3 tabIndex={-1} ref={resultHeading}>찾은 근거 <span className="ew-total">{result.sources.reduce((n, s) => n + s.passages.length, 0)}건</span></h3></div>
+      {semantic && <SearchNotice info={result.search_info} />}
       {synthesize && <div className="ew-summary">
         <h3>AI 답변</h3>
         {result.answers.length ? result.answers.map((row, i) => <p key={i}>{row.text} {row.citations.map(cite =>

@@ -51,6 +51,32 @@ Put the selected baseline, candidate, and signed change above the full evidence 
 
 When the reader chooses to draft an experiment, preview the conditions before editing. Never import an author’s reported scores into the user's observation rows. Show judgments on reported values separately from paired trial means. Require a stated direction and minimum gain before judging a target. Let users save incomplete plans, protect recorded pairs against unintended truncation, and keep the design used at the time of each decision. No automatic publication, model calls or external experiment execution.
 
+### Research agent review and replay
+
+The fourth notebook task keeps proposals and approved work distinct. Reuse the evidence rail for new reviews, file-based evaluation and recent proposals. On narrow screens put the actions above the detail and collapse the archive. Keep the source pair and status beside the numeric result. Mark external model review as opt-in and explain which fields leave the server. Show file checks, overall and group accuracy, and p95 latency separately. Approval is explicit and preserves existing observations. A review may suggest an experiment even when a direct comparison is held.
+
+### Bounded routing experiments
+
+Use the agent tab's third action for offline threshold search. Preview the exact input versions, candidate limits, time and row budget before starting. Keep exploration history separate from the locked confirmation sample. Show why each threshold was tried, the observed change and any breached guardrail. Always label simulated latency as an estimate. Use persistent controls for pause, resume, stop and the final manual decision. Never apply a policy to production from this view.
+
+### Paired retrieval validation
+
+A fourth agent action compares top-1 retrieval on fresh queries with a server-selected reranker. Keep raw inputs in browser memory between cost review and approval. Display the scope of external transmission, price, token ceiling and pending receipts. Default to local processing. Expose the parent threshold, document and query counts, model identity, paired changes, statistical uncertainty and latency limits. A follow-up hypothesis becomes a new draft only by explicit action. Never treat a completed run as an adoption decision.
+
+### Multilingual discovery and passage ranking
+
+In the evidence workspace, offer server-local meaning search independently of answer generation. Show the actual path, candidate count or fallback reason. Preserve the document, page and excerpt key across ranking changes. In the agent's search evaluation, show the raw lexical path, incumbent E5 at five and configured depth, and full-corpus hybrid ranks. Distinguish first place, first five and the configured cutoff. Keep additional related papers in a separate disclosure. They never determine adoption or the Lean result. Export aggregates only. Validate on narrow screens and with unavailable local weights.
+
+### Reviewing a hypothesis against the text
+
+Under experiment design, let the researcher inspect and explicitly select up to four saved, available PDF passages or verified citations and table cells. Keep the claim, stance, supporting rationale and limitations together. Keep other drafts intact. A stance records a proposal or deferral and leaves adoption to the researcher. Lean checks only the submitted logical premises and conclusion.
+
+When meaning search is enabled, start local preparation without transmitting any question or document. The query response alone identifies the actual route. In a hybrid benchmark, keep the Korean close-score experiment in its own disclosure. The diagnostic cannot change serving rank, official accuracy, timing or the adoption decision.
+
+### Argument review and traceable retrieval errors
+
+The agent panel has five modes. Let a researcher review the logical consequences of a hypothesis or of recorded benchmark conditions. Always show the boundaries of formal proof, including exact premises, counterexamples and unavailable verification. Persist a verified record only on explicit confirmation. Provide a portable Lean certificate and separate annotated JSON. Separate shortlist coverage from final-ranking errors and require opt-in for row-level diagnoses. Locally reattach only the exact original question file and keep its contents out of exported reports.
+
 ## Admin operations
 
 The six destinations in `web-ui/src/components/AdminPage.tsx` share a grouped, collapsible navigation rail and a compact mobile menu. Show one title per view. Keep the period and refresh action beside it and use underlined navigation for sections within a view. Place comparable figures in a single row with dividers. Use the indigo activity chart and quiet white panels from `AdminConsole.css` and `AdminOverviewTab.css`. Show the underlying counts with percentages and make the day inspector available to keyboard and touch users. Open an account’s row before showing role and deletion actions. Keep active navigation, the most recent successful snapshot and the selected KST window legible. Reports retain their light reading surface in both themes. At 320px the menu stays visible and only wide tables scroll sideways. Use native dialogs and explicit confirmation for account changes.

@@ -1,0 +1,13 @@
+query_id,query,expected_id,route_score
+ex-01,Which city is the French capital?,d1,0.91
+ex-02,Where is the Japanese capital located?,d2,0.89
+ex-03,How do plants convert sunlight to energy?,d3,0.92
+ex-04,What is the biggest mammal on Earth?,d4,0.85
+ex-05,Which ocean covers the largest area?,d5,0.74
+ex-06,When does water turn to ice?,d6,0.68
+ex-07,What is the fourth planet?,d7,0.21
+ex-08,How many hearts does an octopus have?,d8,0.52
+ex-09,Which city lies along the Seine?,d1,0.39
+ex-10,Where is Tokyo?,d2,0.75
+ex-11,Name the largest animal.,d4,0.42
+ex-12,How many arms does an octopus have?,d8,0.61

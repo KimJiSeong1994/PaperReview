@@ -59,8 +59,8 @@ function ValueComparison({ pair }: { pair: Pair }) {
   </div>;
 }
 
-export default function NumericComparison({ book, selected, edit, design, hasDecision }: {
-  book: Notebook; selected: EvidenceCard[]; hasDecision: boolean; edit: (book: Notebook) => void; design: () => void;
+export default function NumericComparison({ book, selected, edit, design, review, hasDecision }: {
+  book: Notebook; selected: EvidenceCard[]; hasDecision: boolean; edit: (book: Notebook) => void; design: () => void; review: () => void;
 }) {
   const [previewKeys, setPreview] = useState('');
   const previewPanel = useRef<HTMLElement>(null);
@@ -111,10 +111,13 @@ export default function NumericComparison({ book, selected, edit, design, hasDec
     </div>
     {canUse && <div className="xp-handoff">
       <span>{linked ? '이 두 근거로 설계한 실험입니다.' : '보고값과 실제 측정값은 분리합니다.'}</span>
-      <button type="button" className="ew-primary" aria-expanded={linked ? undefined : preview}
-        onClick={() => linked ? design() : setPreview(preview ? '' : pairKeys)}>
-        <Mark name="flask" size={16} />{linked ? '연결한 실험 열기' : '실험 설계로 가져오기'}
-      </button>
+      <div className="ew-actions">
+        <button type="button" className="ew-secondary" onClick={review}><Mark name="spark" size={16} />에이전트 검토</button>
+        <button type="button" className="ew-primary" aria-expanded={linked ? undefined : preview}
+          onClick={() => linked ? design() : setPreview(preview ? '' : pairKeys)}>
+          <Mark name="flask" size={16} />{linked ? '연결한 실험 열기' : '실험 설계로 가져오기'}
+        </button>
+      </div>
     </div>}
     {preview && canUse && !linked && <section className="xp-preview" aria-label="설계 초안 확인" ref={previewPanel} tabIndex={-1}>
       <h4>{draft.baseline} → {draft.experiment.candidate}</h4>

@@ -61,8 +61,8 @@ export function HistoricExperiment({ value, baseline }: { value: Experiment; bas
   </dl>;
 }
 
-function Measurements({ exp, update, baseline }: {
-  exp: Experiment; update: (patch: Partial<Experiment>) => void; baseline: string;
+function Measurements({ exp, update, baseline, replay }: {
+  exp: Experiment; update: (patch: Partial<Experiment>) => void; baseline: string; replay: () => void;
 }) {
   const [reset, setReset] = useState(false);
   const result = assessExperiment(exp, baseline);
@@ -77,7 +77,10 @@ function Measurements({ exp, update, baseline }: {
   return <section className="xp-measurements" id="xp-step-1" tabIndex={-1} aria-label="직접 측정한 결과">
     <div className="xp-row">
       <h3>자체 측정 <span className="ew-total">{result.completed} / {exp.repetitions}쌍</span></h3>
-      {recorded && <button type="button" onClick={() => setReset(true)}>측정값 비우기</button>}
+      <div className="ew-actions xp-replay">
+        <button type="button" onClick={replay}><Mark name="upload" size={15} />파일 재평가</button>
+        {recorded && <button type="button" onClick={() => setReset(true)}>측정값 비우기</button>}
+      </div>
     </div>
     {reset && <div className="xp-confirm" role="alert">
       현재 측정값을 모두 비울까요? 저장된 판단 이력은 유지됩니다.
@@ -118,8 +121,8 @@ function Measurements({ exp, update, baseline }: {
   </section>;
 }
 
-export default function ExperimentEditor({ book, edit, children }: {
-  book: Notebook; edit: Edit; children: ReactNode;
+export default function ExperimentEditor({ book, edit, children, replay, openClaim }: {
+  book: Notebook; edit: Edit; children: ReactNode; replay: () => void; openClaim: () => void;
 }) {
   const exp = book.experiment ?? blankExperiment();
   function update(patch: Partial<Experiment>) {
@@ -168,6 +171,7 @@ export default function ExperimentEditor({ book, edit, children }: {
     </nav>
     <section id="xp-step-0" tabIndex={-1}>
       <div className="xp-row"><h3 className="ew-title">실험 설계</h3>
+        <button type="button" className="ew-secondary" onClick={openClaim}>가설과 원문 대조</button>
         <span className="xp-caption">{exp.source_keys.length === 2 ? '근거 2건 연결됨' : '직접 작성'}</span>
       </div>
       <label className="ew-field">연구 가설
@@ -216,7 +220,7 @@ export default function ExperimentEditor({ book, edit, children }: {
       <p className="xp-caption">자동 판정은 목표 방향과 최소 개선 폭만 사용합니다. 서술한 조건은 직접 검토하세요.</p>
       {inputError(exp) && <p role="alert">{inputError(exp)}</p>}
     </section>
-    <Measurements exp={exp} update={update} baseline={book.baseline} />
+    <Measurements exp={exp} update={update} baseline={book.baseline} replay={replay} />
     <section id="xp-step-2" tabIndex={-1}>{children}</section>
   </div>;
 }

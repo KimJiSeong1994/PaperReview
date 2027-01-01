@@ -11,6 +11,8 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.assistant.project_evidence import collect_evidence, resolve_cards
+from app.assistant.semantic_evidence import semantic_evidence
+from app.assistant.semantic_runtime import identity as search_identity, prepare_semantic, runtime
 from .bookmarks import _account_guard
 from .deps.middleware import limiter
 from .deps.storage import _get_conversation_db
@@ -129,6 +131,7 @@ class EvidenceQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
     question: Text = Field(min_length=1)
     sources: list[Source] = Field(min_length=1, max_length=4)
+    semantic: bool = Field(default=False, strict=True)
     synthesize: bool = Field(default=False, strict=True)
 
     @model_validator(mode="after")
@@ -248,6 +251,8 @@ async def save_workspace(
         )
     if not ok:
         raise HTTPException(409, CONFLICT)
+    if set(old.get("document_ids", [])) - set(body.document_ids):
+        await asyncio.to_thread(runtime.discard, search_identity(principal, project_id))
     return result
 
 
@@ -301,6 +306,32 @@ async def _summarize(question, sources):
         return []
 
 
+async def _check_sources(project_id, principal, state, refs, sources):
+    # A model cold start may take seconds. Recheck exact keys and links before
+    # optional generation and before returning excerpts. A newly selected PDF may
+    # not yet be saved, so only reject the removal of a previously saved link.
+    cards = [{"kind": s["kind"], "id": s["id"], "key": p["key"]}
+             for s in sources for p in s["passages"]]
+    live = await resolve_cards(principal, cards)
+    current = _state(project_id, principal)
+    detached = set(state["data"].get("document_ids", [])) - set(current["data"].get("document_ids", []))
+    if (current["project_revision"] != state["project_revision"]
+            or any(ref.kind == "document" and ref.id in detached for ref in refs)
+            or any(not _allowed(ref.kind, ref.id, current, current["docs"]) for ref in refs)
+            or any(p is None for p in live)):
+        raise HTTPException(409, "선택한 자료가 변경되었습니다. 다시 검색하세요.")
+
+
+@router.post("/prepare-semantic")
+@limiter.limit("4/minute")
+async def prepare_workspace_search(request: Request, response: Response, project_id: Label, principal: Principal):
+    _private(response)
+    _state(project_id, principal)
+    await prepare_semantic()
+    # Do not expose the shared worker's occupancy. A query reports its actual route.
+    return {"accepted": True}
+
+
 @router.post("/query")
 @limiter.limit("10/minute")
 async def query_workspace(
@@ -310,6 +341,22 @@ async def query_workspace(
     state = _state(project_id, principal)
     if any(not _allowed(ref.kind, ref.id, state, state["docs"]) for ref in body.sources):
         raise HTTPException(404, "선택한 자료가 없거나 프로젝트에 연결되지 않았습니다.")
-    sources = await collect_evidence(principal, [ref.model_dump() for ref in body.sources], body.question)
-    answers = await _summarize(body.question, sources) if body.synthesize else []
-    return {"question": body.question, "sources": sources, "answers": answers}
+    refs = [ref.model_dump() for ref in body.sources]
+    meta = {}
+    scope = search_identity(principal, project_id)
+    try:
+        if body.semantic:
+            sources, meta["search_info"] = await semantic_evidence(principal, refs, body.question, scope)
+        else:
+            sources = await collect_evidence(principal, refs, body.question)
+        if body.semantic or body.synthesize:
+            await _check_sources(project_id, principal, state, body.sources, sources)
+        answers = []
+        if body.synthesize:
+            answers = await _summarize(body.question, sources)
+            await _check_sources(project_id, principal, state, body.sources, sources)
+        return {"question": body.question, "sources": sources, "answers": answers, **meta}
+    except HTTPException:
+        if body.semantic:
+            await asyncio.to_thread(runtime.discard, scope)
+        raise

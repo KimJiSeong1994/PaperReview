@@ -13,6 +13,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 
+from .research_benchmarks import SCHEMA as BENCHMARK_SCHEMA, register_replay
+from .research_runs import SCHEMA as RUN_SCHEMA
+
 logger = logging.getLogger(__name__)
 
 _SCHEMA = """
@@ -41,6 +44,26 @@ CREATE TABLE IF NOT EXISTS project_workspaces (
     document TEXT NOT NULL,
     revision INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS argument_checks (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES research_projects(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    details TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_checks_project ON argument_checks(project_id,created_at);
+CREATE TABLE IF NOT EXISTS research_proposals (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES research_projects(id) ON DELETE CASCADE,
+    project_revision INTEGER NOT NULL,
+    revision INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('review','replay')),
+    status TEXT NOT NULL CHECK(status IN ('pending','approved','rejected')),
+    created_at TEXT NOT NULL,
+    details TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_proposals_project ON research_proposals(project_id, status, created_at);
 CREATE TABLE IF NOT EXISTS turns (
     id              TEXT PRIMARY KEY,
     conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
@@ -217,7 +240,7 @@ class ConversationDB:
         with self._lock:
             conn = self._connect()
             try:
-                conn.executescript(_SCHEMA)
+                conn.executescript(_SCHEMA + RUN_SCHEMA + BENCHMARK_SCHEMA)
                 # ponytail: assumes a single server process owns the DB; a turn
                 # still `running` at startup was cut off by a restart. Move to
                 # a heartbeat column if the server ever runs multiple workers.
@@ -882,9 +905,88 @@ class ConversationDB:
             "data": json.loads(row["document"] or "{}"),
         }
 
+    def list_proposals(self, project_id: str, username: str, incarnation: str) -> list[dict]:
+        rows = self._read(
+            """SELECT a.id,a.kind,a.status,a.revision,a.created_at,a.details
+               FROM research_proposals a JOIN research_projects p ON p.id=a.project_id
+               WHERE p.id=? AND p.username=? AND p.account_incarnation=?
+               ORDER BY a.created_at DESC, a.rowid DESC""",
+            (project_id, username, incarnation),
+        )
+        return [{**row, "details": json.loads(row["details"])} for row in rows]
+
+    def create_proposal(self, project_id: str, username: str, incarnation: str,
+                        project_revision: int, revision: int, kind: str, details: dict, *,
+                        replay_ids: Optional[list[str]] = None) -> Optional[dict]:
+        """Stage a proposal without changing the editable notebook or its revision."""
+        payload = json.dumps(details, ensure_ascii=False, sort_keys=True)
+        with self._lock:
+            conn = self._connect()
+            try:
+                with conn:
+                    conn.execute("BEGIN IMMEDIATE")
+                    current = conn.execute(
+                        """SELECT 1 FROM research_projects p LEFT JOIN project_workspaces w ON w.project_id=p.id
+                           WHERE p.id=? AND p.username=? AND p.account_incarnation=?
+                           AND p.revision=? AND COALESCE(w.revision,0)=?""",
+                        (project_id, username, incarnation, project_revision, revision),
+                    ).fetchone()
+                    if current is None:
+                        return None
+                    if replay_ids:
+                        register_replay(conn, project_id, replay_ids)
+                    pending = conn.execute(
+                        """SELECT id,created_at FROM research_proposals WHERE project_id=? AND project_revision=?
+                           AND revision=? AND kind=? AND status='pending' AND details=?""",
+                        (project_id, project_revision, revision, kind, payload),
+                    ).fetchone()
+                    if pending:
+                        proposal_id, created = pending
+                    else:
+                        count = conn.execute(
+                            "SELECT COUNT(*) FROM research_proposals WHERE project_id=? AND status='pending'",
+                            (project_id,),
+                        ).fetchone()[0]
+                        if count >= 20:
+                            raise ValueError("검토 대기 중인 제안 20건 중 사용하지 않을 제안을 먼저 반려하세요.")
+                        proposal_id, created = uuid4().hex, _now()
+                        conn.execute(
+                            """INSERT INTO research_proposals
+                               (id,project_id,project_revision,revision,kind,status,created_at,details)
+                               VALUES (?,?,?,?,?,'pending',?,?)""",
+                            (proposal_id, project_id, project_revision, revision, kind, created, payload),
+                        )
+                    return {"id": proposal_id, "revision": revision, "created_at": created,
+                            "kind": kind, "status": "pending", "details": details}
+            finally:
+                conn.close()
+
+    def reject_proposal(self, project_id: str, username: str, incarnation: str, proposal_id: str) -> bool:
+        with self._lock:
+            conn = self._connect()
+            try:
+                with conn:
+                    changed = conn.execute(
+                        """UPDATE research_proposals SET status='rejected'
+                           WHERE id=? AND project_id=? AND status='pending' AND EXISTS
+                           (SELECT 1 FROM research_projects WHERE id=? AND username=? AND account_incarnation=?)""",
+                        (proposal_id, project_id, project_id, username, incarnation),
+                    )
+                    if not changed.rowcount:
+                        return False
+                    conn.execute(
+                        """DELETE FROM research_proposals WHERE id IN (
+                             SELECT id FROM research_proposals WHERE project_id=? AND status='rejected'
+                             ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET 20)""",
+                        (project_id,),
+                    )
+                    return True
+            finally:
+                conn.close()
+
     def write_workspace(
         self, project_id: str, username: str, incarnation: str, project_revision: int,
-        revision: int, data: dict,
+        revision: int, data: dict, *, approval_id: Optional[str] = None,
     ) -> bool:
         """Check both linked-source membership and notebook revision in one transaction."""
         payload = json.dumps(data, ensure_ascii=False)
@@ -912,6 +1014,15 @@ class ConversationDB:
                                WHERE project_id=? AND revision=?""",
                             (payload, project_id, revision),
                         )
+                    if result.rowcount == 1 and approval_id is not None:
+                        applied = conn.execute(
+                            """UPDATE research_proposals SET status='approved'
+                               WHERE project_id=? AND id=? AND project_revision=? AND revision=? AND status='pending'""",
+                            (project_id, approval_id, project_revision, revision),
+                        )
+                        if not applied.rowcount:
+                            conn.rollback()
+                            return False
                     return result.rowcount == 1
             finally:
                 conn.close()

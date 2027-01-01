@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
-import { blankExperiment } from '../utils/experimentMath';
+import { analyzePair, blankExperiment } from '../utils/experimentMath';
 import { experimentLines } from '../utils/experimentPlan';
 import { api } from '../api/base';
 import { ProjectOverview } from '../components/home/ResearchProjects';
@@ -56,6 +56,30 @@ describe('private project evidence', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(fetchMyDocuments).mockResolvedValue([]);
+  });
+
+  it('opts in to local ranking separately from synthesis and explains fallback', async () => {
+    const dialog = await open();
+    fireEvent.click(await dialog.findByRole('checkbox', { name: /첫 논문/ }));
+    const toggle = dialog.getByRole('checkbox', { name: '의미 검색' });
+    expect(toggle).not.toBeChecked();
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.click(toggle);
+    expect(api.post).toHaveBeenCalledWith(path + '/prepare-semantic', {}, expect.anything());
+    const data = {
+      question: project.questions, sources: [{ ...source, title: '첫 논문', status: 'ready', passages: [passage] }], answers: [],
+    };
+    vi.mocked(api.post).mockResolvedValueOnce({ data: { ...data, search_info: { mode: 'terms', reason: 'busy', candidate_count: 2 } } })
+      .mockResolvedValueOnce({ data: { ...data, search_info: { mode: 'hybrid', reason: 'ok', candidate_count: 2 } } });
+    fireEvent.click(dialog.getByText('선택 자료에서 찾기'));
+    expect(await dialog.findByText(/용어 검색 결과를 표시합니다/)).toBeVisible();
+    expect(api.post).toHaveBeenCalledWith(path + '/query', {
+      sources: [source], question: project.questions, synthesize: false, semantic: true,
+    }, expect.anything());
+    fireEvent.click(dialog.getByText('선택 자료에서 찾기'));
+    expect(await dialog.findByText(/발췌 2건의 의미와 용어/)).toBeVisible();
+    fireEvent.click(toggle);
+    expect(dialog.queryByText('+ 근거 담기')).toBeNull();
   });
 
   it('queries explicit links only and saves coordinates, selection and notes without private text', async () => {
@@ -208,5 +232,98 @@ describe('private project evidence', () => {
     fireEvent.click(dialog.getByText('실험과 판단'));
     expect(dialog.getByLabelText('1회차 후보 값')).toHaveValue('4');
     expect(dialog.getByLabelText('판단과 이유')).toHaveValue('확인 필요');
+  });
+});
+
+describe('research agent proposals', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(fetchMyDocuments).mockResolvedValue([]);
+  });
+  const state = { ...comparisonBook(), revision: 1 };
+  const keys = state.comparison.slice(0, 2);
+  const plan = {
+    hypothesis: '같은 입력으로 비교한다.', baseline: 'Dense', controls: '8k', success_criteria: '독립 검증',
+    experiment: { ...blankExperiment(), source_keys: keys, candidate: 'Graph', metric: 'Recall', unit: '%' as const },
+  };
+  const item = {
+    id: 'review1', kind: 'review', status: 'pending', revision: 1, created_at: '2027-01-01T00:00:00Z',
+    details: {
+      plan, goal: project.questions, source_keys: keys, can_apply: true, locations: [{ row: 'Dense' }, { row: 'Graph' }],
+      advice: { mode: 'rules', next_step: '독립 표본으로 대조하세요.', risk: '불균형', falsifier: '개선 없음' },
+      pair: analyzePair(state.cards[0], state.cards[1]),
+    },
+  };
+
+  it('stages the two references without excerpts, then applies only the server-approved plan', async () => {
+    const dialog = await open(state);
+    const button = await dialog.findByText('에이전트');
+    vi.mocked(api.get).mockResolvedValue({ data: { proposals: [] } });
+    fireEvent.click(button);
+    expect(dialog.getByText('AI로 가설과 반례 검토').querySelector('input')).not.toBeChecked();
+    vi.mocked(api.post).mockResolvedValue({ data: item });
+    fireEvent.click(dialog.getByText('비교와 설계 검토'));
+    await dialog.findByText('승인하고 계획 적용');
+    expect(api.post).toHaveBeenCalledWith(path + '/agent/review', {
+      revision: 1, source_keys: keys, goal: project.questions, direction: '', minimum_gain: '', repetitions: 3, use_ai: false,
+    });
+    expect(dialog.getByText('독립 표본으로 대조하세요.')).toBeVisible();
+    expect(api.put).not.toHaveBeenCalled();
+    const approved = { ...item, status: 'approved' };
+    vi.mocked(api.get).mockResolvedValue({ data: { proposals: [approved] } });
+    vi.mocked(api.post).mockResolvedValue({ data: { proposal: approved, workspace: { ...state, ...plan, revision: 2 } } });
+    fireEvent.click(dialog.getByText('승인하고 계획 적용'));
+    fireEvent.click(await dialog.findByText('실험과 판단 보기'));
+    expect(api.post).toHaveBeenLastCalledWith(path + '/agent/review1/approve', { revision: 1, confirm: true });
+    expect(dialog.getByLabelText('연구 가설')).toHaveValue(plan.hypothesis);
+    expect(dialog.getByLabelText('1회차 기준 값')).toHaveValue('');
+    expect(dialog.getByText('근거표 저장')).toBeDisabled();
+  });
+
+  it('holds stale proposals and lets an owner reject without replacing a newer draft', async () => {
+    const dialog = await open({ ...state, revision: 2, hypothesis: '새 계획' });
+    const agent = await dialog.findByText('에이전트');
+    vi.mocked(api.get).mockResolvedValue({ data: { proposals: [item] } });
+    fireEvent.click(agent);
+    fireEvent.click(await dialog.findByText(project.questions, { selector: 'button span' }));
+    expect(dialog.getByText('승인하고 계획 적용')).toBeDisabled();
+    expect(dialog.getByText(/저장된 근거표가 변경/)).toBeVisible();
+    vi.mocked(api.post).mockResolvedValue({ data: {
+      proposal: { ...item, status: 'rejected' }, workspace: { ...state, revision: 2, hypothesis: '새 계획' },
+    } });
+    fireEvent.click(dialog.getByText('반려'));
+    await dialog.findByText('반려됨 · 계획 유지');
+    expect(api.post).toHaveBeenCalledWith(path + '/agent/review1/reject', { revision: 2, confirm: true });
+    fireEvent.click(dialog.getByText('실험과 판단 보기'));
+    expect(dialog.getByLabelText('연구 가설')).toHaveValue('새 계획');
+  });
+
+  it('blocks analysis of unsaved edits and accepts only a paired file request', async () => {
+    const dialog = await open({ ...state, ...plan });
+    fireEvent.change(await dialog.findByLabelText('1번 근거 메모'), { target: { value: 'draft' } });
+    vi.mocked(api.get).mockResolvedValue({ data: { proposals: [] } });
+    fireEvent.click(dialog.getByText('에이전트'));
+    expect(dialog.getByText('비교와 설계 검토')).toBeDisabled();
+    vi.mocked(api.put).mockResolvedValue({ data: { ...state, ...plan, revision: 2 } });
+    fireEvent.click(dialog.getByText('근거표 저장'));
+    await waitFor(() => expect(dialog.getByText('비교와 설계 검토')).toBeEnabled());
+    fireEvent.click(dialog.getByText('파일 재평가'));
+    const file = (field: string, value: string) => {
+      const data = new TextEncoder().encode(value);
+      fireEvent.change(dialog.getByLabelText(field), { target: { files: [
+        { name: 'test.csv', size: data.length, arrayBuffer: async () => data.buffer },
+      ] } });
+    };
+    file('정답 파일', 'REF');
+    expect(dialog.getByText('결과 재평가')).toBeDisabled();
+    file('예측 파일', 'PRED');
+    vi.mocked(api.post).mockRejectedValue({ response: { data: { detail: '열 이름을 확인하세요.' } } });
+    fireEvent.click(dialog.getByText('결과 재평가'));
+    await dialog.findByText('열 이름을 확인하세요.');
+    expect(api.post).toHaveBeenCalledWith(path + '/agent/replay', {
+      revision: 2, baseline: 'Dense', candidate: 'Graph', reference: 'REF', predictions: 'PRED',
+      minimum_gain: '1', max_null_drop: '1', max_latency_increase: '10',
+    });
+    expect(dialog.queryByText('승인하고 결과 기록')).toBeNull();
   });
 });
