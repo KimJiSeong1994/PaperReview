@@ -167,6 +167,7 @@ export interface SearchResultsBlock {
   fit_requirements?: string[];
   fit_verdicts?: Record<string, 'yes' | 'partial' | 'no'>;
   type: 'search_results';
+  allow_graph_followup?: boolean;
   query: string;
   executed_query?: string | null;
   year_start?: number | null;

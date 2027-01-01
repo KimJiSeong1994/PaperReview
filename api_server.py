@@ -70,7 +70,7 @@ from routers.search import (
     start_search_background_workers,
     stop_search_background_workers,
 )
-from app.SearchAgent.graph_research import graph_enabled
+from app.SearchAgent.graph_research import followup_enabled, graph_enabled
 
 # ── App setup ──────────────────────────────────────────────────────────
 
@@ -453,6 +453,8 @@ _API_CAPABILITIES: list[str] = [
 async def get_api_version() -> VersionResponse:
     """Return server version + capability flags for MCP/agent clients."""
     extra = ["graph_agentic"] if graph_enabled() else []
+    if followup_enabled():
+        extra.append("graph_followup")
     return VersionResponse(version=_API_VERSION, capabilities=_API_CAPABILITIES + extra)
 
 

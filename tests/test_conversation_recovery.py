@@ -67,8 +67,8 @@ def test_retry_uses_original_ordered_research_selection(env, monkeypatch):
     ref = {"kind": "bookmark", "id": "bk", "search_seq": 2, "paper_indices": [2, 1]}
     seen = []
 
-    async def capture(db, conversation_id, turn_id, principal, history, emit, research_ref=None, private=False):
-        assert not private
+    async def capture(db, conversation_id, turn_id, principal, history, emit, research_ref=None, private=False, fast_mode=False):
+        assert not private and not fast_mode
         seen.append(research_ref)
         db.finish_turn(turn_id, "", [], None, "error", None, None)
         emit({"error": "연결 오류"})

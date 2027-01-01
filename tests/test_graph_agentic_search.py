@@ -43,6 +43,7 @@ def paper(i):
 @pytest.fixture
 def system(monkeypatch):
     monkeypatch.setenv("JH_GRAPH_AGENTIC_RAG", "1")
+    monkeypatch.delenv("JH_GRAPH_FOLLOWUP", raising=False)
     graph = nx.MultiDiGraph()
     for i in range(1, 6):
         graph.add_node(f"doi:10.1000/{i}", **paper(i))
@@ -230,7 +231,8 @@ async def test_graph_limits_and_cancellation(system):
 async def test_access_flag_and_no_implicit_save(
     client, auth_headers, system, monkeypatch
 ):
-    assert "graph_agentic" in (await client.get("/api/version")).json()["capabilities"]
+    capabilities = (await client.get("/api/version")).json()["capabilities"]
+    assert {"graph_agentic", "graph_followup"} <= set(capabilities)
     for path in ("/api/deep-search", "/api/deep-search-stream"):
         assert (await client.post(path, json=REQUEST)).status_code == 401
         for override in (

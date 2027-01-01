@@ -3,6 +3,7 @@ import type { LocalPdfText } from '../../utils/pdfText';
 import { createDocument, deleteDocument } from '../../api/documents';
 import type { Paper, ResearchSource } from '../../types';
 import ResearchSourcePicker from './ResearchSourcePicker';
+import { SearchMode } from '../GraphResearch';
 import './ResearchHome.css';
 
 export interface ReplyComposerHandle {
@@ -485,6 +486,7 @@ function HomeComposer({
             논문 넣기
           </button>
         )}
+        {!guest && !reference && !busy && <SearchMode />}
         {busy && onStop ? (
           <button type="button" className="home-send" onClick={onStop} disabled={stopping}>
             {stopping ? '중단 요청 중' : '중단'}

@@ -53,7 +53,9 @@ from app.SearchAgent.search_agent import (
     apply_search_filters,
     classify_search_route,
 )
-from app.SearchAgent.graph_research import GraphResearchAgent, evidence_page, graph_enabled, select_passages
+from app.SearchAgent.graph_research import (
+    GraphResearchAgent, evidence_page, followup_enabled, graph_enabled, select_passages,
+)
 from src.utils.paper_utils import generate_doc_id, generate_paper_id, generate_result_key, normalize_title
 from src.utils.model_defaults import DEFAULT_SEARCH_MODEL
 from src.utils.search_runs import record_search_run
@@ -1873,6 +1875,75 @@ async def _finish_graph_request(stop, observer):
     if observer is not None:
         observer.cancel()
         await asyncio.gather(observer, return_exceptions=True)
+
+
+class GraphFollowupPaper(BaseModel, extra="forbid", strict=True):
+    """Only public bibliographic fields used by the local graph and excerpt checks."""
+
+    title: str = Field(min_length=1, max_length=500, pattern=r"\S")
+    abstract: str = Field(default="", max_length=4000)
+    doi: str = Field(default="", max_length=256)
+    arxiv_id: str = Field(default="", max_length=100)
+    kci_id: str = Field(default="", max_length=32)
+    url: str = Field(default="", max_length=2048)
+    source: str = Field(default="", max_length=80)
+    year: str = Field(default="", max_length=16)
+
+
+class GraphFollowupRequest(BaseModel, extra="forbid", strict=True):
+    query: str = Field(min_length=1, max_length=400, pattern=r"\S")
+    papers: list[GraphFollowupPaper] = Field(max_length=10)
+    year_start: int | None = Field(default=None, ge=1, le=9999)
+    year_end: int | None = Field(default=None, ge=1, le=9999)
+
+    @model_validator(mode="after")
+    def validate_range(self):
+        if self.year_start is not None and self.year_end is not None and self.year_start > self.year_end:
+            raise ValueError("Reversed year range")
+        return self
+
+
+@router.post("/search/graph-followup")
+@limiter.limit("20/minute")
+async def graph_followup(
+    request: Request, payload: GraphFollowupRequest, username: str = Depends(get_current_user),
+):
+    """Explore the first results locally, without sending another provider query or saving."""
+    _require_graph(username)
+    if not followup_enabled():
+        raise HTTPException(404, "Automatic graph follow-up is disabled")
+    from app.SearchAgent.adaptive_graph import adaptive_graph
+
+    deadline = time.monotonic() + 15
+    stop = threading.Event()
+    observer = asyncio.create_task(_watch_graph_disconnect(request, stop))
+    with _router_admission_lock:
+        _router_request_stops.add(stop)
+    try:
+        result = await _run_owned(
+            "search_graph",
+            partial(
+                adaptive_graph, payload.query.strip(), [paper.model_dump() for paper in payload.papers],
+                load_graph=_load_graph_cached, stop=stop, deadline=deadline,
+                year_start=payload.year_start, year_end=payload.year_end,
+            ),
+            deadline - time.monotonic(), stop,
+        )
+    except asyncio.TimeoutError:
+        raise HTTPException(504, "Graph follow-up timed out") from None
+    except SearchCapacityExceeded as exc:
+        raise _search_capacity_unavailable(exc)
+    except Exception as exc:
+        logger.warning("Graph follow-up unavailable (%s)", type(exc).__name__)
+        raise HTTPException(503, "Graph follow-up unavailable") from None
+    else:
+        if stop.is_set() or result.get("stop_reason") == "cancelled":
+            raise HTTPException(499, "Graph follow-up cancelled")
+        if time.monotonic() >= deadline or result.get("stop_reason") == "deadline":
+            raise HTTPException(504, "Graph follow-up timed out")
+        return result
+    finally:
+        await _finish_graph_request(stop, observer)
 
 
 @router.post("/search/kci-citations")

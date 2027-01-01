@@ -19,6 +19,8 @@ export interface ViewTurn extends ConversationTurn {
   sourceGone?: boolean;
   /** Live only: a status event arrived, so the turn shows a status line. */
   statusSeen?: boolean;
+  /** Local only, never replay a follow-up from a saved conversation. */
+  liveSearch?: boolean;
   /** Live only: length of the lead, the text streamed before the first status or block (frozen then). */
   leadLength?: number;
 }
@@ -166,7 +168,11 @@ export function useConversation(id: string, runOnLoad: boolean): ConversationSta
         setLiveStatus(event.status);
         patchLive(turn => ({ ...turn, statusSeen: true, leadLength: turn.leadLength ?? leadOf(turn) }));
       },
-      onBlock: block => patchLive(turn => ({ ...turn, blocks: [...turn.blocks, block], leadLength: turn.leadLength ?? leadOf(turn) })),
+      onBlock: block => patchLive(turn => ({
+        ...turn, blocks: [...turn.blocks, block], leadLength: turn.leadLength ?? leadOf(turn),
+        ...(block.type === 'search_results' && block.allow_graph_followup && !reference
+          ? { liveSearch: true } : {}),
+      })),
       onFit: fit => patchLive(turn => ({
         ...turn,
         blocks: turn.blocks.map(block => block.type === 'search_results' && block.query_hash === fit.query_hash

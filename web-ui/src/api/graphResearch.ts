@@ -58,9 +58,11 @@ export interface Citations {
   stop_reason: string;
 }
 
-export async function canExploreGraph(signal: AbortSignal) {
+export async function graphSupport(signal: AbortSignal) {
   const { data } = await api.get<{ capabilities?: string[] }>('/api/version', { signal, timeout: 5000 });
-  return Array.isArray(data?.capabilities) && data.capabilities.includes('graph_agentic');
+  const caps = data?.capabilities;
+  if (!Array.isArray(caps) || !caps.includes('graph_agentic')) return null;
+  return caps.includes('graph_followup') ? 'adaptive' as const : 'manual' as const;
 }
 
 function validPath(paper: GraphPaper, trace: GraphStep[]) {
