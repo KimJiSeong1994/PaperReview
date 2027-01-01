@@ -274,6 +274,59 @@ class ConversationDB:
                 conn.close()
         return conv
 
+    def start_project_thread(
+        self, username: str, incarnation: str, project_id: Optional[str], revision: int,
+        document: dict, message: str, mode: str,
+    ) -> Optional[dict]:
+        """Bind the first question and the history link in one revision-checked commit."""
+        now = _now()
+        cid, tid = uuid4().hex, uuid4().hex
+        pid = project_id or uuid4().hex
+        title = message[:60].strip()
+        payload = json.dumps({**document, "entries": [
+            *document["entries"], {"kind": "history", "id": cid},
+        ]}, ensure_ascii=False)
+        blocks = json.dumps([{"type": "project_thread", "project_id": pid, "mode": mode}])
+        with self._lock:
+            conn = self._connect()
+            try:
+                with conn:
+                    if project_id:
+                        changed = conn.execute(
+                            """UPDATE research_projects SET document=?, revision=revision+1, updated_at=?
+                               WHERE id=? AND username=? AND account_incarnation=? AND revision=?""",
+                            (payload, now, pid, username, incarnation, revision),
+                        ).rowcount
+                        if not changed:
+                            return None
+                    else:
+                        conn.execute(
+                            """INSERT INTO research_projects
+                               (id, username, account_incarnation, document, revision, updated_at)
+                               VALUES (?, ?, ?, ?, 1, ?)""", (pid, username, incarnation, payload, now),
+                        )
+                    conn.execute(
+                        """INSERT INTO conversations
+                           (id, username, account_incarnation, title, created_at, updated_at)
+                           VALUES (?, ?, ?, ?, ?, ?)""", (cid, username, incarnation, title, now, now),
+                    )
+                    conn.execute(
+                        """INSERT INTO turns (id, conversation_id, seq, role, content, blocks_json, created_at)
+                           VALUES (?, ?, 1, 'user', ?, ?, ?)""", (tid, cid, message, blocks, now),
+                    )
+            finally:
+                conn.close()
+        return {"id": cid, "turn_id": tid, "title": title, "project_id": pid, "project_revision": revision + 1}
+
+    def owned_project(self, project_id: str, username: str, incarnation: str) -> Optional[dict]:
+        rows = self._read(
+            """SELECT document, revision FROM research_projects
+               WHERE id=? AND username=? AND account_incarnation=?""", (project_id, username, incarnation),
+        )
+        if rows:
+            return {**json.loads(rows[0]["document"]), "revision": rows[0]["revision"]}
+        return None
+
     def list_conversations(
         self,
         username: str,

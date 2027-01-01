@@ -28,6 +28,7 @@ from starlette.requests import Request
 
 from .deps import limiter, _JWT_SECRET, _JWT_ALGORITHM
 from .research_projects import router as project_router
+from .project_dialogue import router as project_dialogue_router
 from .project_workspace import router as workspace_router
 from .research_agent import router as research_agent_router
 from .research_runs import router as research_runs_router
@@ -80,6 +81,7 @@ def _user_key_func(request: Request) -> str:
 # ── Router ────────────────────────────────────────────────────────────
 router = APIRouter(prefix="/api/me", tags=["me"])
 router.include_router(project_router)
+router.include_router(project_dialogue_router)
 router.include_router(workspace_router)
 router.include_router(research_agent_router)
 router.include_router(research_runs_router)

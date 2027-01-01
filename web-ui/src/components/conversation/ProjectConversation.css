@@ -1,0 +1,35 @@
+.project-conversation { max-width: 720px; margin-inline: auto; font-size: 13px; color: var(--ws-body); }
+.pc-row, .pc-top, .pc-actions, .pc-row a { display: flex; gap: 10px; align-items: center; }
+.pc-row, .pc-top { justify-content: space-between; }
+.pc-row a { margin-right: auto; color: var(--ws-body); text-decoration: none; min-width: 0; height: 36px; padding: 0 4px; gap: 7px; }
+.pc-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 580; }
+.pc-row svg { color: var(--ws-accent); flex: none; }
+.project-conversation button, .pc-actions a {
+  border: none; background: none; padding: 6px 4px; color: var(--ws-accent);
+  font: inherit; font-weight: 610; flex: none; min-height: 36px; cursor: pointer; text-decoration: none;
+}
+.pc-row a:hover, .project-conversation button:enabled:hover:not(.pc-main) { text-decoration: underline; }
+.project-conversation button:disabled { opacity: .5; cursor: default; }
+.pc-dialog {
+  margin: auto; width: min(600px, calc(100vw - 24px)); max-height: min(80dvh,720px); box-sizing: border-box;
+  background: var(--ws-paper); color: var(--ws-ink); border: var(--home-line); border-radius: 16px;
+  padding: clamp(14px, 3vw, 24px); box-shadow: 0 16px 52px #14143426; overflow-wrap: anywhere;
+}
+.pc-dialog[open] { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+.pc-dialog::backdrop { background: #15182d59; }
+.pc-top h2 { margin: 0; font-size: 18px; letter-spacing: -.03em; }
+.pc-dialog p, .project-conversation > p { margin: 0; line-height: 1.55; color: var(--ws-muted); word-break: keep-all; }
+.pc-dialog p[role=alert] { color: var(--ws-amber); }
+.pc-list { border-block: var(--home-line); overflow-y: auto; min-height: 88px; overscroll-behavior: contain; }
+.pc-list label { display: flex; align-items: start; gap: 12px; padding: 13px 8px; line-height: 1.5; cursor: pointer; }
+.pc-list label + label { border-top: var(--home-line); }
+.pc-list label:has(:checked) { background: var(--ws-wash); }
+.pc-list input { width: 17px; height: 17px; margin: 3px 0; flex: none; accent-color: var(--ws-brand); }
+.pc-list b { font-size: 14px; font-weight: 620; }
+.pc-list small { display: block; margin-top: 4px; font-size: 13px; color: var(--ws-muted); }
+.pc-actions { justify-content: flex-end; flex-wrap: wrap; }
+.pc-actions .pc-main { background: var(--ws-brand); padding: 11px 14px; border-radius: 9px; color: white; }
+@media (max-width: 680px) {
+  .project-conversation button, .pc-row a, .pc-actions a { min-height: 44px; }
+  .pc-actions, .pc-row { gap: 6px; }
+}

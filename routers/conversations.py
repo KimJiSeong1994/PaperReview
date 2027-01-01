@@ -49,7 +49,7 @@ _running_turns: Dict[str, _RunningTurn] = {}
 
 
 class ResearchRef(BaseModel):
-    kind: Literal["bookmark", "review", "document"]
+    kind: Literal["bookmark", "review", "document", "results"]
     id: str = Field(min_length=1, max_length=200)
     search: bool = False
     search_seq: Optional[Annotated[int, Field(strict=True, ge=1)]] = None
@@ -63,6 +63,8 @@ class ResearchRef(BaseModel):
             raise ValueError("비교할 논문과 검색 결과를 함께 선택해 주세요.")
         if self.paper_indices and len(set(self.paper_indices)) != len(self.paper_indices):
             raise ValueError("같은 논문을 여러 번 선택할 수 없습니다.")
+        if self.kind == "results" and not self.paper_indices:
+            raise ValueError("검색 논문을 한 편 이상 선택해 주세요.")
         if self.search and (self.kind != "document" or self.paper_indices):
             raise ValueError("관련 논문 검색과 자료 비교는 따로 요청해 주세요.")
         return self
@@ -100,6 +102,10 @@ def _resolve_research_ref(
         if (not latest or not anchor or turn_runner._latest_search_block([anchor]) is not latest
                 or max(ref.paper_indices) > len(latest.get("papers") or [])):
             raise HTTPException(status_code=409, detail="최근 검색 결과에서 비교할 논문을 다시 선택해 주세요.")
+        if ref.kind == "results":
+            if anchor["id"] != ref_id or not _thread_marker(turns):
+                raise HTTPException(409, "이 연구 대화의 최근 검색에서 논문을 다시 선택해 주세요.")
+            return source
     if ref.kind == "bookmark":
         from routers.bookmarks import _get_owned
 
@@ -131,6 +137,12 @@ def _stored_research_ref(turn: Dict[str, Any]) -> Optional[ResearchRef]:
                 return ResearchRef.model_validate(block)
             except ValueError as exc:
                 raise HTTPException(status_code=409, detail="저장된 자료를 다시 선택해 주세요.") from exc
+    return None
+
+
+def _thread_marker(turns: list[dict]) -> dict | None:
+    if turns and turns[0]["role"] == "user":
+        return next((b for b in turns[0]["blocks"] if b.get("type") == "project_thread"), None)
     return None
 
 
@@ -232,10 +244,19 @@ async def run_turn(
             blocks_so_far.append(event["block"])
         queue.put_nowait(event)
 
+    marker = _thread_marker(turns)
+    # Only the first question (including its retries) uses the explicit entry mode.
+    mode = (marker["mode"] if last_user == 0 else "auto") if marker else None
+    if marker and mode == "auto" and not resolved_ref:
+        from .project_dialogue import requests_measurement
+
+        if requests_measurement(turns[last_user]["content"]):
+            resolved_ref = {"kind": "project_measurement", "id": marker["project_id"]}
     task = asyncio.create_task(
         turn_runner.run_turn(
             db, conversation_id, turn_id, principal, history, emit,
-            research_ref=resolved_ref, private=_uses_document(turns), fast_mode=body.fast_mode,
+            research_ref=resolved_ref, private=bool(marker) or _uses_document(turns), fast_mode=body.fast_mode,
+            **({"project_mode": mode} if mode else {}),
         )
     )
     active = _RunningTurn(turn_id, task, queue, text, blocks_so_far)
@@ -329,7 +350,14 @@ async def get_conversation(
 ):
     """Return one conversation with its ordered turns."""
     conv = _owned(conversation_id, principal)
+    link = {}
+    if (marker := _thread_marker(conv["turns"])) and not conv["archived"]:
+        pid = marker["project_id"]
+        project = _get_conversation_db().owned_project(pid, principal.username, principal.account_incarnation)
+        if project and {"kind": "history", "id": conversation_id} in project.get("entries", []):
+            link["project"] = {"id": pid, "name": project["name"], "revision": project["revision"]}
     return {
+        **link,
         "id": conv["id"],
         "title": conv["title"],
         "created_at": conv["created_at"],

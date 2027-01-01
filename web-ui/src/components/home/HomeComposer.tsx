@@ -45,7 +45,7 @@ interface HomeComposerProps {
   goneDocument?: string;
 }
 
-const SOURCE_LABEL: Record<ResearchSource['kind'], string> = { review: '딥리뷰', bookmark: '저장 자료', document: '내 PDF' };
+const SOURCE_LABEL: Record<ResearchSource['kind'], string> = { review: '딥리뷰', bookmark: '저장 자료', document: '내 PDF', results: '검색 논문' };
 const serverDetail = (error: unknown): string | null => {
   const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
   return typeof detail === 'string' ? detail : null;
@@ -63,6 +63,7 @@ const mentionedRanks = (text: string) =>
 function comparison(source: ResearchSource, seq: number | undefined, ranks: number[]): ResearchSource {
   const { kind, id, title } = source;
   if (!seq || !ranks.length) return { kind, id, title };
+  if (kind === 'results') return { kind, id, title: ranks.map(n => n + '번').join(', '), search_seq: seq, paper_indices: ranks };
   return { kind, id, title, search_seq: seq, paper_indices: ranks };
 }
 
@@ -113,6 +114,9 @@ function HomeComposer({
     if (!storageKey) return undefined;
     try {
       const saved = JSON.parse(sessionStorage.getItem(storageKey + ':source') || 'null');
+      if (reply && saved?.kind === 'results' && typeof saved.id === 'string' && typeof saved.title === 'string'
+        && Number.isSafeInteger(saved.search_seq) && Array.isArray(saved.paper_indices)
+        && saved.paper_indices.length && saved.paper_indices.every(Number.isSafeInteger)) return saved;
       if (['bookmark', 'review', 'document'].includes(saved?.kind) && typeof saved.id === 'string'
         && typeof saved.title === 'string') return saved;
     } catch { /* Unavailable or malformed drafts must not select a different record. */ }
@@ -396,7 +400,7 @@ function HomeComposer({
       {reference && stale && (
         <div className="research-source is-offer" role="alert">
           <span>검색 결과가 바뀌었어요. 비교할 논문을 다시 선택해 주세요.</span>
-          <button type="button" onClick={() => setReference(comparison(reference, undefined, []))}>비교 논문 해제</button>
+          <button type="button" onClick={() => setReference(reference.kind === 'results' ? undefined : comparison(reference, undefined, []))}>비교 논문 해제</button>
         </div>
       )}
       {reference && !stale && replyPapers && replySearchSeq && mentions.length > 0 && (
@@ -415,8 +419,9 @@ function HomeComposer({
               <span title={paper?.title}>{paper?.title ?? '최근 검색에 없는 번호예요'}</span>
               {paper && <button type="button" aria-label={`${rank}번 비교${picked ? '에서 제외' : '에 추가'}`}
                 disabled={!picked && chosen.length >= 8}
-                onClick={() => setReference(comparison(reference, replySearchSeq,
-                  picked ? chosen.filter(n => n !== rank) : [...chosen, rank]))}>
+                onClick={() => setReference(reference.kind === 'results' && picked && chosen.length === 1
+                  ? undefined : comparison(reference, replySearchSeq,
+                    picked ? chosen.filter(n => n !== rank) : [...chosen, rank]))}>
                 {picked ? '제외' : '비교에 추가'}
               </button>}
             </div>;

@@ -1,0 +1,33 @@
+.lab-talk { padding: 22px 0; border-bottom: var(--home-line); }
+.lt-heading, .lt-row, .lt-row [role=group], .lab-talk button, .lt-recent a {
+  display: flex; align-items: center; gap: 6px;
+}
+.lt-heading, .lt-row { justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.lab-talk .lt-heading h2 { font-size: 18px; letter-spacing: -.03em; font-weight: 690; }
+.lab-page .lab-talk button { border: 0; background: none; color: var(--ws-body); font: inherit; font-size: 13px; font-weight: 590; min-height: 36px; padding: 4px 11px; border-radius: 7px; }
+.lab-page .lt-heading button { padding-inline: 0; color: var(--ws-accent); }
+.lab-talk form { background: var(--ws-paper); border: 1px solid var(--lab-rule); border-radius: 14px; margin: 11px 0 8px; padding: 14px; box-shadow: var(--lab-shadow); }
+.lab-talk form:focus-within { border-color: var(--ws-accent); box-shadow: 0 0 0 3px var(--ws-wash); }
+.lab-talk textarea { display: block; width: 100%; box-sizing: border-box; resize: vertical; min-height: 64px; color: var(--ws-ink); font: inherit; font-size: 16px; line-height: 1.6; padding: 2px 4px; border: 0; background: transparent; outline: none; }
+.lab-talk textarea::placeholder { color: var(--ws-muted); opacity: 1; }
+.lt-row { margin-top: 9px; }
+.lt-row [role=group] { gap: 2px; flex-wrap: wrap; }
+.lab-page .lt-row [aria-pressed=true] { color: var(--ws-accent); background: var(--ws-wash); font-weight: 680; }
+.lab-page .lt-row [aria-pressed=false]:enabled:hover { background: var(--ws-soft); }
+.lab-page .lab-talk .lt-send { padding: 8px 15px; min-height: 40px; margin-left: auto; color: white; background: var(--ws-brand); }
+.lab-talk button:disabled { opacity: .55; cursor: default; }
+.lab-talk p { font-size: 13px; color: var(--ws-muted); line-height: 1.6; }
+.lab-talk p[role=alert] { margin-top: 6px; color: var(--ws-amber); }
+.lt-recent { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 18px; font-size: 14px; margin-top: 12px; }
+.lt-recent strong { font-weight: 580; color: var(--ws-muted); padding-top: 8px; }
+.lt-recent a { width: fit-content; color: var(--ws-ink); text-decoration: none; min-height: 36px; line-height: 1.45; }
+.lt-recent a:hover, .lab-page .lt-heading button:enabled:hover { text-decoration: underline; }
+.lt-recent svg { color: var(--ws-accent); }
+@media (max-width: 680px) {
+  .lab-talk { padding: 16px 0; }
+  .lab-talk form { padding: 10px; }
+  .lab-page .lab-talk button { padding-inline: 7px; min-height: 44px; }
+  .lab-page .lt-row .lt-send { padding-inline: 10px; min-height: 44px; }
+  .lt-recent { gap: 10px; }
+  .lt-recent a { padding-block: 6px; min-height: 44px; }
+}

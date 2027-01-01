@@ -152,7 +152,7 @@ export interface ResearchRef {
   /** Only present together when comparing with explicitly selected search results. */
   search_seq?: number;
   paper_indices?: number[];
-  kind: 'review' | 'bookmark' | 'document';
+  kind: 'review' | 'bookmark' | 'document' | 'results';
   id: string;
   /** Documents only: search for related papers instead of answering from the text. */
   search?: boolean;
@@ -270,6 +270,7 @@ export interface EvidenceScopeBlock {
 }
 
 export type TurnBlock =
+  | { type: 'project_thread'; project_id: string; mode: 'auto' | 'search' | 'discuss' }
   | EvidenceScopeBlock
   | DocumentRefBlock
   | ReviewRefBlock
@@ -293,6 +294,7 @@ export interface ConversationTurn {
 }
 
 export interface Conversation {
+  project?: { id: string; name: string; revision: number };
   id: string;
   title: string;
   created_at: string;
