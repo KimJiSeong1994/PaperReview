@@ -80,6 +80,16 @@ class Focus:
     phrases: tuple[str, ...]
     terms: frozenset[str]
     direction: str | None
+    bidirectional: bool = False
+    comparison: bool = False
+    recent: bool = False
+    related: bool = False
+
+    @property
+    def directions(self) -> tuple[str, ...]:
+        if self.bidirectional:
+            return ("references", "citing")
+        return (self.direction,) if self.direction else ()
 
     @classmethod
     def parse(cls, query: str):
@@ -91,24 +101,54 @@ class Focus:
             )
         )
         outside = _fold(_QUOTES.sub(" ", query))
+        # Direction cues belong to the request, not quoted titles or keywords.
         passive = re.search(r"\bcited by(?:\s+(?:whom|which|what)\b|\s*\?$)", outside)
         forward = passive or re.search(
-            r"\bciting\b|\b(?:papers|studies|articles|works) (?:that )?cite\b|\bwho cited\b|"
-            r"\bfollow[- ]up (?:studies|papers|research|work)\b|후속 (?:연구|논문)|을 인용한|를 인용한",
+            r"\bciting\b|\b(?:papers|studies|articles|works) (?:that )?cite\b|\bwho cite[ds]\b|"
+            r"\bfollow[- ]?up (?:studies|papers|research|work)\b|후속\s*(?:연구|논문|문헌)|"
+            r"피인용\s*(?:논문|문헌|연구|목록)|[을를]\s*인용(?:한|하는|하고 있는)",
             outside,
         )
-        backward = bool(
+        backward = re.search(
+            r"\b(?:references (?:of|in)|prior work|earlier studies|bibliography of)\b|"
+            r"\b(?:does|do|did) .{1,100}? (?:cite|reference)\b|"
+            r"선행\s*(?:연구|논문|문헌)|참고\s*문헌|[이가]\s*인용(?:한|하는|하고 있는)",
+            outside,
+        ) or (not passive and re.search(r"\bcited by \S", outside))
+        both = bool(forward and backward) or bool(
             re.search(
-                r"\b(?:references of|prior work|earlier studies)\b|선행 (?:연구|논문)|참고문헌|이 인용한|가 인용한",
+                r"(?:선행\s*(?:[·/,]|및|과)\s*후속|후속\s*(?:[·/,]|및|과)\s*선행)\s*(?:연구|논문|문헌)",
                 outside,
             )
         )
-        if not passive and re.search(r"\bcited by \S", outside):
-            backward = True
-        direction = None
-        if bool(forward) != bool(backward):
-            direction = "citing" if forward else "references"
-        return cls(phrases, frozenset(_terms(query)), direction)
+        comparison = re.search(
+            r"비교|대비|차이점|(?:와|과|사이|간) .{0,60}차이|보다.{0,24}(?:좋|낫|나은|우수|높|낮|뛰어)|"
+            r"\b(?:compare\w*|comparison|versus|vs|differ(?:s)? from|difference[s]? between|better than)\b",
+            outside,
+        )
+        recent = re.search(
+            r"최신|최근|동향|올해|\b(?:latest|recent|newest|trends?|(?:last|past) \d+ (?:months?|years?))\b",
+            outside,
+        )
+        related = re.search(r"관련|유사|\b(?:related|similar)\b", outside)
+        direction = (
+            None
+            if both
+            else "citing"
+            if forward
+            else "references"
+            if backward
+            else None
+        )
+        return cls(
+            phrases,
+            frozenset(_terms(query)),
+            direction,
+            both,
+            bool(comparison),
+            bool(recent),
+            bool(related),
+        )
 
     def matches(self, text: str) -> set[str]:
         norm = _fold(text)
@@ -116,8 +156,8 @@ class Focus:
 
     def path_allowed(self, paper: dict) -> bool:
         path = paper.get("graph_path", [])
-        return not self.direction or (
-            len(path) == 1 and path[0]["direction"] == self.direction
+        return not self.directions or (
+            len(path) == 1 and path[0]["direction"] in self.directions
         )
 
     def score(self, text: str) -> tuple[int, int]:
@@ -235,8 +275,12 @@ def review_reasons(query: str, evidence: list[dict]) -> list[str]:
         found = set().union(*(focus.matches(e["excerpt"]) for e in evidence))
         if not set(focus.phrases) <= found:
             reasons.append("missing_phrase")
-    if focus.direction and not evidence:
-        reasons.append("missing_direction")
+    if focus.directions:
+        covered = {
+            edge["direction"] for item in evidence for edge in item.get("path", [])
+        }
+        if not set(focus.directions) <= covered:
+            reasons.append("missing_direction")
     signals = {e.get("signal", "unmarked") for e in evidence}
     for signal in ("negative", "uncertain"):
         if signal in signals:

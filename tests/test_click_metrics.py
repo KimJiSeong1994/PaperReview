@@ -17,6 +17,7 @@ from src.events.migrations import ensure_events_db
 from src.search_eval.click_metrics import (
     build_impressions,
     build_impressions_from_analytics,
+    main,
     score_by_variant,
     score_impressions,
 )
@@ -317,9 +318,9 @@ def test_analytics_click_without_a_matching_search_is_orphaned(analytics_db):
 
 def test_analytics_variants_are_comparable(analytics_db):
     db, insert = analytics_db
-    insert("search", {"search_id": "a", "ranking_variant": "ce_w=0.0"})
+    insert("search", {"search_id": "a", "ranking_variant": "ce_w=0.0", "cache_hit": False})
     insert("paper_select", {"search_id": "a", "rank": 1})
-    insert("search", {"search_id": "b", "ranking_variant": "ce_w=2.0"})
+    insert("search", {"search_id": "b", "ranking_variant": "ce_w=2.0", "cache_hit": False})
     insert("paper_select", {"search_id": "b", "rank": 9})
 
     impressions, _ = build_impressions_from_analytics(db, days=7)
@@ -331,3 +332,40 @@ def test_analytics_variants_are_comparable(analytics_db):
 def test_analytics_missing_db_fails_loudly(tmp_path):
     with pytest.raises(FileNotFoundError):
         build_impressions_from_analytics(tmp_path / "nope.db", days=7)
+
+
+def test_analytics_distinguishes_hits_misses_and_unreported_cache_state(analytics_db, capsys):
+    db, insert = analytics_db
+    for key, extra in (
+        ("fresh", {"cache_hit": False}),
+        ("cached", {"cache_hit": True}),
+        ("absent", {}),
+        ("bad", {"cache_hit": "false"}),
+        ("integer", {"cache_hit": 0}),
+    ):
+        insert("search", {"search_id": key, "ranking_variant": "r1", **extra})
+        insert("paper_select", {"search_id": key, "rank": 3 if key == "fresh" else 1})
+
+    impressions, orphans = build_impressions_from_analytics(db)
+    assert orphans == 0
+    assert {imp.query_hash: imp.cache_hit for imp in impressions} == {
+        "fresh": False, "cached": True, "absent": None, "bad": None, "integer": None,
+    }
+    overall = score_impressions(impressions).to_dict()
+    assert overall["impressions"] == 5
+    assert overall["cache_hits"] == 1 and overall["cache_unknown"] == 3
+    fresh = score_by_variant(impressions)["r1"]
+    assert fresh.impressions == 1 and fresh.mrr_at_k == pytest.approx(1 / 3)
+    assert main(["--db", str(db), "--exclude-cache-hits"]) == 0
+    assert json.loads(capsys.readouterr().out)["impressions"] == 1
+
+
+def test_user_event_missing_cache_status_is_not_a_fresh_ranking(events_db):
+    db, submit, _ = events_db
+    submit(qh="old", minutes_ago=20, cache_hit=None)
+    submit(qh="invalid", minutes_ago=10, cache_hit="false")
+    impressions, _ = build_impressions(db)
+    assert [i.cache_hit for i in impressions] == [None, None]
+    assert score_impressions(impressions).impressions == 2
+    assert score_by_variant(impressions) == {}
+    assert not build_impressions(db, include_cache_hits=False)[0]

@@ -7,6 +7,8 @@ import {
 import { collectionPaper, readingLink } from './home/savedPaper';
 import { useModalDialog } from './home/useModalDialog';
 import { preferredFast } from '../utils/searchPreference';
+import { LearningSettings } from './SearchFeedback';
+import { readLearning, type Learning } from '../api/searchFeedback';
 import { FollowUp, useSearchMode } from '../hooks/useSearchMode';
 import './GraphResearch.css';
 import './AdaptiveSearch.css';
@@ -47,16 +49,16 @@ function currentOwner() {
 
 export function GraphResearchProvider({ active, children }: { active: boolean; children: ReactNode }) {
   const owner = useSyncExternalStore(watchOwner, currentOwner, () => '');
-  const [access, setAccess] = useState<{ owner: string; adaptive: boolean; fast: boolean } | null>(null);
+  const [access, setAccess] = useState<{ owner: string; manual: boolean; adaptive: boolean; fast: boolean; learning?: Learning } | null>(null);
   if (access && (!active || access.owner !== owner)) setAccess(null);
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void graphSupport(signal).catch(() => null).then(support => {
-      if (!signal.aborted && support) {
-        setAccess({ owner, adaptive: support === 'adaptive', fast: preferredFast(owner) });
-      }
+    void graphSupport(signal).catch(() => null).then(async support => {
+      if (!support || signal.aborted) return;
+      const learning = support.learning ? await readLearning(signal).catch(() => undefined) : undefined;
+      if (!signal.aborted) setAccess({ owner, manual: support.manual, adaptive: support.adaptive, fast: support.adaptive && preferredFast(owner), learning });
     });
     return () => controller.abort();
   }, [active, owner]);
@@ -65,8 +67,17 @@ export function GraphResearchProvider({ active, children }: { active: boolean; c
     try { sessionStorage.setItem('jh.quickSearch:' + owner, fast ? '1' : '0'); } catch { /* In-memory only. */ }
     setAccess(previous => previous && previous.owner === owner ? { ...previous, fast } : previous);
   }
-  return <Available.Provider value={allowed}>
-    <FollowUp.Provider value={allowed && access.adaptive ? { owner, fast: access.fast, change } : null}>
+  function update(learning: Learning) {
+    setAccess(previous => previous && previous.owner === owner ? { ...previous, learning } : previous);
+  }
+  function setPreference(grant: string, preferred: Learning['preferred']) {
+    setAccess(previous => previous?.owner === owner && previous.learning?.grant === grant
+      ? { ...previous, learning: { ...previous.learning, preferred } } : previous);
+  }
+  return <Available.Provider value={allowed && access.manual}>
+    <FollowUp.Provider value={allowed ? {
+      owner, adaptive: access.adaptive, fast: access.fast, change, learning: access.learning, update, setPreference,
+    } : null}>
       {children}
     </FollowUp.Provider>
   </Available.Provider>;
@@ -75,18 +86,26 @@ export function GraphResearchProvider({ active, children }: { active: boolean; c
 export function SearchMode({ query = '' }: { query?: string }) {
   const mode = useSearchMode();
   const [open, setOpen] = useState(false);
+  const [settings, setSettings] = useState(false);
   if (!mode) return null;
+  if (!mode.adaptive) return <>
+    {mode.learning?.grant && <button className="gr-trigger" type="button" onClick={() => setSettings(true)}>검색 맞춤 설정</button>}
+    {settings && mode.learning && <LearningSettings value={mode.learning} update={mode.update} dismiss={() => setSettings(false)} />}
+  </>;
   return <>
     <select className="ag-mode" aria-label="논문 검색 방식" value={mode.fast ? 'fast' : 'auto'}
       title="자동 탐색은 첫 결과를 집현전 색인과 대조합니다. 외부 심층 탐색은 전송 전에 확인합니다."
       onChange={event => {
-        if (event.target.value === 'deep') setOpen(true);
+        if (event.target.value === 'settings') setSettings(true);
+        else if (event.target.value === 'deep') setOpen(true);
         else mode.change(event.target.value === 'fast');
       }}>
       <option value="auto">자동 탐색</option>
       <option value="fast">빠른 검색</option>
       <option value="deep">심층 탐색…</option>
+      {(mode.learning?.available || mode.learning?.grant) && <option value="settings">맞춤 설정…</option>}
     </select>
+    {settings && mode.learning && <LearningSettings value={mode.learning} update={mode.update} dismiss={() => setSettings(false)} />}
     {open && <QuestionDialog query={query} dismiss={() => setOpen(false)} />}
   </>;
 }

@@ -58,7 +58,7 @@ class Impression:
     query_hash: str
     at: datetime
     results_count: int
-    cache_hit: bool
+    cache_hit: bool | None
     ranking_variant: str
     ranked_clicks: list[int] = field(default_factory=list)
     unranked_clicks: int = 0
@@ -85,12 +85,16 @@ class ClickMetrics:
     mean_best_rank: float
     rank_histogram: dict[int, int]
     k: int
+    cache_hits: int
+    cache_unknown: int
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "version": "click-metrics-v1",
             "k": self.k,
             "impressions": self.impressions,
+            "cache_hits": self.cache_hits,
+            "cache_unknown": self.cache_unknown,
             "impressions_with_click": self.impressions_with_click,
             "clicks_without_rank": self.clicks_without_rank,
             "orphan_clicks": self.orphan_clicks,
@@ -102,6 +106,11 @@ class ClickMetrics:
             "mean_best_rank": round(self.mean_best_rank, 3),
             "rank_histogram": {str(r): c for r, c in sorted(self.rank_histogram.items())},
         }
+
+
+def _cache_hit(payload: dict[str, Any]) -> bool | None:
+    value = payload.get("cache_hit")
+    return value if isinstance(value, bool) else None
 
 
 def _parse_ts(raw: str) -> datetime | None:
@@ -178,7 +187,7 @@ def build_impressions(
                     query_hash=query_hash,
                     at=at,
                     results_count=int(payload.get("results_count") or 0),
-                    cache_hit=bool(payload.get("cache_hit")),
+                    cache_hit=_cache_hit(payload),
                     ranking_variant=str(payload.get("ranking_variant") or "unknown"),
                 )
             )
@@ -208,7 +217,7 @@ def build_impressions(
 
     impressions = [imp for group in by_key.values() for imp in group]
     if not include_cache_hits:
-        impressions = [imp for imp in impressions if not imp.cache_hit]
+        impressions = [imp for imp in impressions if imp.cache_hit is False]
     impressions.sort(key=lambda imp: imp.at)
     return impressions, orphan_clicks
 
@@ -274,7 +283,7 @@ def build_impressions_from_analytics(
                 query_hash=search_id,
                 at=at,
                 results_count=0,
-                cache_hit=False,
+                cache_hit=_cache_hit(payload),
                 ranking_variant=str(payload.get("ranking_variant") or "unknown"),
             ))
         else:
@@ -360,6 +369,8 @@ def score_impressions(
         mean_best_rank=_ratio(best_rank_sum, best_rank_n),
         rank_histogram=dict(histogram),
         k=k,
+        cache_hits=sum(imp.cache_hit is True for imp in impressions),
+        cache_unknown=sum(imp.cache_hit is None for imp in impressions),
     )
 
 
@@ -368,12 +379,12 @@ def score_by_variant(
 ) -> dict[str, ClickMetrics]:
     """Split metrics by ``ranking_variant`` so two rankers can be compared.
 
-    Cache hits are excluded: their order was produced by whichever variant was
-    live when the entry was written, not the one recorded on the impression.
+    Only confirmed cache misses can be attributed to the current ranker.
+    Overall metrics still include cached and legacy impressions.
     """
     grouped: dict[str, list[Impression]] = defaultdict(list)
     for imp in impressions:
-        if imp.cache_hit:
+        if imp.cache_hit is not False:
             continue
         grouped[imp.ranking_variant].append(imp)
     return {
@@ -400,12 +411,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--exclude-cache-hits",
         action="store_true",
-        help="score only freshly ranked impressions",
+        help="score only confirmed cache misses (exclude unknown cache status)",
     )
     parser.add_argument(
         "--by-variant",
         action="store_true",
-        help="break results down by ranking_variant (always excludes cache hits)",
+        help="break confirmed cache misses down by ranking_variant",
     )
     args = parser.parse_args(argv)
 
@@ -414,11 +425,9 @@ def main(argv: list[str] | None = None) -> int:
             args.db or DEFAULT_ANALYTICS_DB, days=args.days
         )
     else:
-        impressions, orphans = build_impressions(
-            args.db or DEFAULT_EVENTS_DB,
-            days=args.days,
-            include_cache_hits=not args.exclude_cache_hits,
-        )
+        impressions, orphans = build_impressions(args.db or DEFAULT_EVENTS_DB, days=args.days)
+    if args.exclude_cache_hits:
+        impressions = [imp for imp in impressions if imp.cache_hit is False]
     if args.by_variant:
         report = {
             variant: metrics.to_dict()

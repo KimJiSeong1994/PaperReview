@@ -1,4 +1,5 @@
 import { api } from './base';
+import type { LearningContext } from './searchFeedback';
 import type { Paper } from '../types';
 
 export const relations = {
@@ -7,6 +8,7 @@ export const relations = {
 };
 type Relation = keyof typeof relations;
 export interface Followup {
+  attempt?: string;
   reason: string;
   stop_reason: string;
   steps: { action: Relation; status: string; new: number }[];
@@ -37,10 +39,10 @@ function safeLink(link: string) {
 
 export async function fetchFollowup(
   query: string, papers: ReturnType<typeof publicSeeds>, signal: AbortSignal,
-  yearStart?: number | null, yearEnd?: number | null,
+  yearStart?: number | null, yearEnd?: number | null, learning?: LearningContext,
 ) {
   const { data } = await api.post<Followup>('/api/search/graph-followup', {
-    query, papers, year_start: yearStart, year_end: yearEnd,
+    query, papers, year_start: yearStart, year_end: yearEnd, ...(learning && { learning }),
   }, { signal, timeout: 15000 });
   const validRank = (rank: number) => Number.isInteger(rank) && rank >= 1 && rank <= papers.length;
   if (typeof data?.reason !== 'string' || typeof data.stop_reason !== 'string' ||

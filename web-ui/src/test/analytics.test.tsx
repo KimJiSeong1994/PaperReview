@@ -173,6 +173,27 @@ describe('GA4 privacy-safe measurement', () => {
     expect(JSON.stringify(pageViews)).not.toContain('private-token');
   });
 
+  it('keeps an explicit cache hit or miss in the consented first-party search event only', () => {
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response());
+    setAnalyticsConsent('granted');
+    request.mockClear();
+    for (const cacheHit of [true, false, undefined]) {
+      trackSearchEvent('private text', 'success', 5, 'home', { searchId: 'search_fixture', cacheHit });
+    }
+
+    const payloads = request.mock.calls.map(([, init]) => JSON.parse(String(init!.body)).payload);
+    expect(payloads).toHaveLength(3);
+    expect(payloads[0].cache_hit).toBe(true);
+    expect(payloads[1].cache_hit).toBe(false);
+    expect(payloads[2]).not.toHaveProperty('cache_hit');
+    expect(JSON.stringify(payloads)).not.toContain('private text');
+    expect(JSON.stringify(pushedEvents())).not.toContain('cache_hit');
+    setAnalyticsConsent('denied');
+    request.mockClear();
+    trackSearchEvent('private text', 'success', 5, 'home', { searchId: 'search_fixture', cacheHit: true });
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it('sends search event buckets but never sends raw query text', () => {
     setAnalyticsConsent('granted');
 

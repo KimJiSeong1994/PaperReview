@@ -114,6 +114,10 @@ Applies to `web-ui/src/components/GraphResearch.tsx`, `GraphResearch.css` and th
 - Group KCI papers by direct and indirect connections. Keep the direction and DOI matching limits explicit. Show a readable title before machine identifiers, preserve each original directed edge and disclose truncation.
 - Exercise keyboard return, cancellation, request errors, long Korean and English text, results without citations, mixed evidence and dark and light themes with synthetic responses.
 
+### Learning from explicit feedback
+
+Keep feedback optional and off until the account owner enables it in the search mode menu. Explain which interactions are measured, how to clear them, and that the first list and explicit directions stay fixed. Distinguish an additional link from supporting text. Show candidate ratings only for a newly consented search, with clear pressed states, keyboard access and reversible votes. Failure to store feedback must leave search and links usable. Use the existing research dialog and theme tokens.
+
 ### Default search and local follow-up
 
 - In the home and reply composers, offer automatic exploration by default and quick search for the current tab. Deep search is a separate explicit action. Keep the external transfer notice and never prefill a private conversation.

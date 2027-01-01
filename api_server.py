@@ -66,6 +66,7 @@ from routers.indexnow import (
     router as indexnow_router,
     submit_async as indexnow_submit_async,
 )
+from routers.graph_learning import router as graph_learning_router
 from routers.search import (
     start_search_background_workers,
     stop_search_background_workers,
@@ -455,7 +456,10 @@ async def get_api_version() -> VersionResponse:
     """Return server version + capability flags for MCP/agent clients."""
     extra = ["graph_agentic"] if graph_enabled() else []
     if followup_enabled():
-        extra.append("graph_followup")
+        extra.extend(["graph_followup", "graph_learning"])
+    else:
+        # A search shutdown must not remove the account's withdrawal control.
+        extra.append("graph_learning_settings")
     return VersionResponse(version=_API_VERSION, capabilities=_API_CAPABILITIES + extra)
 
 
@@ -486,6 +490,7 @@ async def health_check():
 app.include_router(auth_router)
 app.include_router(analytics_router)
 app.include_router(search_router)
+app.include_router(graph_learning_router)
 app.include_router(papers_router)
 app.include_router(reviews_router)
 app.include_router(bookmarks_router)
