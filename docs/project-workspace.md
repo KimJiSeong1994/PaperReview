@@ -25,6 +25,28 @@
 
 선택적 `experiment` 필드에는 후보, 지표, 단위, 방향, 개선 폭, 반복 수, 회차별 두 입력값과 출처 키 0개 또는 2개를 저장한다. 측정값은 십진 문자열로 보내고 빈칸은 빈 문자열로 보낸다. 판정값은 저장하지 않는다. 연결된 두 근거를 함께 인용한 판단에는 당시 설계와 측정값이 복사된다. 수동 계획에는 출처가 필요 없다. 구버전 쓰기 요청에서 필드를 생략하면 현재 실험을 유지하며 삭제된 근거의 연결은 해제한다. 명시적인 `null`은 현재 실험만 지운다. 과거 판단은 바꾸지 않는다.
 
+## 연구 에이전트
+
+**근거 노트 → 에이전트 검토**에서 기준·후보를 고르고 질문을 입력한다. 기본 검토는 두 근거의 현재 원문을 다시 확인한 뒤 서버의 비교 규칙으로 처리한다. 같은 원문 표의 다른 두 행은 직접 비교할 조건이 부족해도 조건을 통일하는 실험을 제안할 수 있다. 이때 지표·단위·방향·개선 폭을 비워 두고 연구자가 지정하도록 한다. 표 대조가 안 된 자료는 보류 이유만 검토할 수 있다.
+
+AI 검토는 기본으로 꺼져 있다. 켜면 사용할 수 있는 두 행의 표 이름, 행·열 이름, 조건, 비교 상태와 연구 질문을 기존 대화 모델로 전송한다. 계획 외의 노트·측정값·첨부 파일은 전송하지 않는다. 모델 응답의 형식과 두 인용 번호를 검사하고 실패 시 규칙 검토로 돌아간다. 응답의 사실성은 연구자가 확인한다. 모델에는 목표 판정·저장·실행 권한이 없다.
+
+**에이전트 → 파일 재평가**에서 정답과 예측을 각각 CSV 또는 JSON 배열로 올린다. 각 파일은 UTF-8로 최대 1 MiB, 5,000행까지 허용한다. 첫 번째 행은 CSV 열 이름이다. JSON 배열은 같은 키를 가진 객체로 구성한다. 지연 시간은 숫자나 십진 문자열을 쓰고, 다른 값은 문자열로 쓴다.
+
+| 파일 | 필수 열 | 선택 열 |
+|---|---|---|
+| 정답 | query_id, dataset_version, split, question_type, reference | 없음 |
+| 예측 | query_id, dataset_version, split, baseline, candidate | baseline_ms, candidate_ms를 함께 지정 |
+
+질문 ID는 양쪽에 한 번씩 있어야 하고 데이터 판본·분할이 동일해야 한다. 질문 유형은 최대 20개다. 근거 없는 질문은 Null로 표기한다. 대답 없음은 빈칸 대신 NO_ANSWER처럼 명시적으로 입력한다. 정답과 예측의 양 끝 공백을 제거하고 대소문자를 구분해 정확히 일치하는 비율을 구한다. p95는 두 방법별 지연 시간을 정렬해 95%에 해당하는 순번을 올림한 값이다. 예상 제한 조건에 명백한 위반이 있으면 미달로, 위반이 확인되지 않았지만 Null 유형이나 지연 시간 또는 유효한 기준 지연이 없으면 판정 대기로 표시한다. 제출한 자료의 완전성이나 실서비스 지연을 독립적으로 증명하지 않는다.
+
+### 저장 경계와 운영 검사
+
+- 서버 기능 이름은 `research_agent`다. `GET /api/me/research-projects/{id}/workspace/agent`는 해당 소유자의 제안과 승인 상태를 반환한다. 같은 경로의 `POST /review`와 `POST /replay`는 현재 근거표 리비전에 묶인 별도 제안을 만든다. 대기 제안은 최대 20개다.
+- `POST /{proposal_id}/approve`는 리비전과 `confirm=true`를 받고 프로젝트·근거표 리비전을 모두 대조한다. 승인과 새 판단은 한 트랜잭션으로 저장한다. 설계 승인 시 기존 측정값을 덮어쓰지 않는다. 재평가 승인 시 당시 방법과 집계만 별도 판단에 보존한다. 반려는 `POST /{proposal_id}/reject`로 처리한다. 최근 반려 20건을 보관한다.
+- `research_proposals` 테이블은 프로젝트 삭제를 따른다. 검토 기록에는 질문과 조건, 계획, 대조 수치, 위치가 포함된다. 재평가 기록에는 방법명과 유형별 집계, 판본, 분할, 기준, 원본 파일의 SHA-256이 포함된다. 원본 파일·정답·개별 예측을 저장하지 않는다.
+- 자동 코드 실행과 자율적인 후보 반복은 제공하지 않는다. 이전 버전으로 복귀할 때는 기능 플래그와 라우터를 함께 복귀시키고 추가 테이블은 보존한다.
+
 ## 운영 확인
 
 - SQLite에 `project_workspaces` 테이블이 추가된다. 기존 프로젝트 테이블과 내용은 수정하지 않는다. 프로젝트 삭제와 계정 삭제 시 연결한 근거표가 함께 삭제된다. 이전 버전으로 롤백하면 신규 화면이 숨겨지고 별도 테이블은 남는다.
@@ -36,8 +58,8 @@
 ## 회귀 검사
 
 ```sh
-python -m pytest -q tests/test_project_workspace.py tests/test_project_evidence.py tests/test_research_projects.py tests/test_documents.py tests/test_admin_growth.py
-npm --prefix web-ui test -- src/test/ProjectWorkspace.test.tsx src/test/EvidenceMatrix.test.tsx src/test/projectEvidence.test.ts src/test/experimentMath.test.ts src/test/ResearchWorkspace.test.tsx
+python -m pytest -q tests/test_research_agent.py tests/test_research_replay.py tests/test_research_comparison.py tests/test_project_workspace.py tests/test_project_evidence.py tests/test_research_projects.py tests/test_documents.py tests/test_admin_growth.py
+npm --prefix web-ui test -- src/test/agentComparison.test.ts src/test/ProjectWorkspace.test.tsx src/test/EvidenceMatrix.test.tsx src/test/projectEvidence.test.ts src/test/experimentMath.test.ts src/test/ResearchWorkspace.test.tsx
 npm --prefix web-ui run build
 ```
 

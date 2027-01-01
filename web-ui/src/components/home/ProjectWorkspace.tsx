@@ -13,6 +13,7 @@ import { Icon } from './HomeRow';
 import { Mark, OpenBook } from './EvidenceArt';
 import WorkspaceDocuments from './WorkspaceDocuments';
 import WorkspaceSources, { CardExcerpt, type Material } from './WorkspaceSources';
+import ResearchAgent from './ResearchAgent';
 import NumericComparison from './NumericComparison';
 import ExperimentEditor, { HistoricExperiment, PlanEvidence } from './ExperimentEditor';
 import { experimentLines } from '../../utils/experimentPlan';
@@ -20,7 +21,7 @@ import { inputError } from '../../utils/experimentMath';
 import './ProjectWorkspace.css';
 import './ExperimentEditor.css';
 
-const tabs = ['자료와 질문', '근거 노트', '실험과 판단'] as const;
+const tabs = ['자료와 질문', '근거 노트', '실험과 판단', '에이전트'] as const;
 const fields = Object.keys(planFields) as (keyof ExperimentPlan)[];
 type DecisionStatus = EvidenceDecision['status'];
 type Props = { project: Project; linked: Material[]; close: () => void };
@@ -49,13 +50,13 @@ function decisionHistory(book: Notebook, cols: EvidenceCard[]): string {
   return parts.join('\n') + '\n';
 }
 
-function PlanPanel({ book, selected, edit, status, setStatus, text, setText, revisit }: {
+function PlanPanel({ book, selected, edit, status, setStatus, text, setText, revisit, replay }: {
   book: Notebook; selected: EvidenceCard[]; edit: (next: Notebook) => void;
   status: DecisionStatus; setStatus: (v: DecisionStatus) => void; text: string;
-  setText: (v: string) => void; revisit: (keys: string[]) => void;
+  setText: (v: string) => void; replay: () => void; revisit: (keys: string[]) => void;
 }) {
   return <section className="ew-split ew-plan">
-    <ExperimentEditor book={book} edit={edit}>
+    <ExperimentEditor book={book} edit={edit} replay={replay}>
       <div className="ew-decision">
         <div className="ew-row">
           <h3 className="ew-title">새 판단 기록</h3>
@@ -109,6 +110,9 @@ function NotebookEditor({ project, linked, close, initial, documents, docsFailed
   initial: Notebook; documents: StoredDocument[]; docsFailed: boolean; reload: () => void;
 }) {
   const [uploading, setUploading] = useState(false);
+  const [agentStart, setAgentStart] = useState<'review' | 'replay'>('review');
+  const [agentBusy, setAgentBusy] = useState(false);
+  const [agentBar, setAgentBar] = useState<HTMLDivElement | null>(null);
   const [available, setAvailable] = useState(documents);
   const [book, setBook] = useState(initial);
   const [saved, setSaved] = useState(initial);
@@ -133,7 +137,8 @@ function NotebookEditor({ project, linked, close, initial, documents, docsFailed
     || (text.trim() && unavailable && '만료된 근거를 선택 해제해 주세요.')
     || (text.trim() && incompletePair && '실험에 연결된 두 근거를 선택하거나 실험과 판단에서 연결을 해제하세요.');
 
-  function go(next: number) {
+  function go(next: number, start: 'review' | 'replay' = 'review') {
+    if (next === 3) setAgentStart(start);
     setTab(next);
     if (scroll.current) scroll.current.scrollTop = 0;
   }
@@ -171,7 +176,7 @@ function NotebookEditor({ project, linked, close, initial, documents, docsFailed
   }
 
   function leave(action: 'close' | 'reload') {
-    if (saving || uploading) return;
+    if (saving || uploading || agentBusy) return;
     if (dirty) setConfirm(action);
     else if (action === 'close') close();
     else reload();
@@ -181,14 +186,14 @@ function NotebookEditor({ project, linked, close, initial, documents, docsFailed
     if (!modal) return;
     function cancel(event: Event) {
       event.preventDefault();
-      if (uploading || saving) return;
+      if (uploading || saving || agentBusy) return;
       if (confirm) setConfirm(undefined);
       else if (dirty) setConfirm('close');
       else if (!saving) close();
     }
     modal.addEventListener('cancel', cancel);
     return () => modal.removeEventListener('cancel', cancel);
-  }, [close, dirty, confirm, saving, uploading]);
+  }, [close, dirty, confirm, saving, uploading, agentBusy]);
 
   return <>
     <div className="ew-heading">
@@ -197,16 +202,16 @@ function NotebookEditor({ project, linked, close, initial, documents, docsFailed
         <div><h2 id="ew-title">연구 근거표</h2><span title={project.name}>{project.name}</span></div>
       </div>
       <nav className="ew-tabs" aria-label="근거표 작업">
-        {tabs.map((name, i) => <button key={name} type="button" aria-pressed={tab === i}
+        {tabs.map((name, i) => <button key={name} type="button" aria-pressed={tab === i} disabled={agentBusy}
           onClick={() => go(i)}>
-          {i === 0 ? <Icon name="search" /> : <Mark name={i === 1 ? 'notebook' : 'flask'} />}
+          {i === 0 ? <Icon name="search" /> : <Mark name={i === 1 ? 'notebook' : i === 2 ? 'flask' : 'spark'} />}
           {name}{i === 1 && !!book.cards.length && <span className="ew-tab-count">{book.cards.length}</span>}
         </button>)}
       </nav>
-      <button className="ew-icon ew-close" type="button" aria-label="근거표 닫기" disabled={saving || uploading} onClick={() => leave('close')}><Mark name="close" size={22} /></button>
+      <button className="ew-icon ew-close" type="button" aria-label="근거표 닫기" disabled={agentBusy || saving || uploading} onClick={() => leave('close')}><Mark name="close" size={22} /></button>
     </div>
     <div className="ew-body" ref={scroll}>
-      <fieldset disabled={saving || !!confirm || uploading}>
+      <fieldset disabled={agentBusy || saving || !!confirm || uploading}>
         <section className="ew-gather" hidden={tab !== 0}>
           <WorkspaceSources projectId={project.id} initialQuestion={project.questions} materials={materials}
             cards={book.cards} add={add} compare={() => go(1)}>
@@ -276,7 +281,7 @@ function NotebookEditor({ project, linked, close, initial, documents, docsFailed
             }}>근거 선택 · {selected.length} / 4 <Mark name="down" size={15} /></button>
             {selected.length >= 2 && selected.some(c => c.passage?.type === 'table_cell') &&
               <NumericComparison book={book} selected={selected} hasDecision={!!text.trim()}
-              edit={edit} design={() => go(2)} />}
+                edit={edit} design={() => go(2)} review={() => go(3)} />}
             <EvidenceMatrix cards={selected} />
             <div className="ew-actions ew-export">
               <label className="ew-check"><input type="checkbox" checked={notes} onChange={e => setNotes(e.target.checked)} />메모 포함</label>
@@ -286,11 +291,16 @@ function NotebookEditor({ project, linked, close, initial, documents, docsFailed
             <p className="ew-caption">발췌 원문이 포함됩니다. 공유 전 개인 자료를 확인하세요.</p>
           </div>
         </section>)}
+        {tab === 3 && <ResearchAgent start={agentStart} id={project.id} book={book} question={project.questions || project.goal}
+          dirty={dirty} go={go} onBusy={setAgentBusy} bar={agentBar} updated={(next, notice) => {
+            setBook(next); setSaved(next); setFeedback(notice); setError('');
+          }} />}
         {tab === 2 && <PlanPanel book={book} selected={selected} edit={edit} status={status}
           setStatus={setStatus} text={text} setText={setText}
-          revisit={keys => { edit({ ...book, comparison: keys }); go(1); }} />}
+          replay={() => go(3, 'replay')} revisit={keys => { edit({ ...book, comparison: keys }); go(1); }} />}
       </fieldset>
     </div>
+    {tab === 3 && !dirty && !confirm ? <div className="ew-footer ra-bar" ref={setAgentBar} /> :
     <div className="ew-footer">
       {confirm ? <div role="alert" className="ew-actions">
         <span>저장하지 않은 변경 사항이 있습니다.</span>
@@ -301,12 +311,12 @@ function NotebookEditor({ project, linked, close, initial, documents, docsFailed
           {dirty ? <i /> : <Mark name={feedback ? 'check' : 'lock'} size={15} />}
           {feedback || (dirty ? '저장하지 않은 변경 사항' : '내 프로젝트에만 표시')}</span>}
           {problem && <span role="alert">{problem}</span>}</div>
-        <button className="ew-reload" type="button" title="다시 불러오기" aria-label="다시 불러오기" disabled={saving || uploading} onClick={() => leave('reload')}><Mark name="refresh" size={16} /><span>다시 불러오기</span></button>
-        <button type="button" className="ew-primary" disabled={saving || uploading || !dirty || !!problem} onClick={save}>
+        <button className="ew-reload" type="button" title="다시 불러오기" aria-label="다시 불러오기" disabled={agentBusy || saving || uploading} onClick={() => leave('reload')}><Mark name="refresh" size={16} /><span>다시 불러오기</span></button>
+        <button type="button" className="ew-primary" disabled={agentBusy || saving || uploading || !dirty || !!problem} onClick={save}>
           <Mark name="check" size={17} />{saving ? '저장 중…' : text.trim() ? '판단 추가 및 저장' : '근거표 저장'}
         </button>
       </>}
-    </div>
+    </div>}
   </>;
 }
 
