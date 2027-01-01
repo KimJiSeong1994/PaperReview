@@ -15,6 +15,7 @@ import './HomeWorkspace.css';
 import './ResearchLibrary.css';
 import { ProjectDialog, ProjectOverview, ProjectMap } from './ResearchProjects';
 import { useProjects } from './useProjects';
+import ResearchLab from './ResearchLab';
 
 const titles = { history: '이전 대화', saved: '저장한 논문', reviews: '딥리뷰' };
 const empty = {
@@ -70,10 +71,13 @@ export default function ResearchLibrary() {
   const location = useLocation();
   const context = location.state as LibraryContext | null;
   const projectId = context?.projectId;
-  const projects = useProjects(projectId);
+  const isLab = current === 'lab';
+  const projects = useProjects(projectId, isLab);
   const [extended, setExtended] = useState(Boolean(context?.full));
   const full = Boolean(projectId || extended);
-  const sources = useResearchLibrary(full);
+  // The lab uses only explicitly linked papers and reviews. Older conversations
+  // are needed when managing project links, not for opening a research tool.
+  const sources = useResearchLibrary(isLab || full, isLab && !projects.picker);
   const { history, saved, reviews } = sources;
   const owner = (() => { try { return localStorage.getItem('username') ?? ''; } catch { return ''; } })();
   const searchKey = location.key;
@@ -183,6 +187,21 @@ export default function ResearchLibrary() {
         ? item.progress : item.num_papers ? `논문 ${item.num_papers}편` : '',
     })),
   };
+  const sidebar = <HomeSidebar onNew={() => navigate('/')} onAsk={researchDraft => navigate('/', { state: { researchDraft } })}
+        conversationList={recent} reviewSessions={sessions} />;
+  if (isLab) {
+    const failed = categories.filter(key => sources[key].status === 'error');
+    return <div className="home-shell">
+      {sidebar}
+      <ResearchLab projects={projects} items={entries} loading={categories.some(key => sources[key].status === 'loading')}
+        incomplete={!!failed.length} retry={() => failed.forEach(key => sources[key].reload())}
+        select={id => {
+          projects.setPicker(false);
+          navigate('/mypage?library=lab', { replace: true, state: { projectId: id } });
+        }} />
+    </div>;
+  }
+
   const lists: Record<Category, Entry[]> = { history: [], saved: [], reviews: [] };
   function inScope(key: Category, id: string) {
     if (!scoped) return !projectId || projectEntries.has(key + ':' + id);
@@ -509,8 +528,7 @@ export default function ResearchLibrary() {
   const showReviewTools = !allResults && view === 'reviews' && reviews.data;
   return (
     <div className="home-shell">
-      <HomeSidebar onNew={() => navigate('/')} onAsk={researchDraft => navigate('/', { state: { researchDraft } })}
-        conversationList={recent} reviewSessions={sessions} />
+      {sidebar}
       <main id="main" ref={main} tabIndex={-1} className="ws-library">
         <div className="ws-library-inner">
           <header className="ws-library-head">

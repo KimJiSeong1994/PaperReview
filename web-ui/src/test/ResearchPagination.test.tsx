@@ -26,6 +26,21 @@ beforeEach(() => {
 });
 
 describe('research library pagination', () => {
+  it('defers older conversations until project management opens in the lab', async () => {
+    vi.mocked(fetchMyConversations).mockImplementation(async (_limit, _signal, _links, offset = 0) =>
+      offset ? [thread(100)] : Array.from({ length: 100 }, (_, i) => thread(i)));
+    vi.mocked(fetchMyReviewSessions).mockImplementation(async (_limit, _signal, offset = 0) => ({
+      sessions: offset ? [review(1)] : [review(0)], total: 2,
+    }));
+    const { result, rerender } = renderHook((recent: boolean) => useResearchLibrary(true, recent), { initialProps: true });
+    await waitFor(() => expect(result.current.reviews.data?.sessions).toHaveLength(2));
+    expect(result.current.history.data).toHaveLength(100);
+    expect(fetchMyConversations).toHaveBeenCalledTimes(1);
+    rerender(false);
+    await waitFor(() => expect(result.current.history.data).toHaveLength(101));
+    expect(fetchMyReviewSessions).toHaveBeenCalledTimes(2);
+  });
+
   it('advances by raw conversation page length across a duplicate boundary', async () => {
     vi.mocked(fetchMyConversations).mockImplementation(async (_limit, _signal, _links, offset = 0) => {
       if (offset === 0) return Array.from({ length: 100 }, (_, id) => thread(id));
