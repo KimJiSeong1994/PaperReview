@@ -101,7 +101,8 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
   const location = useLocation();
   const { isAuthenticated, userRole, showLoginModal, setShowLoginModal, login, logout,
     verificationError, retryVerification, sessionExpired } = useAuth();
-  const isLibrary = location.pathname.replace(/\/$/, '') === '/mypage' && new URLSearchParams(location.search).has('library');
+  const library = location.pathname.replace(/\/$/, '') === '/mypage' ? new URLSearchParams(location.search).get('library') : null;
+  const isLibrary = library !== null;
   const isKoreanIntroduce = location.pathname === '/ko/introduce' || location.pathname === '/ko/introduce/';
   const isIntroduceRoute = isKoreanIntroduce || location.pathname === '/introduce' || location.pathname === '/introduce/';
   // The site is Korean-first everywhere except the separately-indexed English
@@ -285,7 +286,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
           element={
             isAuthenticated ? (
               <>
-                {isLibrary && <PrivateHead title="내 연구" />}
+                {isLibrary && <PrivateHead title={library === 'lab' ? 'AI 연구실' : '내 연구'} />}
                 <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
                   {isLibrary ? <ResearchLibrary /> : <MyPage />}
                 </Suspense>

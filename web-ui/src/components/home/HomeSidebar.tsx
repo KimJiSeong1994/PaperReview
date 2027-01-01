@@ -79,7 +79,7 @@ function HomeSidebar({
   ownCourses,
 }: HomeSidebarProps) {
   const { isAuthenticated, userRole, setShowLoginModal, logout } = useAuth();
-  const { pathname, search } = useLocation();
+  const { pathname, search, state } = useLocation();
   const library = pathname.replace(/\/$/, '') === '/mypage' ? new URLSearchParams(search).get('library') : null;
   const username = readUsername();
   const [fetchedThreads, setConversations] = useState<ConversationSummary[]>([]);
@@ -226,8 +226,12 @@ function HomeSidebar({
         {/* History scrolls between the fixed 새 연구 시작 button and the pinned account footer. */}
         <div className="home-sidebar-scroll">
           <div className="ws-links">
+            <Link to="/mypage?library=lab" state={library && state?.projectId ? { projectId: state.projectId } : undefined}
+              aria-current={library === 'lab' ? 'page' : undefined} onClick={() => setDrawerOpen(false)}>
+              <Icon name="lab" />AI 연구실
+            </Link>
             {isAuthenticated && <>
-              <Link to="/mypage?library=history" aria-current={library && library !== 'saved' ? 'page' : undefined} onClick={() => setDrawerOpen(false)}><Icon name="library" />내 연구</Link>
+              <Link to="/mypage?library=history" aria-current={library && library !== 'saved' && library !== 'lab' ? 'page' : undefined} onClick={() => setDrawerOpen(false)}><Icon name="library" />내 연구</Link>
               <Link to="/mypage?library=saved" aria-current={library === 'saved' ? 'page' : undefined} onClick={() => setDrawerOpen(false)}><Icon name="bookmark" />저장한 논문</Link>
               <Link to="/curriculum" aria-current={pathname.startsWith('/curriculum') ? 'page' : undefined} onClick={() => setDrawerOpen(false)}><Icon name="course" />커리큘럼</Link>
             </>}

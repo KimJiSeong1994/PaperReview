@@ -11,10 +11,9 @@ import { contextFields, projectFields as fields, projectMarkdown, saveProjectMar
 import './ResearchProjects.css';
 import { useModalDialog } from './useModalDialog';
 import ProjectWorkspace from './ProjectWorkspace';
+import { projectSources, type ProjectItems } from './projectSources';
 
-export type ProjectItems = Record<Category, {
-  id: string; title: string; at?: string; status?: string; reportAvailable?: boolean;
-}[]>;
+export type { ProjectItems } from './projectSources';
 const titles = { history: '대화', saved: '저장 자료', reviews: '딥리뷰' };
 const blank: ProjectBody = { name: '', goal: '', findings: '', conflicts: '', questions: '', entries: [] };
 const keyOf = (entry: ProjectLink) => entry.kind + ':' + entry.id;
@@ -52,6 +51,7 @@ function clearDraft(project?: Project) {
 }
 
 interface Props {
+  create?: boolean;
   state: ReturnType<typeof useProjects>;
   items: ProjectItems;
   onSelect: (id?: string, target?: Category) => void;
@@ -59,11 +59,12 @@ interface Props {
   incomplete: boolean;
 }
 
-export function ProjectDialog({ state, items, onSelect, loading, incomplete }: Props) {
+export function ProjectDialog({ state, items, onSelect, loading, incomplete, create }: Props) {
   const ref = useModalDialog();
   const { projects, setProjects, setPicker } = state;
   const [editing, setEditing] = useState<Project>();
-  const [form, setForm] = useState<ProjectBody | null>(null);
+  const [initialDraft] = useState(() => create ? readDraft() : null);
+  const [form, setForm] = useState<ProjectBody | null>(create ? initialDraft?.body ?? blank : null);
   const [search, setSearch] = useState('');
   const [kind, setKind] = useState<Category>('history');
   const [busy, setBusy] = useState(false);
@@ -71,8 +72,8 @@ export function ProjectDialog({ state, items, onSelect, loading, incomplete }: P
   const [conflict, setConflict] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [leaving, setLeaving] = useState<'close' | 'list'>();
-  const [restored, setRestored] = useState(false);
-  const [stored, setStored] = useState(false);
+  const [restored, setRestored] = useState(!!initialDraft);
+  const [stored, setStored] = useState(!!initialDraft);
   const [baseRevision, setBaseRevision] = useState(0);
   const dirty = form !== null && JSON.stringify(form) !== JSON.stringify(projectBody(editing));
   const prompt = useRef<HTMLDivElement>(null);
@@ -96,7 +97,7 @@ export function ProjectDialog({ state, items, onSelect, loading, incomplete }: P
     if (dirty && !decision) { setLeaving(target); return; }
     if (decision === 'discard') clearDraft(editing);
     setLeaving(undefined);
-    if (target === 'close') setPicker(false);
+    if (target === 'close' || (create && !editing)) setPicker(false);
     else setForm(null);
   }
 
@@ -262,15 +263,7 @@ export function ProjectOverview({ project, items, savedById, incomplete, clear, 
     return () => modal.close?.();
   }, [panel]);
 
-  const available = items?.reviews.filter(item => item.status === '완료' && item.reportAvailable !== false) ?? [];
-  const sources = [
-    ...(items?.saved ?? []).map(({ id, title, at }) => ({ ref: { kind: 'bookmark' as const, id, title }, at })),
-    ...available.map(({ id, title, at }) => ({ ref: { kind: 'review' as const, id, title }, at })),
-  ];
-  // The library includes one-hop related items. The evidence API accepts explicit links only.
-  const direct = sources.map(s => s.ref).filter(ref => project.entries.some(
-    entry => entry.kind === (ref.kind === 'bookmark' ? 'saved' : 'reviews') && entry.id === ref.id,
-  ));
+  const { sources, direct, available } = projectSources(project, items);
   const source = sources.find(({ ref }) => ref.kind + ':' + ref.id === selection)?.ref;
   const missing = Boolean(selection && !source);
   const optional = contextFields.filter(([key]) => project[key].trim());

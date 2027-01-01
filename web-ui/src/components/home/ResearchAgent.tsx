@@ -153,12 +153,14 @@ function ProposalDetail({ proposal, book, bar, busy, resolve, openPlan, logic }:
   </>;
 }
 
+export type AgentPanel = 'review' | 'replay' | 'runs' | 'benchmarks' | 'logic';
+
 export default function ResearchAgent({ start, id, book, question, dirty, onBusy, updated, go, bar }: {
-  start: 'review' | 'replay'; id: string; book: Notebook; bar: HTMLElement | null; question: string; dirty: boolean; onBusy: (busy: boolean) => void;
+  start: AgentPanel; id: string; book: Notebook; bar: HTMLElement | null; question: string; dirty: boolean; onBusy: (busy: boolean) => void;
   updated: (book: Notebook, feedback: string) => void; go: (n: number) => void;
 }) {
   const [proposals, setProposals] = useState<Proposal[]>([]);
-  const [panel, setPanel] = useState<'review' | 'replay' | 'runs' | 'benchmarks' | 'logic' | Proposal>(start);
+  const [panel, setPanel] = useState<AgentPanel | Proposal>(start);
   const [argument, setArgument] = useState<{ item: Benchmark | null; seed: string; criterion?: string }>({ item: null, seed: '' });
   const [transfer, setTransfer] = useState<Transfer | null>(null);
   const [runRail, setRunRail] = useState<HTMLDivElement | null>(null);

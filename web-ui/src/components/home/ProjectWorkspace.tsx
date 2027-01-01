@@ -13,7 +13,7 @@ import { Icon } from './HomeRow';
 import { Mark, OpenBook } from './EvidenceArt';
 import WorkspaceDocuments from './WorkspaceDocuments';
 import WorkspaceSources, { CardExcerpt, type Material } from './WorkspaceSources';
-import ResearchAgent from './ResearchAgent';
+import ResearchAgent, { type AgentPanel } from './ResearchAgent';
 import NumericComparison from './NumericComparison';
 import ExperimentEditor, { HistoricExperiment, PlanEvidence } from './ExperimentEditor';
 import { experimentLines } from '../../utils/experimentPlan';
@@ -26,7 +26,8 @@ import './ExperimentEditor.css';
 const tabs = ['자료와 질문', '근거 노트', '실험과 판단', '에이전트'] as const;
 const fields = Object.keys(planFields) as (keyof ExperimentPlan)[];
 type DecisionStatus = EvidenceDecision['status'];
-type Props = { project: Project; linked: Material[]; close: () => void };
+export type WorkspaceStart = { tab: 0 | 1 } | { tab: 2; claim?: boolean } | { tab: 3; panel: AgentPanel };
+type Props = { start?: WorkspaceStart; project: Project; linked: Material[]; close: () => void };
 
 function download(cards: EvidenceCard[], format: 'md' | 'csv', notes: boolean) {
   const value = exportEvidence(cards, format, notes);
@@ -108,21 +109,21 @@ function PlanPanel({ book, selected, edit, status, setStatus, text, setText, rev
   </section>;
 }
 
-function NotebookEditor({ project, linked, close, initial, documents, docsFailed, reload }: Props & {
+function NotebookEditor({ start, project, linked, close, initial, documents, docsFailed, reload }: Props & {
   initial: Notebook; documents: StoredDocument[]; docsFailed: boolean; reload: () => void;
 }) {
   const [uploading, setUploading] = useState(false);
-  const [agentStart, setAgentStart] = useState<'review' | 'replay'>('review');
+  const [agentStart, setAgentStart] = useState<AgentPanel>(start?.tab === 3 ? start.panel : 'review');
   const [agentBusy, setAgentBusy] = useState(false);
   const [agentBar, setAgentBar] = useState<HTMLDivElement | null>(null);
   const [available, setAvailable] = useState(documents);
   const [book, setBook] = useState(initial);
   const [saved, setSaved] = useState(initial);
-  const [tab, setTab] = useState(initial.cards.length ? 1 : 0);
+  const [tab, setTab] = useState<number>(start?.tab ?? (initial.cards.length ? 1 : 0));
   const [status, setStatus] = useState<DecisionStatus>('proposed');
   const [text, setText] = useState('');
   const [claim, setClaim] = useState(blankClaim);
-  const [claimOpen, setClaimOpen] = useState(false);
+  const [claimOpen, setClaimOpen] = useState(start?.tab === 2 && !!start.claim);
   const [notes, setNotes] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState<'close' | 'reload' | 'claim'>();

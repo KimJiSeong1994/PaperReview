@@ -111,9 +111,9 @@ function useLinkedHistory(full: boolean, bookmarks?: Bookmark[]) {
   return { ...recent, data: match?.rows ?? first, linkStatus, retryLinks };
 }
 
-export function useResearchLibrary(full = false) {
+export function useResearchLibrary(full = false, recentOnly = false) {
   const bookmarks = useSource(saved);
-  const threads = useLinkedHistory(full, bookmarks.data);
+  const threads = useLinkedHistory(full && !recentOnly, recentOnly ? undefined : bookmarks.data);
   async function linkBookmark(bookmarkId: string, conversationId: string | null) {
     await setBookmarkConversation(bookmarkId, conversationId);
     bookmarks.setData(list => list?.map(item => item.id === bookmarkId
