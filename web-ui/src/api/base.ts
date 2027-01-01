@@ -40,7 +40,9 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401 && !error.config?.url?.includes('/api/auth/')) {
+    const sent = error.config?.headers?.Authorization;
+    if (error.response?.status === 401 && !error.config?.url?.includes('/api/auth/')
+        && (!sent || sent === 'Bearer ' + localStorage.getItem('access_token'))) {
       localStorage.removeItem('access_token');
       localStorage.removeItem('username');
       localStorage.removeItem('user_role');

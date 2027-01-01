@@ -61,8 +61,11 @@ export interface Citations {
 export async function graphSupport(signal: AbortSignal) {
   const { data } = await api.get<{ capabilities?: string[] }>('/api/version', { signal, timeout: 5000 });
   const caps = data?.capabilities;
-  if (!Array.isArray(caps) || !caps.includes('graph_agentic')) return null;
-  return caps.includes('graph_followup') ? 'adaptive' as const : 'manual' as const;
+  if (!Array.isArray(caps)) return null;
+  const manual = caps.includes('graph_agentic');
+  const adaptive = manual && caps.includes('graph_followup');
+  const learning = caps.includes('graph_learning_settings') || (adaptive && caps.includes('graph_learning'));
+  return manual || learning ? { manual, adaptive, learning } : null;
 }
 
 function validPath(paper: GraphPaper, trace: GraphStep[]) {

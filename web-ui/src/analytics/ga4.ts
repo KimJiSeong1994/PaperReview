@@ -332,7 +332,10 @@ function trackGA4Event(
   if (!initGA4(options)) return false;
 
   const { win } = getRuntime(options);
-  win?.gtag?.('event', eventName, params);
+  // Ranking diagnostics stay on the first-party ledger.
+  const external = { ...params };
+  delete external.cache_hit;
+  win?.gtag?.('event', eventName, external);
   sendFirstPartyAnalyticsEvent(eventName as AnalyticsEventName, params as AnalyticsEventParams);
   return true;
 }

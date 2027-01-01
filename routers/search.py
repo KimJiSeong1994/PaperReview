@@ -37,6 +37,8 @@ from .deps import (
     query_analyzer,
     search_agent,
 )
+from . import graph_learning
+from src import search_feedback
 from src.events.emit import emit_or_warn
 from src.events.event_types import EventType, UserEvent
 from src.analytics.mcp_context import capture_context
@@ -1893,6 +1895,7 @@ class GraphFollowupPaper(BaseModel, extra="forbid", strict=True):
 class GraphFollowupRequest(BaseModel, extra="forbid", strict=True):
     query: str = Field(min_length=1, max_length=400, pattern=r"\S")
     papers: list[GraphFollowupPaper] = Field(max_length=10)
+    learning: graph_learning.LearningContext | None = None
     year_start: int | None = Field(default=None, ge=1, le=9999)
     year_end: int | None = Field(default=None, ge=1, le=9999)
 
@@ -1914,11 +1917,17 @@ async def graph_followup(
         raise HTTPException(404, "Automatic graph follow-up is disabled")
     from app.SearchAgent.adaptive_graph import adaptive_graph
 
-    deadline = time.monotonic() + 15
+    principal = getattr(request.state, "authenticated_principal", None)
+    started = time.monotonic()
+    receipt = (await graph_learning.optional(principal, search_feedback.begin, payload.learning)
+               if payload.learning else None)
+    # Allow optional accounting to finish within the same wall-clock budget.
+    deadline = started + (14.75 if receipt else 15)
     stop = threading.Event()
     observer = asyncio.create_task(_watch_graph_disconnect(request, stop))
     with _router_admission_lock:
         _router_request_stops.add(stop)
+    outcome = {"stop_reason": "failed"}
     try:
         result = await _run_owned(
             "search_graph",
@@ -1926,10 +1935,15 @@ async def graph_followup(
                 adaptive_graph, payload.query.strip(), [paper.model_dump() for paper in payload.papers],
                 load_graph=_load_graph_cached, stop=stop, deadline=deadline,
                 year_start=payload.year_start, year_end=payload.year_end,
+                **({"preferred_relation": receipt[1]} if receipt and receipt[1] else {}),
             ),
             deadline - time.monotonic(), stop,
         )
+    except asyncio.CancelledError:
+        outcome = {"stop_reason": "cancelled"}
+        raise
     except asyncio.TimeoutError:
+        outcome = {"stop_reason": "deadline"}
         raise HTTPException(504, "Graph follow-up timed out") from None
     except SearchCapacityExceeded as exc:
         raise _search_capacity_unavailable(exc)
@@ -1938,12 +1952,22 @@ async def graph_followup(
         raise HTTPException(503, "Graph follow-up unavailable") from None
     else:
         if stop.is_set() or result.get("stop_reason") == "cancelled":
+            outcome = {"stop_reason": "cancelled"}
             raise HTTPException(499, "Graph follow-up cancelled")
         if time.monotonic() >= deadline or result.get("stop_reason") == "deadline":
+            outcome = {"stop_reason": "deadline"}
             raise HTTPException(504, "Graph follow-up timed out")
-        return result
+        outcome = result
     finally:
         await _finish_graph_request(stop, observer)
+        if receipt:
+            recorded = await graph_learning.optional(
+                principal, search_feedback.complete, receipt[0], outcome,
+                round((time.monotonic() - started) * 1000),
+            )
+    if receipt and recorded:
+        return {**result, "attempt": receipt[0]}
+    return result
 
 
 @router.post("/search/kci-citations")

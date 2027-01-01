@@ -64,3 +64,23 @@
   .ag-row > span { flex: 1; min-width: 8em; }
   .home-composer-row:has(.ag-mode) { flex-wrap: wrap; }
 }
+
+.ag-settings-body { padding: 20px 26px 24px; overflow-y: auto; }
+.ag-settings-body > strong { color: var(--gr-jade); }
+.ag-settings-body > * + *, .ag-settings-body details p { margin-top: 12px; }
+.ag-settings-body > p, .ag-settings-body details p { margin-block: 10px; }
+.ag-settings-body details { padding-block: 5px; border-block: 1px solid var(--gr-line); }
+.ag-settings-body button { min-height: 44px; }
+.ag-settings-body button.ag-revoke { color: var(--danger); }
+.ag-votes { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 7px; }
+.ag-votes button { font-size: 13px; border: 1px solid var(--wov-15); border-radius: 8px; }
+.ag-votes [aria-pressed="true"] { background: var(--ibd-12); border-color: currentColor; }
+.ag-votes [aria-pressed="true"]::before { content: '✓ '; }
+.ag-votes [role="alert"] { color: var(--danger); font-size: 13px; }
+.ag-settings .ag-settings-body .gr-primary {
+  background: var(--indigo-strong);
+  border-color: transparent;
+  color: var(--bg);
+  font-weight: 650;
+  padding-inline: 16px;
+}

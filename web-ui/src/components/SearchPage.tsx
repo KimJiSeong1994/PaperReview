@@ -133,7 +133,7 @@ function SearchPage({ header }: { header?: ReactNode }) {
 
   const [papers, setPapers] = useState<Paper[]>([]);
   const fastSearch = useSearchMode()?.fast ?? preferredFast();
-  const [followup, setFollowup] = useState<{ query: string; yearStart?: number | null; yearEnd?: number | null } | null>(null);
+  const [followup, setFollowup] = useState<{ query: string; cacheHit?: boolean; yearStart?: number | null; yearEnd?: number | null } | null>(null);
   const [selectedPaper, setSelectedPaper] = useState<Paper | null>(null);
   // Set from each search response; sent back with a click so the event can be
   // joined to the search that produced the result.
@@ -705,13 +705,13 @@ function SearchPage({ header }: { header?: ReactNode }) {
       );
 
       const filters = results.metadata?.effective_filters;
-      setFollowup({ query: searchQuery, yearStart: filters?.year_start, yearEnd: filters?.year_end });
+      setFollowup({ query: searchQuery, cacheHit: results.cache_hit, yearStart: filters?.year_start, yearEnd: filters?.year_end });
       setPapers(allPapers);
       setGraphData(null);
       setGraphFailed(false);
       setPublishedRequestId(requestId);
       trackSearchEvent(searchQuery, allPapers.length > 0 ? 'success' : 'empty', allPapers.length, source,
-        { searchId: impressionId, rankingVariant: variant });
+        { searchId: impressionId, rankingVariant: variant, cacheHit: results.cache_hit });
 
       if (allPapers.length > 0) {
         setSelectedPaper(allPapers[0]);

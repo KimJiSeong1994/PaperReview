@@ -158,10 +158,12 @@ def _resolve_paths(override: Optional[Mapping[str, Path]]) -> Dict[str, Any]:
     """
     import routers.deps.user_deletion as _self  # re-read after patching
     from src.analytics.mcp_usage import mcp_analytics_db_path
+    from src.search_feedback import feedback_path
 
     paths: Dict[str, Any] = {
         "events_db": _self.EVENTS_DB_PATH,
         "mcp_analytics_db": mcp_analytics_db_path(),
+        "graph_learning_db": feedback_path(),
         # Same env/default as routers/analytics.py, read per call like the MCP path.
         "analytics_db": Path(os.getenv("ANALYTICS_DB_PATH", "data/analytics.db")),
         "profile_db": _self.PROFILE_DB_PATH,
@@ -652,6 +654,14 @@ def _delete_reserved_user(
     except Exception:
         logger.exception("cascade[events_db] failed for hash_prefix=%s", hp)
         partial_failures.append("events_db")
+
+    try:
+        from src.search_feedback import erase
+
+        erase(account_incarnation, p["graph_learning_db"])
+    except Exception:
+        logger.exception("cascade[graph_learning] failed for hash_prefix=%s", hp)
+        partial_failures.append("graph_learning")
 
     # ── Stage 4: bookmarks ────────────────────────────────────────────
     try:

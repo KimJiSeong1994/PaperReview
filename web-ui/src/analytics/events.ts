@@ -43,6 +43,8 @@ export interface SearchImpression {
   searchId: string;
   /** Ranking variant that ordered the results, echoed by the API. */
   rankingVariant?: string;
+  /** Unknown on legacy or unsuccessful responses. Only confirmed misses qualify for ranker comparisons. */
+  cacheHit?: boolean;
 }
 
 export function trackSearchEvent(
@@ -61,6 +63,7 @@ export function trackSearchEvent(
     source,
     ...(impression?.searchId ? { search_id: impression.searchId } : {}),
     ...(impression?.rankingVariant ? { ranking_variant: impression.rankingVariant } : {}),
+    ...(typeof impression?.cacheHit === 'boolean' ? { cache_hit: impression.cacheHit } : {}),
   });
 }
 
