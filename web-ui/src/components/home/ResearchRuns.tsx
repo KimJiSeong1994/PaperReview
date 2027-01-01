@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Notebook } from '../../api/projectWorkspace';
 import { actOnRun, draftRun, listRuns, type SearchAction, type SearchProgram, type SearchRun } from '../../api/researchAgent';
+import type { Transfer } from './ResearchBenchmarks';
 import { message, readFile } from '../../utils/researchInputs';
 import { Mark } from './EvidenceArt';
 import './ResearchRuns.css';
@@ -47,6 +48,7 @@ function sampleFiles(): Files {
 }
 
 type Props = {
+  measure?: (source: Transfer) => void;
   id: string; book: Notebook; bar: HTMLElement | null; rail: HTMLElement | null; dirty: boolean;
   onBusy: (v: boolean) => void; updated: (b: Notebook, feedback: string) => void; openPlan: () => void;
 };
@@ -198,7 +200,7 @@ function RunSummary({ run }: { run: SearchRun }) {
   </>;
 }
 
-export default function ResearchRuns({ id, book, bar, rail, dirty, onBusy, updated, openPlan }: Props) {
+export default function ResearchRuns({ id, book, bar, rail, dirty, onBusy, updated, openPlan, measure }: Props) {
   const [runs, setRuns] = useState<SearchRun[]>([]);
   const [selection, setSelection] = useState<string>();
   const [pending, setPending] = useState(false);
@@ -325,6 +327,11 @@ export default function ResearchRuns({ id, book, bar, rail, dirty, onBusy, updat
     {run ? <RunSummary key={run.id} run={run} /> : selection === undefined && !fetchError
       ? <p role="status">실행 기록을 불러오고 있습니다…</p>
       : <RunForm book={book} disabled={dirty || pending} submit={submit} />}
+    {run?.status === 'completed' && run.details.best_threshold && measure && <div className="ra-end">
+      <button type="button" className="ew-secondary" disabled={pending || dirty} onClick={() => measure({
+        id: run.id, threshold: run.details.best_threshold!, title: run.details.program.title,
+      })}>새 질문으로 검색 실측<Mark name="next" size={15} /></button>
+    </div>}
     {bar ? createPortal(buttons, bar) : canStop && <div className="ra-end">{buttons}</div>}
   </div>;
 }

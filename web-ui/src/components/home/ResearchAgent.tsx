@@ -1,5 +1,6 @@
 import { message } from '../../utils/researchInputs';
 import ResearchRuns from './ResearchRuns';
+import ResearchBenchmarks, { type Transfer } from './ResearchBenchmarks';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Notebook } from '../../api/projectWorkspace';
@@ -153,7 +154,8 @@ export default function ResearchAgent({ start, id, book, question, dirty, onBusy
   updated: (book: Notebook, feedback: string) => void; go: (n: number) => void;
 }) {
   const [proposals, setProposals] = useState<Proposal[]>([]);
-  const [panel, setPanel] = useState<'review' | 'replay' | 'runs' | Proposal>(start);
+  const [panel, setPanel] = useState<'review' | 'replay' | 'runs' | 'benchmarks' | Proposal>(start);
+  const [transfer, setTransfer] = useState<Transfer | null>(null);
   const [runRail, setRunRail] = useState<HTMLDivElement | null>(null);
   const [error, setError] = useState('');
   const [progress, setProgress] = useState('');
@@ -213,17 +215,17 @@ export default function ResearchAgent({ start, id, book, question, dirty, onBusy
     });
   }
   return <section className="ew-split ra-panel" aria-label="연구 에이전트">
-    {bar && typeof panel === 'string' && panel !== 'runs' && createPortal(<>
+    {bar && typeof panel === 'string' && panel !== 'runs' && panel !== 'benchmarks' && createPortal(<>
       <div className="ew-state"><span role="status"><Mark name="lock" size={15} />검토 기록은 내 프로젝트에만 저장됩니다.</span></div>
       <button className="ew-reload" disabled={!!progress} type="button" aria-label="검토 기록 새로고침"
         onClick={() => { setError(''); setRefresh(n => n + 1); }}><Mark name="refresh" size={16} /><span>기록 새로고침</span></button>
     </>, bar)}
     <aside className="ew-rail">
-      <div className="ra-options">{(['review', 'replay', 'runs'] as const).map(key =>
-        <button type="button" key={key} aria-pressed={panel === key} onClick={() => show(key)}>
-          <Mark name={key === 'review' ? 'spark' : key === 'runs' ? 'flask' : 'grid'} />{key === 'review' ? '설계 제안' : key === 'runs' ? '반복 실험' : '파일 재평가'}
+      <div className="ra-options">{(['review', 'replay', 'runs', 'benchmarks'] as const).map(key =>
+        <button type="button" key={key} aria-pressed={panel === key} onClick={() => { setTransfer(null); show(key); }}>
+          <Mark name={key === 'review' ? 'spark' : key === 'runs' ? 'flask' : key === 'benchmarks' ? 'check' : 'grid'} />{key === 'review' ? '설계 제안' : key === 'runs' ? '반복 실험' : key === 'benchmarks' ? '검색 실측' : '파일 재평가'}
         </button>)}</div>
-      {panel === 'runs' ? <div ref={setRunRail} /> : <details className="ra-history" ref={history} open={window.matchMedia?.('(min-width:821px)').matches ?? true}>
+      {panel === 'runs' || panel === 'benchmarks' ? <div ref={setRunRail} /> : <details className="ra-history" ref={history} open={window.matchMedia?.('(min-width:821px)').matches ?? true}>
         <summary>검토 기록 <span className="ew-total">{proposals.length}</span><Mark name="down" size={16} /></summary>
         {!proposals.length && <p className="ew-caption">제안과 파일 재평가 결과가 여기에 남습니다.</p>}
         {proposals.map(p => <button type="button" key={p.id} aria-pressed={typeof panel !== 'string' && panel.id === p.id}
@@ -235,7 +237,9 @@ export default function ResearchAgent({ start, id, book, question, dirty, onBusy
     </aside>
     <div ref={main} tabIndex={-1} className="ew-main">
       {dirty && <p className="ra-warning">먼저 하단에서 변경한 근거표를 저장하세요. 저장된 내용만 검토합니다.</p>}
-      {panel === 'runs' ? <ResearchRuns id={id} book={book} bar={bar} rail={runRail} dirty={dirty}
+      {panel === 'benchmarks' ? <ResearchBenchmarks id={id} book={book} bar={bar} rail={runRail} dirty={dirty}
+        parent={transfer} onBusy={onBusy} updated={updated} openPlan={() => go(2)} /> :
+        panel === 'runs' ? <ResearchRuns measure={source => { setTransfer(source); show('benchmarks'); }} id={id} book={book} bar={bar} rail={runRail} dirty={dirty}
         onBusy={onBusy} updated={updated} openPlan={() => go(2)} /> :
         panel === 'review' ? <ReviewForm book={book} question={question} blocked={dirty} submit={submit}
         openNotes={() => go(0)} /> : panel === 'replay' ? <ReplayForm book={book} blocked={dirty} submit={submit} /> :

@@ -1,0 +1,30 @@
+.ew-shell .rb-screen .ra-spec { margin: 15px 0; }
+.ew-shell .rb-screen .ra-spec dt { font-size: 13px; }
+.rb-screen .ra-metric, .rb-screen .rb-local, .rb-screen .rb-budget, .rb-screen .rb-next { margin-top: 15px; }
+.ew-shell .rb-screen .rb-local {
+  display: flex; align-items: center; gap: 8px; background: var(--ew-tint); border-radius: 10px;
+  padding: 12px 15px; font-size: 14px; color: var(--ws-body);
+}
+.rb-screen .rb-next, .rb-screen .rb-budget {
+  border-left: 3px solid var(--ws-accent); padding: 15px 18px; background: var(--ew-tint); border-radius: 10px;
+}
+.ew-shell .rb-screen .rb-budget { border-color: var(--ws-amber); }
+.rb-screen .rb-budget .ew-check { font-size: 14px; white-space: normal; }
+.ew-shell .rb-screen .rb-next .ew-row { color: var(--ws-accent); margin-bottom: 6px; }
+.rb-screen progress { margin-top: 16px; width: 100%; height: 8px; border: 0; accent-color: var(--ws-accent); }
+.ew-shell .rb-screen .rb-explain { margin: 12px 0; }
+.ew-shell .rb-screen .rb-explain p { font-size: 14px; color: var(--ws-body); }
+.rb-screen .rb-table tr > * { white-space: nowrap; }
+.rb-screen .rb-table tbody tr:first-child { font-weight: 480; background: transparent; }
+.rb-screen .rb-table tbody tr:last-child { background: var(--ew-tint); }
+@media(max-width:820px) {
+  .ew-shell .ra-panel .ew-rail .ra-options { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}
+@media(max-width:560px) {
+  .ew-shell .ra-panel .ra-options button svg { display: none; }
+  .ew-shell .rb-screen .rb-next, .ew-shell .rb-screen .rb-budget { padding: 12px; }
+  .rb-screen .rb-table tr > * { white-space: normal; }
+}
+@media(max-width:365px) {
+  .ws-library .ew-shell .ra-panel .ra-options button { font-size: 12px; padding-inline: 0; }
+}

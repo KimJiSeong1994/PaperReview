@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from app.assistant.research_loop import result_decision, step
 from app.assistant.research_replay import MAX_FILE_BYTES
 from app.assistant.research_search import prepare_search
+from src.storage import research_benchmarks
 from src.storage import research_runs as store
 from .bookmarks import _account_guard
 from .deps.auth import AuthenticatedPrincipal
@@ -117,6 +118,9 @@ def _command(db, project_id, owner, run_id, action, body):
                 (project_id,),
             ).fetchone():
                 raise store.Conflict("이 프로젝트에서 진행 중인 실행을 먼저 끝내세요.")
+            if conn.execute("SELECT 1 FROM retrieval_benchmarks WHERE project_id=? AND status='running'",
+                            (project_id,)).fetchone():
+                raise store.Conflict("검색 실측이 끝난 뒤 반복 실험을 시작하세요.")
             store.check_samples(conn, row)
             status = "queued"
             expires = now + d["program"]["max_seconds"]
@@ -186,6 +190,7 @@ def _advance(db, job, now, *, unauthorized=False):
 
 
 def advance_once(db, now: float | None = None):
+    research_benchmarks.expire(db)
     job = store.next_job(db, time.time() if now is None else now)
     if job is None:
         return False
