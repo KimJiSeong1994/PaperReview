@@ -1,0 +1,129 @@
+/* Working examples stay on one sheet. Rules separate the index, data and result. */
+.lab-trial {
+  --trial-ink: var(--ws-ink);
+  --trial-active: var(--ws-accent);
+  display: grid;
+  grid-template-columns: clamp(162px, 16vw, 204px) minmax(0, 1fr);
+  gap: clamp(24px, 4vw, 56px);
+  border-top: var(--home-line);
+  font-size: 14px;
+  line-height: 1.65;
+  font-variant-numeric: tabular-nums;
+}
+.lab-trial [hidden] { display: none; }
+.lab-trial .trial-nav { border-right: var(--home-line); padding: 28px 18px 34px 0; }
+.trial-nav section + section { margin-top: 21px; }
+.lab-trial .trial-nav h2 { color: var(--ws-muted); font-size: 12px; font-weight: 590; margin: 0 0 6px 11px; }
+.lab-page .trial-nav button {
+  width: 100%; display: flex; align-items: center; gap: 4px; min-height: 41px;
+  margin: 1px 0; padding: 6px 11px; text-align: left; color: var(--ws-body);
+  font-size: 14px; border-radius: 6px; font-weight: 500;
+}
+.lab-page .trial-nav button:hover { background: var(--ws-soft); }
+.lab-page .trial-nav button[aria-pressed=true] { color: var(--trial-active); font-weight: 680; background: var(--ws-wash); }
+.lab-page .trial-nav button[aria-pressed=true]::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-left: auto; }
+.trial-work { padding: 29px 0 15px; min-width: 0; max-width: 726px; color: var(--ws-body); }
+.trial-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin-bottom: 18px; }
+.trial-top span { color: var(--trial-active); font-size: 13px; font-weight: 690; }
+.trial-top small { color: var(--ws-muted); font-size: 12.5px; }
+.lab-trial .trial-work h2 { line-height: 1.4; font-size: 25px; font-weight: 730; color: var(--trial-ink); letter-spacing: -.036em; margin: 0 0 9px; }
+.trial-work h2:focus { outline: none; }
+.trial-work p { font-size: 14px; line-height: 1.75; }
+.lab-trial h3 { font-size: 16px; font-weight: 640; color: var(--ws-ink); }
+.lab-trial label { font-weight: 590; min-width: 0; }
+.trial-work .trial-picker { display: none; }
+.lab-trial .trial-work :where(input:not([type=checkbox],[type=radio],[type=range]), textarea, select) {
+  background: var(--ws-paper); border: 1px solid var(--lab-rule); padding: 8px 10px;
+  min-height: 40px; max-width: 100%; font: inherit; color: var(--ws-ink); border-radius: 6px; box-sizing: border-box;
+}
+.lab-trial .trial-work textarea { display: block; width: 100%; margin-top: 4px; resize: vertical; font-weight: 450; }
+.lab-trial .trial-work :is(input,select,textarea,summary):focus-visible { outline: 2px solid var(--ws-accent); outline-offset: 2px; }
+.lab-trial .trial-work :where(button) {
+  background: var(--ws-paper); border-radius: 6px; min-height: 38px; color: var(--ws-body);
+  line-height: 1.4; border: 1px solid var(--lab-rule); padding: 5px 12px; font-size: 13px; font-weight: 600;
+}
+.lab-trial .trial-work button:hover:enabled { color: var(--ws-accent); background: var(--ws-wash); }
+.lab-trial .trial-work button.trial-primary { color: white; background: var(--ws-brand); border-color: transparent; }
+.lab-trial .trial-work .trial-primary:enabled:hover { color: white; background: #4543b7; }
+.trial-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.trial-scroll { overflow-x: auto; min-width: 0; }
+.lab-trial table { width: 100%; border-spacing: 0; border-collapse: collapse; color: var(--ws-body); text-align: left; font-size: 14px; }
+.lab-trial :is(td,th) { padding: 10px; border-bottom: var(--home-line); }
+.lab-trial th { font-weight: 600; color: var(--ws-ink); }
+.lab-trial thead th { font-size: 13px; font-weight: 550; color: var(--ws-muted); border-top: 1px solid var(--lab-rule); background: var(--ws-soft); }
+.lab-trial .trial-caption { color: var(--ws-muted); font-size: 13px; }
+.trial-output { background: var(--ws-soft); padding: 13px 16px; line-height: 1.75; overflow-wrap: anywhere; }
+.trial-output strong { color: var(--ws-ink); margin-right: 8px; }
+.lab-trial [role=alert] { color: var(--ws-danger); }
+.trial-summary {
+  display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center;
+  gap: 12px; padding: 25px 0 22px; color: var(--ws-muted); font-size: 13px;
+}
+.trial-summary > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 13px; }
+.trial-summary > div > span:first-child { flex-basis: 100%; font-weight: 550; }
+.trial-summary output { font-size: 33px; line-height: 1.3; letter-spacing: -.04em; color: var(--ws-ink); font-weight: 720; overflow-wrap: anywhere; }
+.trial-summary label { display: grid; gap: 3px; font-weight: 530; }
+.trial-summary label span { display: flex; align-items: center; gap: 7px; }
+.lab-trial .trial-summary input { width: 76px; padding: 5px 9px; text-align: right; font-size: 16px; }
+.lab-trial .trial-compare table { table-layout: fixed; }
+.lab-trial .trial-compare :is(td,th) { text-align: right; padding: 10px 14px; }
+.lab-trial .trial-compare th:first-child { width: 14%; text-align: left; }
+.lab-trial .trial-compare th:nth-child(2), .lab-trial .trial-compare th:nth-child(3) { width: 22%; }
+.lab-trial .trial-compare tbody th { font-size: 14px; font-weight: 500; }
+.trial-compare td label { display: inline-flex; align-items: center; gap: 5px; width: 100%; color: var(--ws-muted); font-size: 13px; }
+.lab-trial .trial-compare td input { font-size: 16px; padding: 4px 8px; min-height: 38px; min-width: 0; width: 100%; font-weight: 525; text-align: right; }
+.trial-delta { display: grid; align-items: center; grid-template-columns: 1fr minmax(64px, auto); gap: 10px; font-weight: 590; color: var(--ws-jade); }
+.trial-delta[data-loss=true] { color: var(--ws-amber); }
+.trial-delta > span { position: relative; height: 32px; }
+.trial-delta > span::before, .trial-delta > span::after { content:''; position:absolute; left:50%; }
+.trial-delta > span::before { height: 100%; top: 0; width: 1px; background: var(--lab-rule); }
+.trial-delta > span::after { top: 11px; height: 10px; width: var(--bar); background: currentColor; border-radius: 0 2px 2px 0; }
+.trial-delta[data-loss=true] > span::after { left: auto; right: 50%; border-radius: 2px 0 0 2px; }
+.lab-trial .trial-edit { margin: 6px 0 12px; gap: 2px; }
+.lab-trial .trial-edit button, .lab-trial .trial-work .trial-revert { color: var(--ws-accent); border-color: transparent; padding-inline: 6px; }
+.lab-trial .trial-edit button:nth-child(2), .lab-trial .trial-work .trial-revert { color: var(--ws-muted); }
+.trial-edit button:last-child { margin-left: auto; }
+.trial-compare .trial-bottom { justify-content: space-between; gap: 4px; margin-top: 8px; }
+.lab-trial .trial-work .trial-next {
+  display: inline-flex; align-items: center; gap: 6px; padding-inline: 6px;
+  color: var(--ws-accent); border-color: transparent;
+}
+.trial-design > label { display: flex; align-items: flex-start; padding: 15px 0; border-bottom: var(--home-line); gap: 11px; font-weight: 450; cursor: pointer; }
+.trial-design b { display: block; font-weight: 650; color: var(--ws-ink); }
+.trial-design input { width: 18px; height: 18px; flex: none; margin: 3px 0; accent-color: var(--ws-brand); }
+.trial-design .trial-output { margin: 12px 0; }
+@media (max-width: 1120px) {
+  .lab-trial { grid-template-columns: 155px minmax(0,1fr); gap: 24px; }
+  .lab-trial .trial-nav { padding-right: 10px; }
+  .lab-trial .trial-compare :is(td,th) { padding-inline: 8px; }
+}
+@media (max-width: 1000px) {
+  .lab-trial { display: block; }
+  .trial-work { max-width: none; padding-top: 16px; }
+  .lab-trial .trial-nav { display: none; }
+  .trial-work .trial-picker { display: flex; align-items: center; gap: 12px; max-width: 100%; font-size: 13px; color: var(--ws-muted); margin-bottom: 22px; position: relative; }
+  .lab-trial .trial-work .trial-picker select { font-size: 16px; appearance: none; flex: 1; cursor: pointer; padding-right: 38px; min-height: 44px; }
+  .trial-picker svg { pointer-events: none; position: absolute; right: 12px; }
+  .lab-trial .trial-work :where(button) { min-height: 44px; }
+}
+@media (max-width: 610px) {
+  .trial-top { margin-bottom: 13px; }
+  .lab-trial .trial-work h2 { font-size: 21px; }
+  .trial-work .trial-picker { margin-bottom: 18px; }
+  .lab-trial .trial-work :is(input:not([type=range],[type=checkbox],[type=radio]), textarea, select) { font-size: 16px; }
+  .trial-summary { padding: 16px 0; }
+  .trial-summary > div { display: grid; gap: 2px; }
+  .trial-summary output { font-size: 26px; }
+  .trial-summary label { font-size: 13px; }
+  .lab-trial .trial-summary input { width: 62px; }
+  .lab-trial .trial-compare :is(td,th) { padding: 7px 3px; font-size: 13px; }
+  .lab-trial .trial-compare th:first-child { width: 14%; }
+  .lab-trial .trial-compare th:nth-child(2), .lab-trial .trial-compare th:nth-child(3) { width: 30%; }
+  .lab-trial .trial-compare td input { padding-inline: 4px; min-height: 44px; }
+  .trial-delta { display: block; }
+  .trial-delta > span { display: none; }
+  .trial-compare td label { gap: 3px; }
+  .lab-trial .trial-work .data-trial :is(th,td) { padding-inline: 4px; font-size: 13px; }
+  .lab-trial .trial-work .trial-edit button { padding-inline: 3px; font-size: 12.5px; }
+  .trial-output { padding: 10px 12px; }
+}

@@ -190,3 +190,42 @@ it('collapses extensive project context and resets it on a project switch', asyn
   expect(screen.queryByText(goal)).toBeNull();
   expect(screen.getByRole('button', { name: '프로젝트 정보 더 보기' })).toHaveAttribute('aria-expanded', 'false');
 });
+
+it('opens a real editable example without a project or any write to the workspace', async () => {
+  vi.mocked(listProjects).mockResolvedValue([]);
+  open();
+  const lab = await screen.findByRole('region', { name: '예제 노트' });
+  expect(screen.queryByText('연구 도구 미리보기')).toBeNull();
+  const compare = within(lab);
+  expect(compare.getByLabelText('평균 차이')).toHaveTextContent('+2%p');
+  const first = compare.getByLabelText('1회 제목과 초록');
+  fireEvent.change(first, { target: { value: '68' } });
+  expect(compare.getByLabelText('평균 차이')).toHaveTextContent('-1%p');
+  expect(compare.getByText('기준 미달')).toBeVisible();
+  fireEvent.click(compare.getByRole('button', { name: '논증 검증' }));
+  expect(compare.getByRole('table', { name: '논증 진리표' })).toBeVisible();
+  fireEvent.click(compare.getByRole('button', { name: '실험과 판단' }));
+  expect(compare.getByLabelText('1회 제목과 초록')).toHaveValue('68');
+  fireEvent.change(first, { target: { value: '120' } });
+  expect(compare.getByRole('alert')).toHaveTextContent('0~100');
+  expect(compare.getByLabelText('평균 차이')).toHaveTextContent('—');
+  expect(saveProject).not.toHaveBeenCalled();
+  expect(screen.queryByRole('region', { name: '선택한 도구' })).toBeNull();
+});
+
+it('keeps project tools and the example independent without losing the selected project', async () => {
+  open('?library=lab', second.id);
+  fireEvent.click(await screen.findByRole('button', { name: '예제 열기' }));
+  const trial = within(await screen.findByRole('region', { name: '예제 노트' }));
+  expect(screen.queryByText(second.name)).toBeNull();
+  for (const name of ['자료와 질문', '근거 노트', '가설과 원문 대조', '실험과 판단', '설계 제안', '반복 실험', '논증 검증', '검색 실측', '파일 재평가']) {
+    const action = trial.getByRole('button', { name });
+    fireEvent.click(action);
+    expect(action).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('region', { name: '선택한 도구' })).toBeNull();
+  }
+  fireEvent.click(screen.getByRole('button', { name: '프로젝트로 돌아가기' }));
+  expect(screen.getByRole('combobox')).toHaveValue(second.id);
+  expect(screen.getByRole('button', { name: '근거 찾기' })).toBeEnabled();
+  expect(saveProject).not.toHaveBeenCalled();
+});
