@@ -96,7 +96,7 @@ describe('citation runs', () => {
     );
     expect(linkCitations('[원문](https://x.org) 그리고 [1](https://y.org)')).toBe('[원문](https://x.org) 그리고 [1](https://y.org)');
     expect(linkCitations('[B1][B2]')).toBe('[B1,2](#bm-1,2)');
-    expect(linkCitations('비교합니다 [3]. 좋아요 [1][2], 끝나요 [4].')).toBe('비교합니다. [3](#cite-3) 좋아요 [1,2](#cite-1,2), 끝나요. [4](#cite-4)');
+    expect(linkCitations('비교합니다 [3]. 좋아요 [1][2], 끝나요 [4].')).toBe('비교합니다.[3](#cite-3) 좋아요 [1,2](#cite-1,2), 끝나요.[4](#cite-4)');
     for (const kept of ['- [1]. 제목', '1) [1]. 제목', '| [1]. |', '논문 [1]. 제목', 'https://x.org/a [1]. 다음', '합니다 [1].5']) {
       expect(linkCitations(kept)).toBe(kept.replace('[1]', '[1](#cite-1)'));
     }

@@ -324,6 +324,7 @@
     .home-shell main select:not([multiple]) {
       align-content: center;
       overflow: clip; /* hidden would drop the baseline its label lines up with */
+      overflow-clip-margin: content-box; /* a long title stops before the arrow */
       white-space: nowrap;
       text-overflow: ellipsis;
     }
