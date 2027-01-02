@@ -107,7 +107,7 @@ describe('useCurriculum loading', () => {
   it('counts a read mark on the course card at once and takes it back when the save fails elsewhere', async () => {
     const stored = new Map([['access_token', 't'], ['username', 'reader']]);
     vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) });
-    vi.mocked(fetchCurricula).mockReset().mockResolvedValue({ curricula: [{ id: 'a', read_count: 1 }, { id: 'b', read_count: 4 }, { id: 'c' }] } as never);
+    vi.mocked(fetchCurricula).mockReset().mockResolvedValue({ curricula: [{ id: 'a', read_count: 1, required_read: 1 }, { id: 'b', read_count: 4 }, { id: 'c' }] } as never);
     const papers = [{ id: 'p1', category: 'required' }, { id: 'p2', category: 'required' }, { id: 'p3', category: 'optional' }];
     vi.mocked(fetchCurriculumDetail).mockReset().mockImplementation(async id => ({
       id, name: id, modules: [{ id: 'm', topics: [{ papers }, { papers: papers.slice(0, 1) }] }],
@@ -122,12 +122,14 @@ describe('useCurriculum loading', () => {
 
     act(() => result.current.handleToggleRead('p2'));
     expect(counts()).toEqual([2, 4, undefined]);
+    expect(result.current.courses[0].required_read).toBe(2);
     expect(stored.get('curriculum.location.reader')).toBe('a');
     await act(async () => { await result.current.handleSelectCourse('b'); });
     await act(async () => result.current.handleToggleRead('p2')); // the same paper in another course
     expect(counts()).toEqual([2, 5, undefined]);
     await act(async () => fail(new Error('offline')));
     expect(counts()).toEqual([1, 5, undefined]);
+    expect(result.current.courses[0].required_read).toBe(1);
     expect([...result.current.readPapers]).toEqual(['p1', 'p2']);
   });
 

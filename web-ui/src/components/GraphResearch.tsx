@@ -6,6 +6,7 @@ import {
 } from '../api/graphResearch';
 import { collectionPaper, readingLink } from './home/savedPaper';
 import { useModalDialog } from './home/useModalDialog';
+import { useMenu } from './useMenu';
 import { preferredFast } from '../utils/searchPreference';
 import { LearningSettings } from './SearchFeedback';
 import { readLearning, type Learning } from '../api/searchFeedback';
@@ -87,43 +88,7 @@ export function GraphResearchProvider({ active, children }: { active: boolean; c
 function ModeMenu({ fast, change, deep, settings }: {
   fast: boolean; change: (fast: boolean) => void; deep: () => void; settings?: () => void;
 }) {
-  const id = useId();
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    const panel = menu.current;
-    if (!open || !panel || !trigger.current) return;
-    // The top layer keeps the menu clear of the composer's edges and of scrolling panes.
-    panel.showPopover?.();
-    const at = trigger.current.getBoundingClientRect();
-    const { offsetWidth: width, offsetHeight: height } = panel;
-    const below = at.bottom + 6;
-    panel.style.top = `${below + height <= innerHeight - 8 ? below : Math.max(8, at.top - 6 - height)}px`;
-    panel.style.left = `${Math.max(8, Math.min(at.left, innerWidth - width - 8))}px`;
-    panel.querySelector<HTMLElement>('[aria-checked=true]')?.focus({ preventScroll: true });
-    const outside = (event: Event) => {
-      const target = event.target as Node;
-      if (!panel.contains(target) && !trigger.current?.contains(target)) setOpen(false);
-    };
-    const close = () => setOpen(false);
-    document.addEventListener('pointerdown', outside);
-    document.addEventListener('scroll', outside, true);
-    window.addEventListener('resize', close);
-    return () => {
-      document.removeEventListener('pointerdown', outside);
-      document.removeEventListener('scroll', outside, true);
-      window.removeEventListener('resize', close);
-    };
-  }, [open]);
-
-  const choose = (action: () => void) => {
-    // Focus first: a dialog gives it back to whatever had it when it opened.
-    trigger.current?.focus();
-    setOpen(false);
-    action();
-  };
+  const { id, open, setOpen, trigger, menu, choose, onTriggerKeyDown, onMenuKeyDown } = useMenu();
   const option = (name: string, note: string, action: () => void, checked?: boolean) => {
     const noteId = `${id}-${name.slice(0, 2)}`; // No space: aria-describedby would split it.
     return <button type="button" tabIndex={-1} role={checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={checked}
@@ -138,18 +103,11 @@ function ModeMenu({ fast, change, deep, settings }: {
   return <>
     <button ref={trigger} type="button" className="ag-mode" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
       aria-label={`논문 검색 방식: ${fast ? '빠른 검색' : '자동 탐색'}`} onClick={() => setOpen(!open)}
-      onKeyDown={event => { if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setOpen(true); } }}>
+      onKeyDown={onTriggerKeyDown}>
       {fast ? '빠른 검색' : '자동 탐색'}<Icon name="arrow" size={14} />
     </button>
     {open && <div ref={menu} id={id} className="ag-menu" popover="manual" role="menu" aria-label="논문 검색 방식"
-      onKeyDown={event => {
-        const items = [...event.currentTarget.querySelectorAll<HTMLElement>('button')];
-        const at = items.indexOf(document.activeElement as HTMLElement);
-        const next = { ArrowDown: (at + 1) % items.length, ArrowUp: (at - 1 + items.length) % items.length, Home: 0, End: items.length - 1 }[event.key];
-        if (next !== undefined) { event.preventDefault(); items[next].focus(); }
-        else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); choose(() => {}); }
-        else if (event.key === 'Tab') { trigger.current?.focus(); setOpen(false); }
-      }}>
+      onKeyDown={onMenuKeyDown}>
       {option('자동 탐색', '첫 결과를 집현전 색인과 대조해 논문을 더 찾아요', () => change(false), !fast)}
       {option('빠른 검색', '첫 검색 결과만 보여 드려요', () => change(true), fast)}
       <hr />

@@ -10,7 +10,10 @@
       "description": "대규모 그래프·네트워크 데이터 분석을 다룬다. 그래프 신경망과 지식 그래프, 그리고 소셜 네트워크·생물학·추천 시스템으로의 응용을 포함한다.",
       "url": "https://web.stanford.edu/class/cs224w/",
       "total_papers": 22,
-      "total_modules": 6
+      "total_modules": 6,
+      "track": "field",
+      "field": "그래프",
+      "after": ["cs229"]
     },
     {
       "id": "cs224n",
@@ -22,7 +25,10 @@
       "description": "자연어 처리를 위한 딥러닝 접근을 다룬다. 단어 벡터, 신경망, 트랜스포머, 사전학습, 그리고 기계 번역·질의응답·텍스트 생성으로의 응용을 포함한다.",
       "url": "https://web.stanford.edu/class/cs224n/",
       "total_papers": 19,
-      "total_modules": 7
+      "total_modules": 7,
+      "track": "field",
+      "field": "자연어 처리",
+      "after": ["cs229"]
     },
     {
       "id": "cs231n",
@@ -34,7 +40,10 @@
       "description": "합성곱 신경망과 컴퓨터 비전 응용을 다룬다. 이미지 분류, 객체 탐지, 분할, 생성 모델, 시각적 이해를 포함한다.",
       "url": "https://cs231n.stanford.edu/",
       "total_papers": 20,
-      "total_modules": 7
+      "total_modules": 7,
+      "track": "field",
+      "field": "컴퓨터 비전",
+      "after": ["cs229"]
     },
     {
       "id": "cs229",
@@ -46,7 +55,9 @@
       "description": "머신러닝 전반을 폭넓게 소개한다. 지도학습, 비지도학습, 강화학습, 학습 이론을 수학적 기초와 함께 다룬다.",
       "url": "https://cs229.stanford.edu/",
       "total_papers": 17,
-      "total_modules": 6
+      "total_modules": 6,
+      "track": "foundation",
+      "field": "기계학습"
     },
     {
       "id": "stats315a",
@@ -58,7 +69,10 @@
       "description": "현대적 학습 방법에 초점을 둔 고급 응용 통계를 다룬다. 군집화, 차원 축소, 스펙트럼 방법, 행렬 분해와 이를 유전체학·정보 검색·추천 시스템에 응용하는 방법을 포함한다.",
       "url": "https://web.stanford.edu/class/stats315a/",
       "total_papers": 25,
-      "total_modules": 6
+      "total_modules": 6,
+      "track": "field",
+      "field": "통계적 학습",
+      "after": ["cs229"]
     },
     {
       "id": "stats361",
@@ -70,7 +84,10 @@
       "description": "관찰 자료와 실험 자료에서 인과를 추론하는 기초를 다룬다. 잠재적 결과, 무작위 실험, 성향 점수, 도구 변수, 회귀 불연속, 그리고 이질적 처치 효과를 추정하는 최신 머신러닝 접근을 포함한다.",
       "url": "https://web.stanford.edu/~swager/stats361.html",
       "total_papers": 24,
-      "total_modules": 6
+      "total_modules": 6,
+      "track": "field",
+      "field": "인과 추론",
+      "after": ["cs229"]
     },
     {
       "id": "xai",
@@ -82,7 +99,10 @@
       "description": "설명 가능한 AI(XAI)와 해석 가능한 머신러닝의 이론, 방법론, 평가를 체계적으로 다루는 커리큘럼. Harvard CS 282BR, Cambridge L193, UW CSE 574 등 저명 대학 강의와 핵심 서베이 논문을 기반으로 구성하였다.",
       "url": "https://interpretable-ml-class.github.io/",
       "total_papers": 47,
-      "total_modules": 8
+      "total_modules": 8,
+      "track": "topic",
+      "field": "설명 가능한 AI",
+      "after": ["cs229"]
     },
     {
       "id": "rl",
@@ -94,7 +114,10 @@
       "description": "강화학습의 이론적 기초부터 심층 강화학습, 그리고 최신 응용까지 체계적으로 다루는 커리큘럼. Berkeley CS285, Stanford CS234, DeepMind/UCL RL 강의, CMU 10-703 등 세계 최고 대학의 강의와 분야를 정의한 핵심 논문들을 기반으로 구성하였다. MDP, 동적 프로그래밍에서 출발하여 가치 기반/정책 기반 심층 강화학습, 모델 기반 RL, 멀티에이전트 RL, 오프라인 RL과 RLHF, 그리고 계층적 RL·메타 RL 등 최전선 주제까지 포괄한다.",
       "url": "http://rail.eecs.berkeley.edu/deeprlcourse/",
       "total_papers": 58,
-      "total_modules": 8
+      "total_modules": 8,
+      "track": "topic",
+      "field": "강화학습",
+      "after": ["cs229"]
     },
     {
       "id": "genai",
@@ -106,7 +129,10 @@
       "description": "생성형 AI와 대형 언어 모델(LLM)의 이론, 학습 방법론, 응용을 체계적으로 다루는 커리큘럼. Stanford CS324, Princeton COS 597G, CMU Advanced NLP, Berkeley CS294 등 저명 대학의 최신 강의와 분야를 정의한 핵심 논문들을 기반으로 구성하였다.",
       "url": "https://stanford-cs324.github.io/winter2022/",
       "total_papers": 53,
-      "total_modules": 8
+      "total_modules": 8,
+      "track": "topic",
+      "field": "생성형 AI",
+      "after": ["cs224n"]
     }
   ]
 }

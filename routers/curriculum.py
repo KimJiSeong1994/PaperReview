@@ -6,6 +6,7 @@ Curriculum endpoints:
   PATCH  /api/curricula/{id}/progress    — Toggle paper read status
   POST   /api/curricula/generate         — Generate custom curriculum via LLM
   POST   /api/curricula/{id}/fork        — Fork a preset curriculum to user's own
+  PATCH  /api/curricula/{id}             — Rename / re-describe user's own curriculum
   DELETE /api/curricula/{id}             — Delete user's own curriculum
 """
 
@@ -14,16 +15,17 @@ import copy
 import json
 import logging
 import re
+import unicodedata
 import uuid
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Literal, NamedTuple, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from filelock import FileLock
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.requests import Request
 
 from src.utils.openai_responses_compat import create_chat_completion
@@ -115,13 +117,103 @@ def _load_course(course_id: str) -> Optional[dict]:
         return None
 
 
+def _paper_key(paper: dict) -> str:
+    """Identity of a paper across courses; empty when it has no title and no id.
+
+    Title first: the same paper often carries an arXiv id in one course and only a DOI in another.
+    """
+    # ponytail: differently spelled titles never match and two papers sharing a title do; resolve ids if that matters
+    title = "".join(ch for ch in str(paper.get("title") or "").casefold() if ch.isalnum())
+    if title:
+        return f"title:{title}"
+    if paper.get("arxiv_id"):
+        return "arxiv:" + re.sub(r"v\d+$", "", str(paper["arxiv_id"]).strip().lower())
+    if paper.get("doi"):
+        return "doi:" + str(paper["doi"]).strip().lower()
+    return ""
+
+
+class _CourseFacts(NamedTuple):
+    listed: dict  # fields copied into the list entry
+    paper_keys: dict[str, str]  # paper id -> _paper_key
+    required_ids: frozenset[str]
+
+
 @lru_cache(maxsize=512)
-def _module_titles(course_id: str, mtime_ns: int) -> tuple[str, ...]:
-    """Module titles in week order. ``mtime_ns`` only keys the cache: an edited course is read again."""
-    return tuple(
-        module.get("title") or f"{n}주차"
-        for n, module in enumerate(_load_course(course_id)["modules"], 1)
+def _read_course_facts(course_id: str, mtime_ns: int) -> _CourseFacts:
+    """What the list needs from a course file. Cached and shared: callers must not mutate it.
+
+    ``mtime_ns`` only keys the cache: an edited course is read again.
+    """
+    course = _load_course(course_id)
+    modules = course["modules"]
+    papers = [
+        paper
+        for module in modules
+        for topic in module.get("topics") or []
+        if isinstance(topic, dict)
+        for paper in topic.get("papers") or []
+        if isinstance(paper, dict)
+    ]
+    paper_keys = {p["id"]: _paper_key(p) for p in papers if isinstance(p.get("id"), str)}
+    required_ids = frozenset(
+        p["id"] for p in papers if p.get("id") in paper_keys and p.get("category") == "required"
     )
+    listed = {
+        "module_titles": tuple(m.get("title") or f"{n}주차" for n, m in enumerate(modules, 1)),
+        "required_papers": len(required_ids),
+    }
+    # Streamed courses store the year as a string.
+    years = [int(p["year"]) for p in papers if re.fullmatch(r"[1-9][0-9]{3}", str(p.get("year")))]
+    if years:
+        listed["years"] = (min(years), max(years))
+    labels = (
+        f"{ref.get('university') or ''} {ref.get('course_code') or ''}".strip()
+        for ref in course.get("reference_courses") or []
+        if isinstance(ref, dict)
+    )
+    references = tuple(label for label in labels if label)
+    if references:
+        listed["references"] = references
+    return _CourseFacts(listed, paper_keys, required_ids)
+
+
+def _course_facts(course_id: str) -> Optional[_CourseFacts]:
+    """Facts of a course, or None when its file is missing or malformed."""
+    try:
+        mtime_ns = (CURRICULA_DIR / f"{course_id}.json").stat().st_mtime_ns
+        return _read_course_facts(course_id, mtime_ns)
+    except (OSError, KeyError, TypeError, AttributeError, ValueError):
+        logger.warning("Course file is unreadable; listing without its facts: %s", course_id)
+        return None
+
+
+def _read_ids(own_progress: dict, course_id: str) -> set[str]:
+    """Ids marked read in one course; a malformed mark counts as nothing read."""
+    marks = own_progress.get(course_id)
+    read_papers = marks.get("read_papers") if isinstance(marks, dict) else None
+    if not isinstance(read_papers, list):
+        return set()
+    return {pid for pid in read_papers if isinstance(pid, str)}
+
+
+def _read_keys_by_course(own_progress: dict) -> dict[str, set[str]]:
+    """Keys of the papers one user has read, per course."""
+    return {
+        course_id: {facts.paper_keys.get(pid) for pid in read_ids} - {None, ""}
+        for course_id in own_progress
+        if (read_ids := _read_ids(own_progress, course_id)) and (facts := _course_facts(course_id))
+    }
+
+
+def _read_elsewhere(
+    course_id: str, facts: _CourseFacts, own_progress: dict, read_keys: dict[str, set[str]]
+) -> list[str]:
+    """Ids of this course's papers that are unread here but read in another course."""
+    elsewhere = set().union(*(keys for cid, keys in read_keys.items() if cid != course_id))
+    # By key, not id: a course can list one paper twice.
+    elsewhere -= {facts.paper_keys.get(pid) for pid in _read_ids(own_progress, course_id)}
+    return [pid for pid, key in facts.paper_keys.items() if key in elsewhere]
 
 
 def _save_course(course_id: str, data: dict) -> None:
@@ -185,11 +277,51 @@ def _count_papers(course: dict) -> int:
     return count
 
 
+def _share_expired(share: dict) -> bool:
+    if not share.get("expires_at"):
+        return False
+    try:
+        return datetime.fromisoformat(share["expires_at"]) < datetime.now()
+    except (ValueError, TypeError):
+        return True  # a date we cannot compare must not keep a link open
+
+
+def _with_offset(value) -> Optional[str]:
+    """Stored dates are naive server-local; browsers need the UTC offset. None when unparsable."""
+    try:
+        return datetime.fromisoformat(value).astimezone().isoformat()
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
+
+
 # ── Pydantic models ──────────────────────────────────────────────────
 
 class ProgressUpdateRequest(BaseModel):
     paper_id: str = Field(..., min_length=1, max_length=200)
     read: bool
+
+
+class CurriculumUpdateRequest(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=120)
+    description: Optional[str] = Field(None, max_length=1000)
+
+    @field_validator("name", "description", mode="before")
+    @classmethod
+    def _clean_text(cls, value, info):
+        """Drop invisible characters (and surrogates, which cannot be saved), then strip."""
+        if not isinstance(value, str):
+            return value
+        keep = "\n" if info.field_name == "description" else ""
+        # Cf also drops the emoji joiner: a joined emoji falls apart into its parts.
+        return "".join(
+            ch for ch in value if ch in keep or unicodedata.category(ch) not in ("Cc", "Cf", "Cs")
+        ).strip()
+
+    @model_validator(mode="after")
+    def _require_a_change(self):
+        if self.name is None and self.description is None:
+            raise ValueError("name or description is required")
+        return self
 
 
 class CurriculumGenerateRequest(BaseModel):
@@ -237,8 +369,14 @@ async def list_curricula(
         entry.setdefault("is_preset", c["id"] in PRESET_COURSE_IDS)
         entry.setdefault("owner", None)
         entry.setdefault("forked_from", None)
-        entry["has_share"] = bool(entry.get("share"))
-        entry.pop("share", None)  # Don't expose share token in list
+        share = entry.pop("share", None)  # Don't expose share token in list
+        entry["has_share"] = bool(share)
+        if share and isinstance(share, dict):
+            entry["share_expires_at"] = share.get("expires_at")
+            entry["share_expired"] = _share_expired(share)
+        for key in ("created_at", "share_expires_at"):
+            if (value := _with_offset(entry.pop(key, None))):
+                entry[key] = value
         enriched.append(entry)
 
     # 필터링: owner 파라미터 > 현재 유저 > 프리셋만
@@ -249,25 +387,48 @@ async def list_curricula(
     else:
         enriched = [c for c in enriched if c.get("is_preset")]
 
-    # The weeks are decorative: a course whose file cannot be read is listed without its weeks.
-    # The owner filter can list another user's courses: their week titles stay out.
+    # The facts are decorative: a course whose file cannot be read is listed without them.
+    # The owner filter can list another user's courses: their details stay out.
+    facts_by_id: dict[str, _CourseFacts] = {}
     for entry in enriched:
         if not (entry.get("is_preset") or entry.get("owner") == current_user):
-            continue
-        try:
-            mtime_ns = (CURRICULA_DIR / f"{entry['id']}.json").stat().st_mtime_ns
-            entry["module_titles"] = _module_titles(entry["id"], mtime_ns)
-        except (OSError, KeyError, TypeError, AttributeError):
-            logger.warning("Course file is unreadable; listing without weeks: %s", entry["id"])
+            for private in ("created_at", "share_expires_at", "share_expired"):
+                entry.pop(private, None)
+        elif facts := _course_facts(entry["id"]):
+            facts_by_id[entry["id"]] = facts
+            entry.update(facts.listed)
 
     # The catalogue shows how far this reader got without opening every course.
-    # The count is decorative: an unreadable progress file must not take the list down.
+    # The counts are decorative: an unreadable progress file must not take the list down.
     if current_user:
         try:
             own_progress = _load_progress().get(current_user) or {}
+            read_keys = _read_keys_by_course(own_progress)
+            # From the whole index: the owner filter may have left the caller's own courses out.
+            my_courses = [
+                (c.get("forked_from"), set(facts.paper_keys.values()) - {""})
+                for c in index["curricula"]
+                if c.get("owner") == current_user and not c.get("is_preset")
+                if (facts := _course_facts(c["id"]))
+            ]
             for entry in enriched:
-                marks = own_progress.get(entry["id"]) or {}
-                entry["read_count"] = len(marks.get("read_papers") or [])
+                course_id = entry["id"]
+                read_ids = _read_ids(own_progress, course_id)
+                entry["read_count"] = len(read_ids)
+                if not (facts := facts_by_id.get(course_id)):
+                    continue
+                entry["required_read"] = len(facts.required_ids & read_ids)
+                entry["read_elsewhere"] = len(
+                    _read_elsewhere(course_id, facts, own_progress, read_keys)
+                )
+                if entry["is_preset"]:
+                    # A copy of this very course is no reason to recommend it.
+                    my_keys = set().union(
+                        *(keys for source, keys in my_courses if source != course_id)
+                    )
+                    entry["shared_with_mine"] = sum(
+                        key in my_keys for key in facts.paper_keys.values()
+                    )
         except (OSError, AttributeError, TypeError):
             logger.warning(
                 "Curriculum progress is unreadable; listing without read counts", exc_info=True
@@ -301,7 +462,9 @@ async def get_progress(course_id: str, username: str = Depends(get_current_user)
         raise HTTPException(status_code=404, detail=f"Course '{course_id}' not found")
 
     progress = _load_progress()
-    user_progress = progress.get(username, {}).get(course_id, {})
+    own_progress = progress.get(username, {})
+    user_progress = own_progress.get(course_id, {})
+    facts = _course_facts(course_id)
 
     read_papers = user_progress.get("read_papers", [])
     total_papers = _count_papers(course)
@@ -312,6 +475,9 @@ async def get_progress(course_id: str, username: str = Depends(get_current_user)
         "total_papers": total_papers,
         "progress_percent": round(len(read_papers) / total_papers * 100, 1) if total_papers > 0 else 0,
         "updated_at": user_progress.get("updated_at"),
+        "read_elsewhere": _read_elsewhere(
+            course_id, facts, own_progress, _read_keys_by_course(own_progress)
+        ) if facts else [],
     }
 
 
@@ -382,16 +548,17 @@ Requirements:
 - Each topic should reference 2-4 real, existing academic papers
 - Include paper titles, authors, year, venue, and arxiv_id if available
 - Provide a Korean context sentence explaining why each paper is important
+- Write the curriculum name and description in Korean (established technical terms and proper nouns may stay in English)
 
 Return ONLY valid JSON matching this exact schema (no markdown, no explanation):
 {{
   "id": "custom_<short_id>",
-  "name": "Custom: {safe_topic}",
+  "name": "한국어 커리큘럼 이름",
   "university": "Custom Curriculum",
   "instructor": "AI Generated",
   "difficulty": "{payload.difficulty}",
   "prerequisites": ["list of prerequisites"],
-  "description": "Course description",
+  "description": "한국어 과정 설명",
   "url": "",
   "modules": [
     {{
@@ -518,6 +685,7 @@ Return ONLY valid JSON matching this exact schema (no markdown, no explanation):
             "total_modules": total_modules,
             "is_preset": False,
             "owner": username,
+            "created_at": datetime.now().isoformat(),
         })
         _save_user_index(user_entries)
 
@@ -665,6 +833,7 @@ async def generate_curriculum_stream(
                                 "total_modules": total_modules,
                                 "is_preset": False,
                                 "owner": username,
+                                "created_at": datetime.now().isoformat(),
                             })
                             _save_user_index(user_entries)
                     except Exception as e:
@@ -752,16 +921,20 @@ async def fork_curriculum(
     # Deep copy and update metadata
     forked = copy.deepcopy(source)
     forked["id"] = forked_id
-    forked["name"] = f"{source.get('name', course_id)}"
-    forked["forked_from"] = course_id
+    forked["name"] = str(source.get("name") or course_id).removesuffix(" (복사본)") + " (복사본)"
+    # A copy of a copy still names the original course.
+    forked["forked_from"] = source.get("forked_from") or course_id
     forked["owner"] = username
 
     # Re-assign paper IDs to avoid collision
+    new_ids = {}
     paper_counter = 1
     for module in forked.get("modules", []):
         for topic in module.get("topics", []):
             for paper in topic.get("papers", []):
+                old_id = paper.get("id")
                 paper["id"] = f"paper-{forked_id}-{paper_counter:03d}"
+                new_ids[old_id] = paper["id"]
                 paper_counter += 1
 
     # Save course file (atomic)
@@ -786,14 +959,68 @@ async def fork_curriculum(
             "total_modules": total_modules,
             "is_preset": False,
             "owner": username,
-            "forked_from": course_id,
+            "forked_from": forked["forked_from"],
+            "created_at": datetime.now().isoformat(),
         })
         _save_user_index(user_entries)
+
+    # The copy is already saved: losing the read marks must not fail it.
+    try:
+        read_ids = _read_ids(_load_progress().get(username) or {}, course_id)
+        carried = sorted(new_ids[pid] for pid in read_ids if pid in new_ids)
+        if carried:
+            _update_progress_atomic(
+                lambda progress: progress.setdefault(username, {}).update(
+                    {forked_id: {"read_papers": carried, "updated_at": datetime.now().isoformat()}}
+                )
+            )
+    except Exception:
+        logger.warning("Could not carry read marks over to %s", forked_id, exc_info=True)
 
     return {
         "success": True,
         "course_id": forked_id,
-        "forked_from": course_id,
+        "forked_from": forked["forked_from"],
+    }
+
+
+@router.patch("/curricula/{course_id}")
+@limiter.limit("10/minute")
+async def update_curriculum(
+    request: Request,
+    course_id: str,
+    payload: CurriculumUpdateRequest,
+    username: str = Depends(get_current_user),
+):
+    """Change the name and/or description of a user's own curriculum."""
+    _validate_course_id(course_id)
+
+    if course_id in PRESET_COURSE_IDS:
+        raise HTTPException(status_code=403, detail="Cannot edit preset courses")
+
+    with _index_lock:
+        user_entries = _load_user_index()
+        entry = next((c for c in user_entries if c["id"] == course_id), None)
+        if not entry:
+            raise HTTPException(status_code=404, detail=f"Course '{course_id}' not found")
+        if entry.get("owner") != username:
+            raise HTTPException(status_code=403, detail="Cannot edit another user's curriculum")
+        if entry.get("is_preset"):
+            raise HTTPException(status_code=403, detail="Cannot edit preset courses")
+        course = _load_course(course_id)
+        if not course or not isinstance(course, dict):
+            raise HTTPException(status_code=404, detail=f"Course '{course_id}' not found")
+
+        changes = payload.model_dump(exclude_none=True)
+        course.update(changes)
+        entry.update(changes)
+        _save_course(course_id, course)
+        _save_user_index(user_entries)
+
+    return {
+        "success": True,
+        "name": entry.get("name", ""),
+        "description": entry.get("description", ""),
     }
 
 
@@ -898,7 +1125,7 @@ async def create_curriculum_share(
         token=token,
         share_url=f"/share/curriculum/{token}",
         created_at=now.isoformat(),
-        expires_at=expires_at.isoformat(),
+        expires_at=_with_offset(expires_at.isoformat()),
     )
 
 
@@ -936,28 +1163,21 @@ async def get_shared_curriculum(share_token: str, request: Request):
     entry = None
     for e in user_entries:
         share = e.get("share")
-        if share and share.get("token") == share_token:
+        if isinstance(share, dict) and share.get("token") == share_token:
             entry = e
             break
 
     if not entry:
         raise HTTPException(status_code=404, detail="Shared curriculum not found")
 
-    # Check expiration
-    share = entry["share"]
-    expires_at = share.get("expires_at")
-    if expires_at:
-        try:
-            if datetime.fromisoformat(expires_at) < datetime.now():
-                raise HTTPException(status_code=410, detail="Share link has expired")
-        except ValueError:
-            pass
+    if _share_expired(entry["share"]):
+        raise HTTPException(status_code=410, detail="Share link has expired")
 
     # Load full course data
     course = _load_course(entry["id"])
     if not course:
         raise HTTPException(status_code=404, detail="Course data not found")
 
-    # Build safe summary (strip owner and share token)
-    safe_entry = {k: v for k, v in entry.items() if k not in ("owner", "share")}
+    # Build safe summary (strip owner, share token and creation time)
+    safe_entry = {k: v for k, v in entry.items() if k not in ("owner", "share", "created_at")}
     return {"summary": safe_entry, "course": course}

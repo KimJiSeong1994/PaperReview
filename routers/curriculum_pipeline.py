@@ -347,12 +347,13 @@ Requirements:
 - Do NOT include specific paper references yet
 - For each topic, provide 2-3 search keywords that would find the most
   important/foundational papers on OpenAlex/Google Scholar
+- Write the curriculum name and description in Korean (established technical terms and proper nouns may stay in English)
 {optional_text}
 
 Return ONLY valid JSON matching this schema:
 {{
-  "name": "Descriptive curriculum name",
-  "description": "2-3 sentence course description",
+  "name": "한국어 커리큘럼 이름",
+  "description": "한국어 과정 설명 2-3문장",
   "prerequisites": ["prerequisite1", "prerequisite2"],
   "reference_courses": [
     {{

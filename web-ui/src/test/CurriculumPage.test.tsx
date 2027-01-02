@@ -14,7 +14,7 @@ const cur = {
   generating: false, forking: false, generateProgress: null as null | Record<string, unknown>, reviewIndex: 'ready',
   saveNotice: null, reviewFor: () => ({ running: false, blocked: false, onSave: vi.fn() }), notice: '',
   handleSelectCourse: vi.fn(), handleCloseCourse: vi.fn(), retryCourses: vi.fn(),
-  handleToggleRead: vi.fn(), handleSearchPaper: vi.fn(), handleGenerate: vi.fn(), cancelGenerate: vi.fn(), handleFork: vi.fn(),
+  handleToggleRead: vi.fn(), handleSearchPaper: vi.fn(), handleGenerate: vi.fn(), cancelGenerate: vi.fn(), dismissGenerate: vi.fn(), handleFork: vi.fn(),
   handleDelete: vi.fn(), handleShare: vi.fn(), handleRevokeShare: vi.fn(),
   handleDeepReviewPaper: vi.fn(), handleDeepReviewModule: vi.fn(), getModuleProgress: () => ({ read: 0, total: 0 }),
 };
@@ -258,7 +258,7 @@ describe('CurriculumPage', () => {
     expect(row('pre')).toHaveTextContent('Stanford · Ng');
     const weeks = within(within(row('pre')).getByRole('list', { name: '주차 구성' })).getAllByRole('listitem');
     expect(weeks.map(week => week.textContent)).toEqual(['1 Basics', ' → 2 Kernels']);
-    expect(row('copy')).toHaveTextContent('복사한 코스공유 중');
+    expect(row('copy')).toHaveTextContent('복사한 코스 공유 중');
     expect(row('own')).toHaveTextContent('직접 만든 코스');
     expect(row('own')).not.toHaveTextContent('공유 중');
     expect(within(row('own')).queryByRole('list')).toBeNull(); // an older server sends no weeks
@@ -276,7 +276,8 @@ describe('CurriculumPage', () => {
     fireEvent.click(states.getByRole('button', { name: '시작 전 2' }));
     expect(states.getByRole('button', { name: '시작 전 2' })).toHaveAttribute('aria-pressed', 'true');
     expect(rows()).toEqual(['fresh', 'other']);
-    expect(screen.queryByRole('region', { name: '내 커리큘럼' })).toBeNull();
+    expect(within(screen.getByRole('region', { name: '내 커리큘럼' })).getByRole('button', { name: '+ 커리큘럼 만들기' })).toBeInTheDocument();
+    expect(screen.getByText('조건에 맞는 내 커리큘럼이 없습니다.')).toBeInTheDocument();
     fireEvent.change(screen.getByRole('searchbox', { name: '코스에서 찾기' }), { target: { value: 'graph' } });
     expect(rows()).toEqual(['fresh']);
 
@@ -365,20 +366,20 @@ describe('CurriculumPage', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     render(tree(address));
     if (address === '/curriculum') fireEvent.click(screen.getByRole('button', { name: '+ 커리큘럼 만들기' }));
-    fireEvent.click(screen.getByText(label.split(' · ')[0]));
+    const ask = () => screen.getAllByText(label.split(' · ')[0]).at(-1)!; // the dialog's, over the row behind it
+    fireEvent.click(ask());
     expect(action()).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText(label.split(' · ')[0]));
+    fireEvent.click(ask());
     expect(action()).toHaveBeenCalledOnce();
     confirm.mockRestore();
   });
 
-  it('shows a failed run only when it happened after the dialog opened', () => {
-    const failure = (message: string) => ({ step: -1, step_name: 'error', progress: 0, message });
-    const props = { generating: false, onGenerate: vi.fn(), onCancel: vi.fn(), onClose: vi.fn() };
-    const { rerender } = render(<GenerateDialog {...props} progress={failure('old failure')} />);
-    expect(screen.queryByText('old failure')).toBeNull();
-    rerender(<GenerateDialog {...props} progress={failure('new failure')} />);
-    expect(screen.getByText('new failure')).toBeInTheDocument();
+  it('reopens on the run that failed, with its message and its topic', () => {
+    render(<GenerateDialog generating={false} onGenerate={vi.fn()} onCancel={vi.fn()} onClose={vi.fn()}
+      initial={{ topic: '강화학습', modules: 3 }} progress={{ step: -1, step_name: 'error', progress: 0, message: '만들지 못했습니다.' }} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('만들지 못했습니다.');
+    expect(screen.getByRole('textbox', { name: '주제' })).toHaveValue('강화학습');
+    expect(screen.getByRole('spinbutton')).toHaveValue(3);
   });
 
   it('says when the list or a course cannot be loaded', () => {
