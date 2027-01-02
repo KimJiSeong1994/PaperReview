@@ -24,6 +24,8 @@ from .research_projects import Label, Principal
 
 class PrivateAgentRoute(APIRoute):
     """Never reflect the submitted dataset in FastAPI's validation input."""
+    detail = "요청 항목, 글 길이, 파일 크기와 숫자 형식을 확인하세요."
+
     def get_route_handler(self):
         handler = super().get_route_handler()
 
@@ -31,7 +33,7 @@ class PrivateAgentRoute(APIRoute):
             try:
                 return await handler(request)
             except RequestValidationError:
-                return JSONResponse({"detail": "요청 항목, 글 길이, 파일 크기와 숫자 형식을 확인하세요."}, status_code=422,
+                return JSONResponse({"detail": self.detail}, status_code=422,
                                     headers={"Cache-Control": "private, no-store"})
             except HTTPException as exc:
                 exc.headers = {**(exc.headers or {}), "Cache-Control": "private, no-store"}

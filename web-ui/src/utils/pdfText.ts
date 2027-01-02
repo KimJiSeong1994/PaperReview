@@ -118,3 +118,42 @@ export async function readLocalPdf(file: File): Promise<LocalPdfText> {
     port.terminate();
   }
 }
+
+const TEXT_PAGE_CHARS = 4_000;
+
+/** Splits a text file into pages at line ends. A longer single line is cut at a space, or hard when it has none. */
+export function splitTextPages(text: string): string[] {
+  const pages: string[] = [];
+  for (const line of text.split('\n')) {
+    // The u flag keeps a cut from splitting a surrogate pair.
+    for (const part of line.match(/.{1,3999}(?:\s|$)|.{1,4000}/gsu) ?? ['']) {
+      const last = pages.length - 1;
+      if (last >= 0 && pages[last].length + 1 + part.length <= TEXT_PAGE_CHARS) pages[last] += '\n' + part;
+      else pages.push(part);
+    }
+  }
+  return pages;
+}
+
+/** Reads a .md, .tex or .txt manuscript in this browser. Older Korean files may be EUC-KR. */
+export async function readLocalText(file: File): Promise<LocalPdfText> {
+  const data = new Uint8Array(await file.arrayBuffer());
+  let text = '';
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(data);
+  } catch {
+    try {
+      text = new TextDecoder('euc-kr', { fatal: true }).decode(data);
+    } catch (error) {
+      throw new PdfTextError('파일의 글자를 읽지 못했습니다. UTF-8로 저장한 뒤 다시 올려 주세요.', { cause: error });
+    }
+  }
+  const pages = splitTextPages(text.replace(/\r\n?/g, '\n').replace(UNSTORABLE, ''));
+  if (pages.join('').length > MAX_TOTAL_CHARS) {
+    throw new PdfTextError('원고가 200,000자를 넘어 보관할 수 없습니다. 부록을 덜어낸 파일로 다시 올려 주세요.');
+  }
+  if (pages.join('').replace(/\s/g, '').length < MIN_TEXT_CHARS) {
+    throw new PdfTextError('원고에서 공백을 뺀 글자가 200자보다 적습니다. 본문이 든 파일인지 확인하세요.');
+  }
+  return { title: documentTitle(undefined, file.name), pages, page_count: pages.length };
+}

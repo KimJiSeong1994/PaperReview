@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import ResearchLibrary from '../components/home/ResearchLibrary';
+import { groups } from '../components/home/labTools';
 import { listProjects, saveProject, type Project } from '../api/researchProjects';
 
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: true, userRole: 'user' }) }));
@@ -22,6 +23,10 @@ vi.mock('../components/home/ProjectWorkspace', () => ({
     {project.id} {JSON.stringify(start)} {linked.map(item => item.title).join(',')}
     <button onClick={close}>닫기</button>
   </section>,
+}));
+
+vi.mock('../components/home/ManuscriptDesk', () => ({
+  default: ({ project }: { project: Project }) => <section aria-label="원고 창">{project.id}</section>,
 }));
 
 const sample: Project = { id: 'private-1', name: '첫 프로젝트', revision: 1, updated_at: '', goal: '', conflicts: '', findings: '',
@@ -153,6 +158,18 @@ it('preserves all nine tool destinations while changing the amount of guidance',
     expect(screen.getByRole('button', { name: '설계 제안' })).toHaveAccessibleDescription(/근거 2/);
     expect(screen.queryByRole('region', { name: '선택한 도구' })).toBeNull();
   }
+});
+
+it('offers the manuscript desk for a real project only, apart from the nine tools', async () => {
+  open();
+  await screen.findByRole('region', { name: '원고 검토와 투고 준비' });
+  expect(within(screen.getByRole('region', { name: '연구 도구' })).queryByRole('button', { name: '원고 검토대' })).toBeNull();
+  expect(groups.flatMap(group => group.tools)).toHaveLength(9);
+  fireEvent.click(screen.getByRole('button', { name: '예제 열기' }));
+  expect(screen.queryByRole('button', { name: '원고 검토대' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '프로젝트로 돌아가기' }));
+  fireEvent.click(screen.getByRole('button', { name: '원고 검토대' }));
+  expect(screen.getByRole('region', { name: '원고 창' })).toHaveTextContent(sample.id);
 });
 
 it('does not present an incomplete list as a zero count and supports retry', async () => {
