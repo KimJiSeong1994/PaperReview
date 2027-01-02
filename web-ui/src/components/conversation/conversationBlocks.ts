@@ -140,13 +140,14 @@ const numbersIn = (run: string): number[] => [...run.matchAll(/\d{1,3}/g)].map(m
  * `[Bn]` into `#bm-1,2`; the renderer draws them as chips. In an answer from the
  * reader's PDF, `[Pn]` becomes `#pdf-page-1,2`; elsewhere it is ordinary text.
  * A sentence's full stop goes before its chips, or it could wrap onto a line of its own.
+ * No space between them: the chips belong to the sentence they follow.
  */
 export const linkCitations = (markdown: string, pages = false): string => (
   markdown
     .replace(PAPER_RUN, run => `[${numbersIn(run).join(',')}](${CITE_PREFIX}${numbersIn(run).join(',')})`)
     .replace(BOOKMARK_RUN, run => `[B${numbersIn(run).join(',')}](${BOOKMARK_CITE_PREFIX}${numbersIn(run).join(',')})`)
     .replace(PAGE_RUN, run => !pages ? run : `[P${numbersIn(run).join(',')}](${PAGE_CITE_PREFIX}${numbersIn(run).join(',')})`)
-    .replace(RUN_THEN_STOP, (_, word: string, run: string) => `${word}. ${run.trimEnd()}`)
+    .replace(RUN_THEN_STOP, (_, word: string, run: string) => `${word}.${run.trimEnd()}`)
 );
 
 /** The numbers a `#cite-3,7` / `#bm-1,2` link points at. */
