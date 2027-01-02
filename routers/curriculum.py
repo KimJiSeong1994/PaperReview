@@ -239,6 +239,19 @@ async def list_curricula(
     else:
         enriched = [c for c in enriched if c.get("is_preset")]
 
+    # The catalogue shows how far this reader got without opening every course.
+    # The count is decorative: an unreadable progress file must not take the list down.
+    if current_user:
+        try:
+            own_progress = _load_progress().get(current_user) or {}
+            for entry in enriched:
+                marks = own_progress.get(entry["id"]) or {}
+                entry["read_count"] = len(marks.get("read_papers") or [])
+        except (OSError, AttributeError, TypeError):
+            logger.warning(
+                "Curriculum progress is unreadable; listing without read counts", exc_info=True
+            )
+
     return {"curricula": enriched}
 
 

@@ -13,6 +13,8 @@ export interface CurriculumSummary {
   owner?: string | null;
   forked_from?: string | null;
   has_share?: boolean;
+  /** Papers this signed-in reader marked read. */
+  read_count?: number;
 }
 
 export interface CurriculumPaper {

@@ -12,9 +12,11 @@ interface ReviewActionProps {
   review: ReviewState;
   label: string;
   onStart: (rerun: boolean) => void;
+  /** Asked before a first run that costs more than one paper. */
+  confirmStart?: string;
 }
 
-export default function ReviewAction({ review, label, onStart }: ReviewActionProps) {
+export default function ReviewAction({ review, label, onStart, confirmStart }: ReviewActionProps) {
   const { running, blocked, savedId, saveStatus, onSave } = review;
   if (saveStatus === 'reportError' || saveStatus === 'reading') {
     return <span className="curriculum-review-status">
@@ -41,7 +43,9 @@ export default function ReviewAction({ review, label, onStart }: ReviewActionPro
       </div>
     );
   }
-  return <button className="curriculum-detail-action-btn deep-review" disabled={blocked} onClick={() => onStart(false)}>
+  return <button className="curriculum-detail-action-btn deep-review" disabled={blocked} onClick={() => {
+    if (!confirmStart || window.confirm(confirmStart)) onStart(false);
+  }}>
     {saveStatus === 'startError' ? '분석 다시 시도' : label}
   </button>;
 }

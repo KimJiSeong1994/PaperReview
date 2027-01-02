@@ -30,8 +30,17 @@ export function rememberSelection({ course, module, paper }: Selection) {
     if (module) position.set('module', module);
     if (paper) position.set('paper', paper);
     localStorage.setItem(key + '|' + encodeURIComponent(course), position.toString());
-    localStorage.setItem(key, course);
+    // Looking into a course is not studying it: only an open paper moves the resume link.
+    if (paper) localStorage.setItem(key, course);
   } catch { /* The URL remains usable when storage is unavailable. */ }
+}
+
+/** A read mark counts as studying even when no paper is open. */
+export function rememberStudied(course: string) {
+  try {
+    const key = accountKey();
+    if (key) localStorage.setItem(key, course);
+  } catch { /* Storage is optional. */ }
 }
 
 export function forgetSelection(course: string) {

@@ -5,14 +5,14 @@
   "instructor": "Trevor Hastie, Robert Tibshirani, John Duchi",
   "difficulty": "advanced",
   "prerequisites": ["Linear Algebra", "Probability & Statistics (STATS 116)", "CS109 or equivalent", "Matrix Calculus", "R or Python programming", "Basic Machine Learning (CS229 or equivalent)"],
-  "description": "Advanced applied statistics focusing on modern learning methods. Covers clustering, dimensionality reduction, spectral methods, matrix decomposition, and their applications to genomics, information retrieval, and recommender systems.",
+  "description": "현대적 학습 방법에 초점을 둔 고급 응용 통계를 다룬다. 군집화, 차원 축소, 스펙트럼 방법, 행렬 분해와 이를 유전체학·정보 검색·추천 시스템에 응용하는 방법을 포함한다.",
   "url": "https://web.stanford.edu/class/stats315a/",
   "modules": [
     {
       "id": "mod-01",
       "week": 1,
       "title": "Statistical Learning Framework",
-      "description": "Overview of statistical learning theory, bias-variance tradeoff, and model selection.",
+      "description": "통계적 학습 이론의 개요, 편향-분산 트레이드오프, 모델 선택을 학습한다.",
       "topics": [
         {
           "id": "topic-01-01",
@@ -76,7 +76,7 @@
       "id": "mod-02",
       "week": 2,
       "title": "Regularization and Sparsity",
-      "description": "Ridge regression, Lasso, elastic net, and the geometry of regularization.",
+      "description": "릿지 회귀, 라쏘, 엘라스틱 넷과 규제의 기하학적 해석을 학습한다.",
       "topics": [
         {
           "id": "topic-02-01",
@@ -140,7 +140,7 @@
       "id": "mod-03",
       "week": 3,
       "title": "Clustering Methods",
-      "description": "K-means, hierarchical clustering, spectral clustering, and model-based approaches.",
+      "description": "k-평균, 계층적 군집화, 스펙트럼 군집화, 모델 기반 접근을 학습한다.",
       "topics": [
         {
           "id": "topic-03-01",
@@ -204,7 +204,7 @@
       "id": "mod-04",
       "week": 4,
       "title": "Dimensionality Reduction and Matrix Decomposition",
-      "description": "PCA, SVD, non-negative matrix factorization, and their applications.",
+      "description": "PCA, SVD, 비음수 행렬 분해와 그 응용을 학습한다.",
       "topics": [
         {
           "id": "topic-04-01",
@@ -268,7 +268,7 @@
       "id": "mod-05",
       "week": 5,
       "title": "Ensemble Methods and Boosting",
-      "description": "Bagging, random forests, gradient boosting, and AdaBoost.",
+      "description": "배깅, 랜덤 포레스트, 그래디언트 부스팅, AdaBoost를 학습한다.",
       "topics": [
         {
           "id": "topic-05-01",
@@ -343,7 +343,7 @@
       "id": "mod-06",
       "week": 6,
       "title": "Applications: Recommender Systems and Information Retrieval",
-      "description": "Collaborative filtering, matrix completion, PageRank, and latent semantic analysis.",
+      "description": "협업 필터링, 행렬 완성, PageRank, 잠재 의미 분석을 학습한다.",
       "topics": [
         {
           "id": "topic-06-01",

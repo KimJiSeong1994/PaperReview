@@ -22,7 +22,7 @@ import type {
   CurriculumCourse,
   CurriculumPaper,
 } from '../components/curriculum/types';
-import { forgetSelection, rememberedReviews, rememberReviews, savedReviewKey } from '../components/curriculum/memory';
+import { forgetSelection, rememberedReviews, rememberReviews, rememberStudied, savedReviewKey } from '../components/curriculum/memory';
 import { useDeepReview } from './useDeepReview';
 import { paperQuestion } from '../utils/blogPaperReference';
 
@@ -64,7 +64,7 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
   const setNotice = useCallback((text: string) => showNotice({ text }), []);
   useEffect(() => {
     if (!notice.text) return undefined;
-    const timeout = window.setTimeout(() => setNotice(''), 4000);
+    const timeout = window.setTimeout(() => setNotice(''), 6000);
     return () => window.clearTimeout(timeout);
   }, [notice, setNotice]);
 
@@ -186,17 +186,24 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
       else next.delete(paperId);
       return next;
     });
+    const countRead = (change: number) => setCourses(previous => previous.map(course =>
+      course.id === courseId && typeof course.read_count === 'number'
+        ? { ...course, read_count: Math.max(0, course.read_count + change) } : course));
     applyRead(!wasRead);
+    countRead(wasRead ? -1 : 1);
+    if (!wasRead) rememberStudied(courseId);
     if (!localStorage.getItem('access_token')) return;
     const request = Symbol();
-    pendingReads.current.set(paperId, request);
+    const key = JSON.stringify([courseId, paperId]); // a copied course has the same paper ids
+    pendingReads.current.set(key, request);
     updateCurriculumProgress(courseId, paperId, !wasRead).catch(() => {
-      if (pendingReads.current.get(paperId) !== request) return;
+      if (pendingReads.current.get(key) !== request) return;
       setNotice('읽음 표시를 저장하지 못해 이전 상태로 되돌렸습니다. 다시 시도해 주세요.');
+      countRead(wasRead ? 1 : -1);
       // The marks on hand can still be this course's while another one is loading.
       if (loadedCourseIdRef.current === courseId) applyRead(wasRead);
     }).finally(() => {
-      if (pendingReads.current.get(paperId) === request) pendingReads.current.delete(paperId);
+      if (pendingReads.current.get(key) === request) pendingReads.current.delete(key);
     });
   }, [readPapers]);
 
@@ -234,13 +241,18 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
 
   // Compute progress stats for current course — O(readPapers) with Set lookup
   const progressStats = useMemo(() => {
-    if (!courseDetail) return { read: 0, total: 0, percent: 0 };
+    if (!courseDetail) return { read: 0, total: 0, percent: 0, required: { read: 0, total: 0 } };
     const total = coursePaperIds.size;
     let read = 0;
     for (const id of readPapers) {
       if (coursePaperIds.has(id)) read++;
     }
-    return { read, total, percent: total > 0 ? Math.round((read / total) * 100) : 0 };
+    const required = [...new Set(courseDetail.modules.flatMap(mod => mod.topics.flatMap(topic =>
+      topic.papers.filter(paper => paper.category === 'required').map(paper => paper.id))))];
+    return {
+      read, total, percent: total > 0 ? Math.round((read / total) * 100) : 0,
+      required: { read: required.filter(id => readPapers.has(id)).length, total: required.length },
+    };
   }, [courseDetail, readPapers, coursePaperIds]);
 
   // Module progress — memoized as a map
@@ -341,6 +353,14 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
       setGenerateProgress({ step: -1, step_name: 'error', progress: 0, message: errMsg });
       setGenerating(false);
     }
+  }, [loadCourses]);
+
+  /** Step -1 keeps the dialog open on its form, with this line above it. */
+  const cancelGenerate = useCallback(() => {
+    generateAbortRef.current?.abort();
+    setGenerating(false);
+    setGenerateProgress({ step: -1, step_name: 'cancelled', progress: 0, message: '만들기를 중단했습니다.' });
+    void loadCourses(); // the server may have saved the course while the confirm dialog was up
   }, [loadCourses]);
 
   // ── Deep Review & Bookmark integration ──
@@ -561,6 +581,7 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
     handleToggleRead,
     handleSearchPaper,
     handleGenerate,
+    cancelGenerate,
     handleFork,
     handleDelete,
     handleShare,

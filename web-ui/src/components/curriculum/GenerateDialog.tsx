@@ -8,6 +8,7 @@ interface GenerateDialogProps {
   generating: boolean;
   progress: CurriculumGenerateProgress | null;
   onGenerate: (topic: string, difficulty: string, modules: number, options: GenerateOptions) => Promise<void>;
+  onCancel: () => void;
   onClose: () => void;
 }
 
@@ -16,7 +17,7 @@ const STEPS: Record<string, string> = {
 };
 
 /** Asks for a topic, then shows the four build steps. Closes by itself when the course is ready. */
-export default function GenerateDialog({ generating, progress, onGenerate, onClose }: GenerateDialogProps) {
+export default function GenerateDialog({ generating, progress, onGenerate, onCancel, onClose }: GenerateDialogProps) {
   const modal = useModalDialog();
   const [topic, setTopic] = useState('');
   const [difficulty, setDifficulty] = useState('intermediate');
@@ -24,6 +25,7 @@ export default function GenerateDialog({ generating, progress, onGenerate, onClo
   const [goals, setGoals] = useState('');
   const [preference, setPreference] = useState('balanced');
   const started = useRef(false);
+  const [stale] = useState(progress); // left over from before this dialog was opened
 
   // The hook clears the progress on success and leaves step -1 behind on failure.
   useEffect(() => {
@@ -31,8 +33,10 @@ export default function GenerateDialog({ generating, progress, onGenerate, onClo
     else if (started.current) {
       started.current = false;
       if (!progress) onClose();
+      // The pressed button is gone with the progress view.
+      else modal.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     }
-  }, [generating, progress, onClose]);
+  }, [generating, progress, onClose, modal]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -42,7 +46,7 @@ export default function GenerateDialog({ generating, progress, onGenerate, onClo
       ...(preference !== 'balanced' && { paper_preference: preference }),
     });
   };
-  const failed = !generating && progress?.step === -1;
+  const failed = !generating && progress?.step === -1 && progress !== stale;
   const percent = progress ? Math.max(0, Math.min(100, Math.round((progress.step - 1) * 25 + progress.progress / 4))) : 0;
 
   return (
@@ -66,6 +70,9 @@ export default function GenerateDialog({ generating, progress, onGenerate, onClo
             </>
           )}
           <p>이 화면을 떠나면 만들기가 중단됩니다.</p>
+          <button type="button" onClick={() => {
+            if (window.confirm('커리큘럼 만들기를 중단할까요?')) onCancel();
+          }}>만들기 중단</button>
         </div>
       ) : (
         <form onSubmit={submit}>
@@ -96,6 +103,7 @@ export default function GenerateDialog({ generating, progress, onGenerate, onClo
               </select>
             </label>
           </details>
+          <p>만드는 동안에는 이 화면에 머물러 주세요. 다른 화면으로 가면 만들기가 중단됩니다.</p>
           <button type="submit" disabled={!topic.trim()}>만들기</button>
         </form>
       )}

@@ -98,6 +98,17 @@ describe('curriculum workspace', () => {
     expect(screen.getByTestId('position').textContent).toBe('/curriculum');
   });
 
+  it('marks the last paper of a week and goes on to the next week', async () => {
+    workspace('/curriculum?course=course-ID');
+    fireEvent.click(await screen.findByRole('button', { name: '연구 1 열기' }));
+    expect(screen.getByText('1주차 · 1/1')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '읽음으로 표시' }));
+    expect(updateCurriculumProgress).toHaveBeenCalledExactlyOnceWith('course-ID', 'p1', true);
+    fireEvent.click(within(screen.getByRole('navigation', { name: '논문 이동' })).getByRole('button', { name: '2주차로 이동' }));
+    expect(screen.getByTestId('position').textContent).toBe('/curriculum?course=course-ID&module=m2');
+    expect(screen.getByRole('main')).toHaveFocus();
+  });
+
   it('does not show a different reader’s saved progress when the server is offline', async () => {
     const first = workspace('/curriculum?course=course-ID');
     const read = await screen.findByRole('checkbox', { name: '연구 1 읽음 표시' });

@@ -4,7 +4,7 @@ import type { CurriculumCourse } from './types';
 interface CourseOutlineProps {
   course: CurriculumCourse;
   selectedModuleId: string | null;
-  progress: { read: number; total: number; percent: number };
+  progress: { read: number; total: number; percent: number; required: { read: number; total: number } };
   getModuleProgress: (moduleId: string) => { read: number; total: number };
   onSelectModule: (id: string) => void;
 }
@@ -15,14 +15,17 @@ export default function CourseOutline({ course, selectedModuleId, progress, getM
     const { read, total } = getModuleProgress(module.id);
     return { text: `${module.week}주차 ${module.title}`, count: `${read}/${total}` };
   };
+  const { required } = progress;
+  const tracksRequired = required.total > 0 && required.total < progress.total;
+  const tracked = tracksRequired ? required : progress;
   return (
     <aside className="curriculum-outline" aria-label="코스 목차">
       <h1>{course.name}</h1>
       <CourseMeta course={{ ...course, total_modules: course.modules.length, total_papers: progress.total }} />
       {progress.total > 0 && (
         <div className="curriculum-progress">
-          <progress max={progress.total} value={progress.read} aria-label="코스 진행률" />
-          <span>{progress.read}/{progress.total}편 읽음</span>
+          <progress max={tracked.total} value={tracked.read} aria-label={tracksRequired ? '필수 논문 진행률' : '코스 진행률'} />
+          <span>{tracksRequired && `필수 ${required.read}/${required.total}편 · 전체 `}{progress.read}/{progress.total}편 읽음</span>
         </div>
       )}
       <details>

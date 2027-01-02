@@ -5,14 +5,14 @@
   "instructor": "Stefan Wager, Dirk Rothenhaeusler",
   "difficulty": "advanced",
   "prerequisites": ["Probability & Statistics (STATS 200 or equivalent)", "Linear Algebra", "CS109 or equivalent", "Basic Machine Learning (CS229 helpful)", "R or Python programming"],
-  "description": "Foundations of causal inference from observational and experimental data. Covers potential outcomes, randomized experiments, propensity scores, instrumental variables, regression discontinuity, and modern machine learning approaches to heterogeneous treatment effects.",
+  "description": "관찰 자료와 실험 자료에서 인과를 추론하는 기초를 다룬다. 잠재적 결과, 무작위 실험, 성향 점수, 도구 변수, 회귀 불연속, 그리고 이질적 처치 효과를 추정하는 최신 머신러닝 접근을 포함한다.",
   "url": "https://web.stanford.edu/~swager/stats361.html",
   "modules": [
     {
       "id": "mod-01",
       "week": 1,
       "title": "Foundations: Potential Outcomes and Randomization",
-      "description": "Rubin causal model, potential outcomes framework, and randomized controlled trials.",
+      "description": "Rubin 인과 모형, 잠재적 결과 프레임워크, 무작위 대조 시험을 학습한다.",
       "topics": [
         {
           "id": "topic-01-01",
@@ -76,7 +76,7 @@
       "id": "mod-02",
       "week": 2,
       "title": "Observational Studies and Propensity Scores",
-      "description": "Propensity score matching, inverse probability weighting, and doubly robust estimation.",
+      "description": "성향 점수 매칭, 역확률 가중, 이중 강건 추정을 학습한다.",
       "topics": [
         {
           "id": "topic-02-01",
@@ -140,7 +140,7 @@
       "id": "mod-03",
       "week": 3,
       "title": "Instrumental Variables and Regression Discontinuity",
-      "description": "IV estimation, LATE, compliance, and regression discontinuity designs.",
+      "description": "도구 변수 추정, 국소 평균 처치 효과(LATE), 순응, 회귀 불연속 설계를 학습한다.",
       "topics": [
         {
           "id": "topic-03-01",
@@ -204,7 +204,7 @@
       "id": "mod-04",
       "week": 4,
       "title": "Heterogeneous Treatment Effects",
-      "description": "CATE estimation, causal forests, meta-learners, and personalized treatment.",
+      "description": "조건부 평균 처치 효과(CATE) 추정, 인과 포레스트, 메타 러너, 개인화 처치를 학습한다.",
       "topics": [
         {
           "id": "topic-04-01",
@@ -268,7 +268,7 @@
       "id": "mod-05",
       "week": 5,
       "title": "Sensitivity Analysis and Mediation",
-      "description": "Unmeasured confounding, sensitivity analysis, and causal mediation analysis.",
+      "description": "관측되지 않은 교란, 민감도 분석, 인과 매개 분석을 학습한다.",
       "topics": [
         {
           "id": "topic-05-01",
@@ -332,7 +332,7 @@
       "id": "mod-06",
       "week": 6,
       "title": "Synthetic Controls and Policy Learning",
-      "description": "Synthetic control methods, difference-in-differences, and optimal policy learning.",
+      "description": "합성 통제법, 이중차분법, 최적 정책 학습을 다룬다.",
       "topics": [
         {
           "id": "topic-06-01",

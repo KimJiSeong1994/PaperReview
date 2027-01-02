@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { DIFFICULTY_LABEL } from './labels';
 import type { CurriculumSummary } from './types';
 
-export interface CourseActionHandlers {
+interface CourseActionHandlers {
   forking: boolean;
   onFork: (id: string) => void;
   onShare: (id: string) => void;
@@ -19,7 +19,9 @@ export function CourseActions({ course, forking, onFork, onShare, onRevokeShare,
   return (
     <>
       {course.has_share
-        ? <button type="button" aria-label={`공유 해제 · ${course.name}`} onClick={() => onRevokeShare(course.id)}>공유 해제</button>
+        ? <button type="button" aria-label={`공유 해제 · ${course.name}`} onClick={() => {
+          if (confirm('공유를 해제하면 이미 보낸 링크가 더 이상 열리지 않습니다. 해제할까요?')) onRevokeShare(course.id);
+        }}>공유 해제</button>
         : <button type="button" aria-label={`공유 링크 만들기 · ${course.name}`} onClick={() => onShare(course.id)}>공유 링크 만들기</button>}
       <button type="button" className="is-danger" aria-label={`커리큘럼 삭제 · ${course.name}`} onClick={() => {
         if (confirm(`'${course.name}' 커리큘럼을 삭제할까요? 되돌릴 수 없습니다.`)) onDelete(course.id);
@@ -39,17 +41,29 @@ export function CourseMeta({ course }: { course: CurriculumSummary }) {
   );
 }
 
-interface CatalogueProps extends CourseActionHandlers {
+function ReadProgress({ course }: { course: CurriculumSummary }) {
+  const total = course.total_papers;
+  const read = Math.min(course.read_count ?? 0, total);
+  if (read <= 0) return null;
+  return (
+    <span className="curriculum-card-progress">
+      <progress max={total} value={read} aria-hidden="true" />
+      <span>{read === total ? '모두 읽음' : `${read}/${total}편 읽음`}</span>
+    </span>
+  );
+}
+
+interface CatalogueProps {
   presetCourses: CurriculumSummary[];
   myCourses: CurriculumSummary[];
   loading: boolean;
   failed: boolean;
   onRetry: () => void;
-  /** The course this reader had open last. */
+  /** The course where this reader last opened or marked a paper. */
   lastCourse?: CurriculumSummary;
 }
 
-export default function CourseCatalogue({ presetCourses, myCourses, loading, failed, onRetry, lastCourse, ...actions }: CatalogueProps) {
+export default function CourseCatalogue({ presetCourses, myCourses, loading, failed, onRetry, lastCourse }: CatalogueProps) {
   const section = (title: string, courses: CurriculumSummary[], empty: ReactNode) => (
     <section aria-label={title}>
       <h2>{title} <span>{courses.length}</span></h2>
@@ -61,8 +75,8 @@ export default function CourseCatalogue({ presetCourses, myCourses, loading, fai
                 <strong>{course.name}</strong>
                 {course.description && <span className="curriculum-course-text">{course.description}</span>}
                 <CourseMeta course={course} />
+                <ReadProgress course={course} />
               </Link>
-              <div className="curriculum-actions"><CourseActions course={course} {...actions} /></div>
             </li>
           ))}
         </ul>
@@ -80,7 +94,11 @@ export default function CourseCatalogue({ presetCourses, myCourses, loading, fai
         <>
           {lastCourse && (
             <Link className="curriculum-resume" to={`/curriculum?course=${encodeURIComponent(lastCourse.id)}`}>
-              이어서 학습 · {lastCourse.name} <span aria-hidden="true">→</span>
+              <span className="curriculum-resume-text">
+                <span>이어서 학습 · {lastCourse.name}</span>{' '}
+                <ReadProgress course={lastCourse} />
+              </span>
+              <span aria-hidden="true">→</span>
             </Link>
           )}
           {section('내 커리큘럼', myCourses, <p className="curriculum-message">추천 코스를 복사하거나 직접 만들면 여기에 모입니다.</p>)}

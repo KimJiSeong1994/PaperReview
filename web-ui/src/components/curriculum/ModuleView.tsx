@@ -9,6 +9,8 @@ interface ModuleViewProps {
   readPapers: Set<string>;
   selectedPaperId: string | null;
   onSelectPaper: (id: string) => void;
+  /** Opens the paper itself, not only its panel. */
+  onReadPaper: (paper: CurriculumPaper) => void;
   onToggleRead: (id: string) => void;
   getModuleProgress: (moduleId: string) => { read: number; total: number };
   onDeepReviewModule?: (moduleId: string, rerun: boolean) => void;
@@ -66,6 +68,10 @@ function PaperCard({
       >
         <div className="curriculum-paper-title">{paper.title}</div>
         <div className="curriculum-paper-meta">
+          <span className={`curriculum-category-badge ${paper.category}`}>
+            {CATEGORY_LABEL[paper.category] ?? paper.category}
+          </span>
+          {' · '}
           {paper.authors.slice(0, 3).join(', ')}
           {paper.authors.length > 3 && ' et al.'}
           {' · '}
@@ -73,9 +79,6 @@ function PaperCard({
         </div>
         {paper.context && <div className="curriculum-paper-context">{paper.context}</div>}
       </div>
-      <span className={`curriculum-category-badge ${paper.category}`}>
-        {CATEGORY_LABEL[paper.category] ?? paper.category}
-      </span>
     </div>
   );
 }
@@ -85,6 +88,7 @@ export default function ModuleView({
   readPapers,
   selectedPaperId,
   onSelectPaper,
+  onReadPaper,
   onToggleRead,
   getModuleProgress,
   onDeepReviewModule,
@@ -116,8 +120,8 @@ export default function ModuleView({
         </div>
         <div className="curriculum-module-header-actions">
           {nextPaper ? (
-            <button className="curriculum-detail-action-btn primary" onClick={() => onSelectPaper(nextPaper.id)}>
-              {mp.read ? '이어서 읽기' : '첫 논문 읽기'} <span aria-hidden="true">→</span>
+            <button className="curriculum-detail-action-btn primary" onClick={() => onReadPaper(nextPaper)}>
+              {mp.read ? '이어서 읽기' : '첫 논문 읽기'} <span aria-hidden="true">↗</span>
             </button>
           ) : nextModule ? (
             <button className="curriculum-detail-action-btn primary" onClick={nextModule.onSelect}>
@@ -125,7 +129,9 @@ export default function ModuleView({
             </button>
           ) : mp.total > 0 && <span className="curriculum-eyebrow">이번 주 논문을 모두 읽었습니다</span>}
           {onDeepReviewModule && review && mp.total > 0 && (
-            <ReviewAction review={review} label={`논문 전체 분석 (${mp.total}편)`} onStart={rerun => onDeepReviewModule(module.id, rerun)} />
+            <ReviewAction review={review} label={`논문 전체 분석 (${mp.total}편)`}
+              confirmStart={`이 주차 논문 ${mp.total}편을 한 번에 분석합니다. 이용량이 차감될 수 있습니다. 시작할까요?`}
+              onStart={rerun => onDeepReviewModule(module.id, rerun)} />
           )}
         </div>
       </div>
