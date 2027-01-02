@@ -7,6 +7,7 @@ import { ProjectDialog } from './ResearchProjects';
 import LabProjectBrief from './LabProjectBrief';
 import LabDialogue from './LabDialogue';
 import LabWorkflow from './LabWorkflow';
+import ManuscriptDesk from './ManuscriptDesk';
 import { TrialContext } from '../../contexts/trialContext';
 import type { TrialPlan } from './LabTrial';
 import { projectSources, type ProjectItems } from './projectSources';
@@ -96,6 +97,7 @@ function LabBody({ projects, items, loading, incomplete, select, retry, conversa
   const { projects: list, active, picker, setPicker } = projects;
   const [editor, setEditor] = useState<'create' | 'link' | 'manage' | 'question'>('manage');
   const [opened, setOpened] = useState<Tool>();
+  const [desk, setDesk] = useState(false);
   const [benchmark, setBenchmark] = useState<Benchmark>();
   const [proposalId, setProposalId] = useState<string>();
   const [pinRevision, setPinRevision] = useState(0);
@@ -196,10 +198,21 @@ function LabBody({ projects, items, loading, incomplete, select, retry, conversa
       {active && <LabProjectBrief key={active.id + ':' + active.revision + ':' + pinRevision} project={active} editing={!!opened || !!transfer} edit={() => choose('question')} />}
       {incomplete && <p role="alert" className="lab-warning">연결한 자료가 일부만 표시될 수 있습니다. <button type="button" onClick={retry}>자료 다시 불러오기</button></p>}
       {list && <Tools disabled={!active} launch={setOpened} draft={dirty} preview={() => showExample(true)} />}
+      {active && <section className="lab-tools" aria-labelledby="lab-paper-title">
+        <div className="lab-tool-heading"><h2 id="lab-paper-title">원고 검토와 투고 준비</h2></div>
+        <div className="lab-group">
+          <button type="button" className="lab-tool" aria-label="원고 검토대"
+            aria-description="주장과 근거를 대조하고 지도 검토·동료 심사 기록과 답변을 관리합니다" onClick={() => setDesk(true)}>
+            <span><strong>원고 검토대</strong><small>주장과 근거를 대조하고 지도 검토·동료 심사 기록과 답변을 관리합니다</small></span>
+            <LabIcon name="arrow" size={17} />
+          </button>
+        </div>
+      </section>}
       </>}
     </div>
     {picker && <ProjectDialog state={projects} create={editor === 'create'} initialProject={editor === 'link' || editor === 'question' ? active : undefined} focusQuestion={editor === 'question'}
       items={items} onSelect={selectProject} loading={loading} incomplete={incomplete} />}
+    {desk && active && <ManuscriptDesk key={active.id} project={active} close={() => setDesk(false)} />}
     {transfer && active && transfer.projectId === active.id && <ProjectWorkspace project={active} linked={linked}
       start={{ tab: 2 }} template={transfer.template} close={() => setTransfer(undefined)} />}
     {opened && active && <ProjectWorkspace key={active.id} project={active} linked={linked} start={opened.start} proposalId={proposalId} benchmark={benchmark} close={() => {
