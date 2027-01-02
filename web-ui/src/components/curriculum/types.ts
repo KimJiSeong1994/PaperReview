@@ -15,6 +15,8 @@ export interface CurriculumSummary {
   has_share?: boolean;
   /** Papers this signed-in reader marked read. */
   read_count?: number;
+  /** Module titles in week order. */
+  module_titles?: string[];
 }
 
 export interface CurriculumPaper {

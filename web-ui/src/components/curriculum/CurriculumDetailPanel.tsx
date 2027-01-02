@@ -71,6 +71,10 @@ export default function CurriculumDetailPanel({
         <span className="is-wide">닫기 <span aria-hidden="true">×</span></span>
       </button>
       <div className="curriculum-eyebrow">{week}주차 · {position}/{total}</div>
+      <div className="curriculum-detail-pills">
+        <span className={`curriculum-pill ${paper.category}`}>{CATEGORY_LABEL[paper.category] ?? paper.category}</span>
+        {read && <span className="curriculum-pill is-read">읽음</span>}
+      </div>
       <h2 className="curriculum-detail-title">{paper.title}</h2>
       <div className="curriculum-detail-authors">
         {paper.authors.join(', ')}
@@ -79,10 +83,6 @@ export default function CurriculumDetailPanel({
         {paper.venue} · {paper.year}
         {paper.arxiv_id && ` · arXiv: ${paper.arxiv_id}`}
       </div>
-
-      <span className={`curriculum-category-badge ${paper.category}`}>
-        {CATEGORY_LABEL[paper.category] ?? paper.category}
-      </span>
 
       {paper.context && <div className="curriculum-detail-context-box">
         <div className="curriculum-detail-context-label">이 논문이 중요한 이유</div>

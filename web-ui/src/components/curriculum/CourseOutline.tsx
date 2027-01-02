@@ -1,8 +1,12 @@
-import { CourseMeta } from './CourseCatalogue';
-import type { CurriculumCourse } from './types';
+import type { CSSProperties } from 'react';
+import { CheckIcon, CourseMeta } from './CourseCatalogue';
+import { courseSource } from './labels';
+import type { CurriculumCourse, CurriculumSummary } from './types';
 
 interface CourseOutlineProps {
   course: CurriculumCourse;
+  /** The list entry: only it says whether this is a preset or a copy. */
+  summary?: CurriculumSummary;
   selectedModuleId: string | null;
   progress: { read: number; total: number; percent: number; required: { read: number; total: number } };
   getModuleProgress: (moduleId: string) => { read: number; total: number };
@@ -10,17 +14,19 @@ interface CourseOutlineProps {
 }
 
 /** The course's own column: what it is, how far the reader got, and its modules. */
-export default function CourseOutline({ course, selectedModuleId, progress, getModuleProgress, onSelectModule }: CourseOutlineProps) {
+export default function CourseOutline({ course, summary, selectedModuleId, progress, getModuleProgress, onSelectModule }: CourseOutlineProps) {
   const label = (module: CurriculumCourse['modules'][number]) => {
     const { read, total } = getModuleProgress(module.id);
-    return { text: `${module.week}주차 ${module.title}`, count: `${read}/${total}` };
+    return { text: `${module.week}주차 ${module.title}`, count: `${read}/${total}`, read, done: total > 0 && read === total, part: read / (total || 1) };
   };
   const { required } = progress;
+  const source = summary && courseSource(summary);
   const tracksRequired = required.total > 0 && required.total < progress.total;
   const tracked = tracksRequired ? required : progress;
   return (
     <aside className="curriculum-outline" aria-label="코스 목차">
       <h1>{course.name}</h1>
+      {source && <p className="curriculum-source">{source}</p>}
       <CourseMeta course={{ ...course, total_modules: course.modules.length, total_papers: progress.total }} />
       {progress.total > 0 && (
         <div className="curriculum-progress">
@@ -31,7 +37,6 @@ export default function CourseOutline({ course, selectedModuleId, progress, getM
       <details>
         <summary>코스 소개</summary>
         {course.description && <p>{course.description}</p>}
-        {course.instructor && <p>{[course.instructor, course.university].filter(Boolean).join(' · ')}</p>}
         {(course.prerequisites ?? []).length > 0 && <p>선수 지식: {course.prerequisites.join(', ')}</p>}
         {course.url && <a href={course.url} target="_blank" rel="noopener noreferrer">강의 웹사이트 열기 ↗</a>}
       </details>
@@ -44,11 +49,13 @@ export default function CourseOutline({ course, selectedModuleId, progress, getM
       </select>
       <ol>
         {course.modules.map(module => {
-          const { text, count } = label(module);
+          const { text, count, read, done, part } = label(module);
           return (
             <li key={module.id}>
               <button type="button" aria-current={module.id === selectedModuleId ? 'true' : undefined} onClick={() => onSelectModule(module.id)}>
-                <span>{text}</span><small>{count}</small>
+                <span aria-hidden="true" className={`curriculum-week-mark ${done ? 'done' : read ? 'reading' : ''}`}
+                  style={{ '--part': part } as CSSProperties}>{done && <CheckIcon />}</span>
+                <span className="curriculum-week-title">{text}</span><small>{count}</small>
               </button>
             </li>
           );

@@ -16,6 +16,7 @@ import logging
 import re
 import uuid
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -112,6 +113,15 @@ def _load_course(course_id: str) -> Optional[dict]:
     except (json.JSONDecodeError, UnicodeDecodeError):
         logger.error("Corrupted course file: %s", course_id)
         return None
+
+
+@lru_cache(maxsize=512)
+def _module_titles(course_id: str, mtime_ns: int) -> tuple[str, ...]:
+    """Module titles in week order. ``mtime_ns`` only keys the cache: an edited course is read again."""
+    return tuple(
+        module.get("title") or f"{n}주차"
+        for n, module in enumerate(_load_course(course_id)["modules"], 1)
+    )
 
 
 def _save_course(course_id: str, data: dict) -> None:
@@ -238,6 +248,17 @@ async def list_curricula(
         enriched = [c for c in enriched if c.get("is_preset") or c.get("owner") == current_user]
     else:
         enriched = [c for c in enriched if c.get("is_preset")]
+
+    # The weeks are decorative: a course whose file cannot be read is listed without its weeks.
+    # The owner filter can list another user's courses: their week titles stay out.
+    for entry in enriched:
+        if not (entry.get("is_preset") or entry.get("owner") == current_user):
+            continue
+        try:
+            mtime_ns = (CURRICULA_DIR / f"{entry['id']}.json").stat().st_mtime_ns
+            entry["module_titles"] = _module_titles(entry["id"], mtime_ns)
+        except (OSError, KeyError, TypeError, AttributeError):
+            logger.warning("Course file is unreadable; listing without weeks: %s", entry["id"])
 
     # The catalogue shows how far this reader got without opening every course.
     # The count is decorative: an unreadable progress file must not take the list down.
