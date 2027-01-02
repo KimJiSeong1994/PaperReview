@@ -17,6 +17,9 @@ const SavedPapers = createContext<Saves | null>(null);
 
 // Matching titles alone can describe different papers. Verify the source
 // identifier on demand, before creating another standalone paper bookmark.
+// The same arXiv paper may be stored as 2612.00001 or 2612.00001v2.
+const unversioned = (id: unknown) => String(id).replace(/(\d)v\d+$/, '$1');
+
 async function savePaper(paper: Paper, conversationId?: string): Promise<string> {
   const title = paper.title.trim().slice(0, 500);
   const data = await getBookmarks();
@@ -26,7 +29,7 @@ async function savePaper(paper: Paper, conversationId?: string): Promise<string>
     const existing = (await getBookmarkDetail(candidate.id)).papers?.[0];
     const identity = ['doi', 'arxiv_id', 'openalex_id', 'semantic_scholar_id', 'pmid', 'url', 'pdf_url']
       .find(k => paper[k] && existing?.[k]);
-    if (identity && existing[identity] === paper[identity]) {
+    if (identity && unversioned(existing[identity]) === unversioned(paper[identity])) {
       if (conversationId) await setBookmarkConversation(candidate.id, conversationId, 'save');
       return candidate.id;
     }

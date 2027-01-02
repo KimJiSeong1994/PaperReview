@@ -1,0 +1,45 @@
+name: Daily Trends
+
+on:
+  schedule:
+    # 매일 10:23 KST (01:23 UTC). arXiv 는 미국 동부 20시(00시 또는 01시 UTC)에 새 논문을 공개한다.
+    - cron: "23 1 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: daily-trends-production
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - name: Collect the latest arXiv papers on the production server
+        env:
+          DEPLOY_KEY: ${{ secrets.EC2_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+          DEPLOY_TARGET: ${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=15 -o ServerAliveInterval=30 "$DEPLOY_TARGET" 'bash -s' <<'SCRIPT'
+          set -euo pipefail
+          cd ~/PaperReviewAgent
+          mkdir -p data/trends
+          exec 9> data/trends/collect.lock
+          flock -n 9 || { echo "이미 수집이 실행 중" >&2; exit 1; }
+          # 실패하면 이전 목록이 그대로 남는다.
+          timeout 15m nice -n 10 venv/bin/python -m src.trends < /dev/null
+          SCRIPT
+
+      - name: Cleanup credentials
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

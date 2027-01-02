@@ -10,6 +10,7 @@ import { Icon, Row, type IconName } from './HomeRow';
 import HomeSidebar from './HomeSidebar';
 import MascotFace from './MascotFace';
 import GuestHome from './GuestHome';
+import TrendsBlock from './TrendsBlock';
 import { relativeLabel } from './homeTime';
 import { readRecentSearches } from './recentSearches';
 import { readShelf, writeShelf, type ShelvedDraft } from './shelvedDraft';
@@ -377,6 +378,8 @@ function HomeWorkspace({
                 </div>
               )}
             </section>
+
+            <TrendsBlock />
 
             {data.posts.length > 0 && (
               <section>

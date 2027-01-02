@@ -16,6 +16,7 @@ import { preloadBlogPage } from './utils/blogPageLoader';
 const ResearchLibrary = lazy(() => import('./components/home/ResearchLibrary'));
 const MyPage = lazy(() => import('./components/MyPage'));
 const CurriculumPage = lazy(() => import('./components/CurriculumPage'));
+const TrendsPage = lazy(() => import('./components/TrendsPage'));
 const AdminPage = lazy(() => import('./components/AdminPage'));
 const SharedView = lazy(() => import('./components/SharedView'));
 const SharedCurriculumView = lazy(() => import('./components/SharedCurriculumView'));
@@ -312,6 +313,20 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
             )
           }
         />
+        {/* Public. Not indexed: a list of other people's titles, replaced every day. */}
+        <Route
+          path="/trends"
+          element={
+            <>
+              <SEOHead title="연구 동향 | 집현전" description="arXiv에 새로 올라온 AI 논문을 분야별로 훑고 질문이나 저장으로 이어 가세요."
+                locale="ko_KR" robots="noindex,follow" />
+              <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
+                {/* The page stays through a sign-out, so one account's sidebar must not wait for the next. */}
+                <TrendsPage key={String(isAuthenticated)} />
+              </Suspense>
+            </>
+          }
+        />
         <Route
           path="/paper-viewer"
           element={
@@ -481,7 +496,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
       {/* The home/search workspace, conversations, the library and curricula are app surfaces; the site footer lives on the introduce, blog and other reading pages. */}
-      {!['/', '/admin', '/mypage', '/curriculum'].includes(location.pathname.replace(/(.)\/$/, '$1')) && !location.pathname.startsWith('/c/') && !location.pathname.startsWith('/samples/') && (
+      {!['/', '/admin', '/mypage', '/curriculum', '/trends'].includes(location.pathname.replace(/(.)\/$/, '$1')) && !location.pathname.startsWith('/c/') && !location.pathname.startsWith('/samples/') && (
         <SiteFooter locale={englishChrome ? 'en' : 'ko'} />
       )}
     </div>

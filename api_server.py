@@ -532,6 +532,9 @@ app.include_router(research_profile_router)
 from routers.samples import router as samples_router
 
 app.include_router(samples_router)
+from routers.trends import router as trends_router
+
+app.include_router(trends_router)
 
 
 # ── Entrypoint ─────────────────────────────────────────────────────────
