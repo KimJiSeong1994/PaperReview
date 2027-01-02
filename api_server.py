@@ -338,7 +338,9 @@ async def poster_aware_rate_limit_handler(
 ):
     path = request.url.path
     if not _is_poster_rate_limited_path(path):
-        return _rate_limit_exceeded_handler(request, exc)
+        response = _rate_limit_exceeded_handler(request, exc)
+        response.headers.update(exc.headers or {})  # `no-store` from PrivateAgentRoute
+        return response
 
     return JSONResponse(
         status_code=429,

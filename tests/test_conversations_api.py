@@ -16,8 +16,9 @@ from routers.deps.auth import AuthenticatedPrincipal, get_authenticated_principa
 from routers.deps.middleware import limiter
 from routers.deps import storage
 from src.storage.conversation_db import ConversationDB
-from src.storage.soul_db import SoulDB
+from src.storage.soul_db import UNCHECKED, SoulDB
 from src.storage.user_db import AccountLifecycleError
+from tests.test_soul import delete_during_a_profile_build
 
 PAPERS = {
     "arxiv": [
@@ -221,9 +222,9 @@ def test_a_name_the_user_chose_survives_the_routers_title(env):
 def test_delete_forgets_only_what_this_conversation_taught(env):
     souls = storage._get_soul_db()
     conv_id = env.client.post("/api/conversations", json={"message": "q"}).json()["id"]
-    souls.add_memories("alice", "inc-a", [{"kind": "preference", "text": "이 대화에서"}], conv_id)
-    souls.add_memories("alice", "inc-a", [{"kind": "preference", "text": "다른 대화에서"}], "other")
-    souls.save_profile("alice", "inc-a", {"summary": "이 대화에서 배운 요약"}, "h")
+    souls.add_memories("alice", "inc-a", [{"kind": "preference", "text": "이 대화에서"}], conv_id, UNCHECKED)
+    souls.add_memories("alice", "inc-a", [{"kind": "preference", "text": "다른 대화에서"}], "other", UNCHECKED)
+    souls.save_profile("alice", "inc-a", {"summary": "이 대화에서 배운 요약"}, "h", UNCHECKED)
     assert env.other.delete(f"/api/conversations/{conv_id}").status_code == 404
     assert len(souls.get_soul("alice", "inc-a")["memories"]) == 2
     assert souls.get_profile("alice", "inc-a")
@@ -880,7 +881,7 @@ def test_bare_reply_after_review_reports_that_turns_own_session(env, monkeypatch
 
 def test_user_memory_reaches_prompts_and_turns_are_remembered(env):
     env.souls.set_user_md("alice", "inc-a", "박사과정, 짧은 답 선호")
-    env.souls.add_memories("alice", "inc-a", [{"kind": "paper", "text": "심층 리뷰: HiGMem"}], None)
+    env.souls.add_memories("alice", "inc-a", [{"kind": "paper", "text": "심층 리뷰: HiGMem"}], None, UNCHECKED)
     env.calls["route"] = json.dumps({"action": "search", "query": "장기 기억 에이전트", "lead": "찾아볼게요."})
     env.calls["extract"] = '{"items": [{"kind": "fact", "text": "12월 학회 마감"}]}'
     with TestClient(env.client.app) as client:  # keep the loop alive for the post-`done` memory write
@@ -1004,17 +1005,22 @@ def test_forgetting_everything_while_the_answer_is_written_stays_forgotten(env, 
 @pytest.mark.parametrize("exists", [True, False])
 def test_deleting_an_unrelated_conversation_does_not_lose_the_profile_being_built(env, monkeypatch, exists):
     other = env.client.post("/api/conversations", json={"message": "q"}).json()["id"] if exists else "gone"
-    env.souls.add_memories("alice", "inc-a", [{"kind": "interest", "text": "GraphRAG 평가"}], "kept")
-    complete, pending, deleted = turn_runner.create_chat_completion, [other], []
+    env.souls.add_memories("alice", "inc-a", [{"kind": "interest", "text": "GraphRAG 평가"}], "kept", UNCHECKED)
+    complete = turn_runner.create_chat_completion
 
-    def meanwhile(client, **kwargs):
-        if pending:  # once: the deletion rebuilds the profile itself
-            deleted.append(env.client.delete(f"/api/conversations/{pending.pop()}").status_code)
-        return complete(client, **kwargs)
+    def while_building(act):
+        pending = [act]
 
-    monkeypatch.setattr(turn_runner, "create_chat_completion", meanwhile)
-    asyncio.run(turn_runner.refresh_profile(AuthenticatedPrincipal("alice", "inc-a")))
-    assert deleted == [200 if exists else 404] and env.souls.get_profile("alice", "inc-a")
+        def meanwhile(client, **kwargs):
+            if pending:
+                pending.pop()()
+            return complete(client, **kwargs)
+
+        monkeypatch.setattr(turn_runner, "create_chat_completion", meanwhile)
+
+    response = delete_during_a_profile_build(
+        TestClient(env.client.app), env.souls, while_building, f"/api/conversations/{other}")
+    assert response.status_code == (200 if exists else 404) and env.souls.get_profile("alice", "inc-a")
 
 
 def test_review_start_limit_per_user(env):
@@ -1608,7 +1614,7 @@ def _many_papers(n=10):
 
 
 def test_search_summary_explains_with_long_abstracts(env):
-    env.souls.add_memories("alice", "inc-a", [{"kind": "preference", "text": "답은 아주 짧게"}], None)
+    env.souls.add_memories("alice", "inc-a", [{"kind": "preference", "text": "답은 아주 짧게"}], None, UNCHECKED)
     env.calls["search_response"] = _search_response(results=_many_papers())
     conv_id = env.client.post("/api/conversations", json={"message": "에이전트 메모리"}).json()["id"]
     _events(env.client, conv_id)
@@ -1925,7 +1931,7 @@ def test_generic_ask_searches_the_profiles_top_interest(env):
 
     env.souls.save_profile("alice", "inc-a", {
         "interests": [{"label": "그래프 기반 추천", "weight": 1.0}, {"label": "cold start", "weight": 0.4}],
-        "keywords": ["graph cold start recommendation"]}, "h")
+        "keywords": ["graph cold start recommendation"]}, "h", UNCHECKED)
     conv_id = env.client.post("/api/conversations", json={"message": "요즘 읽을 만한 논문 추천해줘"}).json()["id"]
     events = _events(env.client, conv_id)
     assert events[-1]["done"]["intent"] == "search"

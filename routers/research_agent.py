@@ -10,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
+from starlette.exceptions import HTTPException as AnyHTTPException
 
 from app.assistant.research_comparison import inspect_pair
 from app.assistant.research_planner import evidence_locations, propose_design
@@ -33,7 +34,7 @@ class PrivateAgentRoute(APIRoute):
             except RequestValidationError:
                 return JSONResponse({"detail": "요청 항목, 글 길이, 파일 크기와 숫자 형식을 확인하세요."}, status_code=422,
                                     headers={"Cache-Control": "private, no-store"})
-            except HTTPException as exc:
+            except AnyHTTPException as exc:  # the rate limiter's 429 is not FastAPI's subclass
                 exc.headers = {**(exc.headers or {}), "Cache-Control": "private, no-store"}
                 raise
 

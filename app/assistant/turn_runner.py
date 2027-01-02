@@ -18,6 +18,7 @@ import threading
 import time
 from collections import deque
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from weakref import WeakValueDictionary
 
 from app.assistant.dialogue import Discussion, constraint_turns, user_excerpts, withdraws_all_conditions
 from app.assistant.documents import PRIVATE_ANSWER, PRIVATE_QUESTION
@@ -1547,14 +1548,27 @@ async def remember_turn(
     return added
 
 
-async def refresh_profile(principal: Any) -> None:
-    """Rebuild the research profile after the soul changed; bounded and never raises (post-`done`)."""
+_profile_locks: WeakValueDictionary = WeakValueDictionary()  # one per account, while a build holds it
+
+
+async def current_profile(principal: Any, timeout: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """The research profile, rebuilt when stale; one build at a time per account.
+
+    Deleting many conversations in a row queues here, and whoever follows a build that saw
+    the latest soul finds it stored and calls no model. *timeout* excludes the wait in the queue.
+    """
     from app.assistant.profile import get_research_profile
 
-    try:
-        await asyncio.wait_for(
-            get_research_profile(principal.username, principal.account_incarnation), PROFILE_REFRESH_SEC
+    async with _profile_locks.setdefault((principal.username, principal.account_incarnation), asyncio.Lock()):
+        return await asyncio.wait_for(
+            get_research_profile(principal.username, principal.account_incarnation), timeout
         )
+
+
+async def refresh_profile(principal: Any) -> None:
+    """Rebuild the research profile after the soul changed; bounded and never raises (post-`done`)."""
+    try:
+        await current_profile(principal, PROFILE_REFRESH_SEC)
     except Exception as exc:
         logger.warning("research profile refresh skipped: %s", type(exc).__name__)
 

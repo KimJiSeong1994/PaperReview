@@ -16,6 +16,8 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
+from src.storage.soul_db import UNCHECKED
+
 ENDPOINTS = ("/api/admin/conversations/stats", "/api/admin/souls/stats", "/api/admin/llm-usage", "/api/admin/search-runs")
 NOW = datetime.now(timezone.utc)
 SECRET = "SECRET-7f3a"
@@ -366,12 +368,12 @@ def test_conversation_stats_activation(client, auth_headers, conv_db):
 
 
 def test_souls_stats_counts_by_kind_and_profile_fill(client, auth_headers, soul_db):
-    soul_db.add_memories("a", "i1", [{"kind": "interest", "text": "graphs"}, {"kind": "topic", "text": "rag"}], None)
-    soul_db.add_memories("a", "i1", [{"kind": "interest", "text": "graphs"}], None)  # hit → 2
-    soul_db.add_memories("b", "i2", [{"kind": "topic", "text": "llm"}], None)
+    soul_db.add_memories("a", "i1", [{"kind": "interest", "text": "graphs"}, {"kind": "topic", "text": "rag"}], None, UNCHECKED)
+    soul_db.add_memories("a", "i1", [{"kind": "interest", "text": "graphs"}], None, UNCHECKED)  # hit → 2
+    soul_db.add_memories("b", "i2", [{"kind": "topic", "text": "llm"}], None, UNCHECKED)
     soul_db.set_user_md("c", "i3", "about me")
-    soul_db.save_profile("a", "i1", {"role": "student", "keywords": ["x"]}, "h")
-    soul_db.save_profile("b", "i2", {"domain": "nlp", "keywords": []}, "h")
+    soul_db.save_profile("a", "i1", {"role": "student", "keywords": ["x"]}, "h", UNCHECKED)
+    soul_db.save_profile("b", "i2", {"domain": "nlp", "keywords": []}, "h", UNCHECKED)
     _sql(soul_db, "UPDATE research_profiles SET updated_at = ? WHERE username = 'b'", (_ago(days=2),))
     body = _stats(client, auth_headers, "/api/admin/souls/stats")
     assert body["accounts"] == {"with_soul": 3, "with_memories": 2, "with_user_md": 1}
@@ -405,9 +407,9 @@ def test_assistant_admin_responses_leak_no_user_text(client, auth_headers, conv_
     _turn(conv_db, cid, "user", _ago(hours=1), content=f"{SECRET} question")
     _turn(conv_db, cid, "assistant", _ago(hours=1), content=f"{SECRET} answer", intent="review",
           blocks=[_review_block("review_20261101_120000_dddddddd", "full")], latency_ms=5)
-    soul_db.add_memories("leaky", inc, [{"kind": "fact", "text": f"{SECRET} memory"}], cid)
+    soul_db.add_memories("leaky", inc, [{"kind": "fact", "text": f"{SECRET} memory"}], cid, UNCHECKED)
     soul_db.set_user_md("leaky", inc, f"{SECRET} user md")
-    soul_db.save_profile("leaky", inc, {"summary": SECRET, "keywords": [SECRET], "role": SECRET}, "h")
+    soul_db.save_profile("leaky", inc, {"summary": SECRET, "keywords": [SECRET], "role": SECRET}, "h", UNCHECKED)
     dumps = [json.dumps(_stats(client, auth_headers, p)) for p in ENDPOINTS]
     users = client.get("/api/admin/users", headers=auth_headers)
     assert users.status_code == 200
@@ -430,9 +432,9 @@ def test_admin_users_enriched_with_current_incarnation_only(client, auth_headers
     _conv(conv_db, "bob", "previous-incarnation")
     _conv(conv_db, "bob", inc, created_at=_ago(days=1))
     last = _conv(conv_db, "bob", inc)
-    soul_db.add_memories("bob", inc, [{"kind": "topic", "text": "a"}, {"kind": "fact", "text": "b"}], None)
-    soul_db.add_memories("bob", "previous-incarnation", [{"kind": "topic", "text": "old"}], None)
-    soul_db.save_profile("bob", inc, {"role": "x"}, "h")
+    soul_db.add_memories("bob", inc, [{"kind": "topic", "text": "a"}, {"kind": "fact", "text": "b"}], None, UNCHECKED)
+    soul_db.add_memories("bob", "previous-incarnation", [{"kind": "topic", "text": "old"}], None, UNCHECKED)
+    soul_db.save_profile("bob", inc, {"role": "x"}, "h", UNCHECKED)
     bob = _users_by_name(client, auth_headers)["bob"]
     assert bob["conversation_count"] == 2 and bob["memory_count"] == 2
     assert bob["last_conversation_at"] == conv_db.get_conversation(last, "bob", inc)["updated_at"]
@@ -468,7 +470,7 @@ def test_admin_users_counts_drop_to_zero_after_user_delete(client, auth_headers,
     inc = _user("gone")
     cid = _conv(conv_db, "gone", inc)
     _turn(conv_db, cid, "user", _ago(hours=1))
-    soul_db.add_memories("gone", inc, [{"kind": "topic", "text": "a"}], None)
+    soul_db.add_memories("gone", inc, [{"kind": "topic", "text": "a"}], None, UNCHECKED)
     assert _stats(client, auth_headers)["totals"]["user_turns"] == 1
     resp = client.delete("/api/admin/users/gone", headers=auth_headers)
     assert resp.status_code == 200, resp.text
