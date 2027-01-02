@@ -17,13 +17,15 @@ _TRUSTED_PROXIES = set(
 def _get_real_ip(request: Request) -> str:
     """Extract real client IP from X-Forwarded-For header.
 
-    Only trusts X-Forwarded-For when the direct client is a known reverse proxy.
+    Only trusts X-Forwarded-For when the direct client is a known reverse proxy,
+    and then only the last value: the proxy appends the address it saw to whatever
+    the client sent, so every earlier value is the client's own claim.
     """
     client_ip = request.client.host if request.client else "127.0.0.1"
     if client_ip in _TRUSTED_PROXIES:
         forwarded = request.headers.get("X-Forwarded-For", "")
         if forwarded:
-            return forwarded.split(",")[0].strip()
+            return forwarded.split(",")[-1].strip()
     return client_ip
 
 
