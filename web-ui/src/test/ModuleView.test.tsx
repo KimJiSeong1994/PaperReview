@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import CurriculumDetailPanel from '../components/curriculum/CurriculumDetailPanel';
 import ModuleView from '../components/curriculum/ModuleView';
 import type { CurriculumModule } from '../components/curriculum/types';
 
@@ -12,7 +13,7 @@ const module: CurriculumModule = {
 };
 const props = {
   module, readPapers: new Set<string>(), selectedPaperId: null,
-  onSelectPaper: vi.fn(), onToggleRead: vi.fn(), getModuleProgress: () => ({ read: 0, total: 1 }),
+  onSelectPaper: vi.fn(), onReadPaper: vi.fn(), onToggleRead: vi.fn(), getModuleProgress: () => ({ read: 0, total: 1 }),
 };
 
 beforeEach(() => vi.clearAllMocks());
@@ -32,5 +33,70 @@ describe('ModuleView paper card', () => {
     // The mark is not nested inside any button-role element.
     expect(read.closest('[role="button"]')).toBeNull();
     expect(card.querySelector('[role="checkbox"]')).toBeNull();
+  });
+
+  it('reads the first unread paper from the header', () => {
+    const [topic] = module.topics;
+    const second = { ...topic.papers[0], id: 'p2', title: 'BERT' };
+    render(<ModuleView {...props} module={{ ...module, topics: [{ ...topic, papers: [topic.papers[0], second] }] }}
+      readPapers={new Set(['p1'])} getModuleProgress={() => ({ read: 1, total: 2 })} />);
+    fireEvent.click(screen.getByRole('button', { name: '이어서 읽기' }));
+    expect(props.onReadPaper).toHaveBeenCalledExactlyOnceWith(second);
+  });
+
+  it('asks before analysing a whole module', () => {
+    const onDeepReviewModule = vi.fn();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    render(<ModuleView {...props} onDeepReviewModule={onDeepReviewModule} review={{ running: false, blocked: false, onSave: vi.fn() }} />);
+    const start = screen.getByRole('button', { name: '논문 전체 분석 (1편)' });
+    fireEvent.click(start);
+    expect(onDeepReviewModule).not.toHaveBeenCalled();
+    fireEvent.click(start);
+    expect(onDeepReviewModule).toHaveBeenCalledExactlyOnceWith('m1', false);
+    confirm.mockRestore();
+  });
+
+  it('starts the meta line with the category', () => {
+    render(<ModuleView {...props} />);
+    expect(screen.getByText('필수').closest('.curriculum-paper-meta')).toHaveTextContent('필수 · Vaswani · 2017 · NeurIPS');
+  });
+});
+
+describe('CurriculumDetailPanel', () => {
+  const panel = {
+    paper: module.topics[0].papers[0], week: 1, position: 1, total: 2,
+    onClose: vi.fn(), onSearchPaper: vi.fn(), onViewPaper: vi.fn(), onToggleRead: vi.fn(), onNext: vi.fn(),
+  };
+
+  it('leads with the paper and goes on after the read mark', () => {
+    render(<CurriculumDetailPanel {...panel} />);
+    expect(screen.getByText('1주차 · 1/2')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '논문 보기' })).toHaveClass('primary');
+    expect(screen.getByRole('button', { name: '이 논문으로 질문 작성' })).not.toHaveClass('primary');
+    expect(screen.getByRole('button', { name: '이전 논문' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '읽음으로 표시하고 다음 논문' }));
+    expect(panel.onToggleRead).toHaveBeenCalledExactlyOnceWith('p1');
+    expect(panel.onNext).toHaveBeenCalledOnce();
+    expect(panel.onToggleRead.mock.invocationCallOrder[0]).toBeLessThan(panel.onNext.mock.invocationCallOrder[0]);
+  });
+
+  it('ignores the second click of a double-click', () => {
+    render(<CurriculumDetailPanel {...panel} />);
+    fireEvent.click(screen.getByRole('button', { name: '읽음으로 표시하고 다음 논문' }), { detail: 2 });
+    expect(panel.onToggleRead).not.toHaveBeenCalled();
+  });
+
+  it('takes a read mark back without moving, and ends the module at the next week', () => {
+    const onSelect = vi.fn();
+    const { rerender } = render(<CurriculumDetailPanel {...panel} read />);
+    const unread = screen.getByRole('button', { name: '읽음 표시 취소' });
+    expect(unread).not.toHaveAttribute('aria-pressed');
+    fireEvent.click(unread);
+    expect(panel.onToggleRead).toHaveBeenCalledOnce();
+    expect(panel.onNext).not.toHaveBeenCalled();
+    rerender(<CurriculumDetailPanel {...panel} onNext={undefined} nextModule={{ week: 2, onSelect }} />);
+    expect(screen.getByRole('button', { name: '읽음으로 표시' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '2주차로 이동' }));
+    expect(onSelect).toHaveBeenCalledOnce();
   });
 });

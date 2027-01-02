@@ -1,6 +1,6 @@
 /* ── Curriculum, inside the shared research shell (.home-shell) ───────── */
 :where(.curriculum-page) :is(button, select) { font: inherit; }
-.curriculum-page { overflow-wrap: anywhere; word-break: keep-all; }
+.curriculum-page { position: relative; overflow-wrap: anywhere; word-break: keep-all; }
 .curriculum-page button { cursor: pointer; }
 .curriculum-page button:disabled { opacity: .55; cursor: default; }
 .curriculum-page :is(a, button, select, summary, [role=button], [role=checkbox]):focus-visible {
@@ -37,7 +37,25 @@
 .curriculum-actions .is-danger { color: var(--ws-danger); }
 .curriculum-actions button:hover, .curriculum-message button:hover { text-decoration: underline; text-underline-offset: 4px; }
 
-.curriculum-notice:not(:empty), .curriculum-save {
+/* Over the page, so that showing it moves nothing. */
+.curriculum-notice:not(:empty) {
+  position: absolute;
+  top: calc(var(--ws-bar) + 10px);
+  inset-inline: 0;
+  z-index: 4;
+  width: fit-content;
+  max-width: min(560px, calc(100% - 32px));
+  margin-inline: auto;
+  padding: 11px 18px;
+  border-radius: 12px;
+  background: var(--ws-ink);
+  box-shadow: 0 8px 28px rgb(8 14 34 / 22%);
+  color: var(--ws-paper);
+  font-size: 14px;
+  line-height: 1.6;
+  pointer-events: none;
+}
+.curriculum-save {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -56,19 +74,21 @@
 .curriculum-catalogue { flex: 1; min-height: 0; overflow-y: auto; padding: 26px max(var(--ws-pad), calc((100% - 1040px) / 2)) 64px; }
 .curriculum-catalogue .curriculum-message { padding: 14px 0; }
 .curriculum-lead { margin: 0 0 26px; color: var(--ws-body); font-size: 15px; line-height: 1.7; }
-.curriculum-resume { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin: -12px 0 14px; color: var(--ws-accent); font-size: 15px; font-weight: 650; text-decoration: none; }
-.curriculum-resume:hover { text-decoration: underline; text-underline-offset: 4px; }
+.curriculum-resume { display: flex; align-items: center; gap: 14px; min-height: 44px; margin-bottom: 30px; padding: 16px 18px; border: 1px solid transparent; border-radius: 14px; background: var(--ws-wash); color: var(--ws-accent); font-size: 15px; font-weight: 650; line-height: 1.5; text-decoration: none; }
+.curriculum-resume:hover { border-color: var(--ws-accent); }
+.curriculum-resume-text { display: grid; flex: 1; gap: 6px; min-width: 0; }
+.curriculum-card-progress { display: flex; align-items: center; gap: 10px; color: var(--ws-muted); font-size: 13px; font-weight: 550; font-variant-numeric: tabular-nums; }
+.curriculum-card-progress progress { flex: 1; min-width: 0; max-width: 220px; height: 4px; }
 .curriculum-catalogue section + section { margin-top: 38px; }
 .curriculum-catalogue h2 { margin: 0 0 12px; font-size: 17px; font-weight: 700; }
 .curriculum-catalogue h2 span { margin-left: 4px; color: var(--ws-muted); font-size: 14px; font-weight: 550; }
 .curriculum-catalogue ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
 .curriculum-catalogue li { display: flex; flex-direction: column; border: var(--home-line); border-radius: 14px; background: var(--ws-paper); }
 .curriculum-catalogue li:hover { border-color: var(--ws-accent); }
-.curriculum-catalogue li > a { display: flex; flex: 1; flex-direction: column; gap: 8px; padding: 18px 18px 10px; color: var(--ws-body); text-decoration: none; }
+.curriculum-catalogue li > a { display: flex; flex: 1; flex-direction: column; gap: 8px; padding: 18px; color: var(--ws-body); text-decoration: none; }
 .curriculum-catalogue strong { color: var(--ws-ink); font-size: 16px; line-height: 1.45; overflow-wrap: anywhere; }
 .curriculum-course-text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; font-size: 14px; line-height: 1.65; }
 .curriculum-catalogue .curriculum-course-meta { margin-top: auto; padding-top: 4px; }
-.curriculum-catalogue li .curriculum-actions { margin: 0 8px 6px; }
 .curriculum-course-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--ws-muted); font-size: 13px; line-height: 1.6; }
 .curriculum-level { color: var(--ws-accent); font-weight: 650; }
 .curriculum-level.beginner { color: var(--ws-jade); }
@@ -131,16 +151,23 @@
 .curriculum-category-badge.required { color: var(--ws-accent); }
 
 .curriculum-detail { padding: 10px 24px 48px; border-left: var(--home-line); background: var(--ws-paper); }
-.curriculum-detail-close { min-height: 44px; margin-left: -10px; padding: 0 10px; border: none; background: none; color: var(--ws-muted); font-size: 14px; font-weight: 600; }
-.curriculum-detail-close:hover { color: var(--ws-ink); }
+.curriculum-detail-close, .curriculum-detail-steps button { min-height: 44px; padding: 0 10px; border: none; background: none; color: var(--ws-muted); font-size: 14px; font-weight: 600; }
+.curriculum-detail-close, .curriculum-detail-steps button:first-child { margin-left: -10px; }
+.curriculum-detail-steps button + button { margin-right: -10px; color: var(--ws-accent); }
+.curriculum-detail-close:hover, .curriculum-detail-steps button:hover:not(:disabled) { color: var(--ws-ink); }
 .curriculum-detail-close .is-narrow { display: none; }
-.curriculum-detail-title { margin: 8px 0 10px; font-size: 18px; line-height: 1.45; overflow-wrap: anywhere; }
+.curriculum-detail-title { margin: 4px 0 10px; font-size: 18px; line-height: 1.45; overflow-wrap: anywhere; }
 .curriculum-detail-authors, .curriculum-detail-venue { color: var(--ws-muted); font-size: 14px; line-height: 1.6; }
 .curriculum-detail .curriculum-category-badge { display: inline-block; margin-top: 8px; }
 .curriculum-detail-context-box { margin: 18px 0; padding: 14px 16px; border-radius: 12px; background: var(--ws-soft); }
 .curriculum-detail-context-label { margin-bottom: 5px; color: var(--ws-accent); font-size: 13px; font-weight: 650; }
 .curriculum-detail-context-text { color: var(--ws-body); font-size: 15px; line-height: 1.7; }
-.curriculum-detail-actions, .curriculum-detail-actions .curriculum-review-result { display: grid; gap: 8px; }
+.curriculum-detail .curriculum-eyebrow { margin-top: 4px; font-variant-numeric: tabular-nums; }
+.curriculum-detail-actions, .curriculum-detail-secondary, .curriculum-detail-actions .curriculum-review-result { display: grid; gap: 8px; }
+.curriculum-detail-actions { margin-top: 18px; }
+.curriculum-detail-secondary { margin-top: 8px; }
+.curriculum-detail-secondary .curriculum-detail-action-btn { border-color: transparent; background: var(--ws-soft); color: var(--ws-body); font-weight: 550; }
+.curriculum-detail-steps { display: flex; justify-content: space-between; gap: 8px; margin-top: 22px; padding-top: 8px; border-top: var(--home-line); }
 .curriculum-detail-action-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 14px; border: var(--home-line); border-radius: 10px; background: transparent; color: var(--ws-ink); font-size: 14px; font-weight: 600; text-decoration: none; }
 .curriculum-detail-action-btn:hover:not(:disabled) { border-color: var(--ws-accent); color: var(--ws-accent); }
 .curriculum-detail-action-btn.primary, .curriculum-detail-action-btn.primary:hover:not(:disabled) { border-color: transparent; background: var(--ws-brand); color: #fff; }
@@ -166,13 +193,19 @@
   .curriculum-course, .curriculum-course[data-paper] { display: block; overflow-y: auto; }
   .curriculum-course[data-paper] .curriculum-outline { display: none; }
   .curriculum-outline, .curriculum-main, .curriculum-detail { overflow: visible; }
-  .curriculum-outline { padding: 18px var(--ws-pad) 14px; border-right: none; border-bottom: var(--home-line); }
+  .curriculum-outline { padding: 14px var(--ws-pad) 10px; border-right: none; border-bottom: var(--home-line); }
+  .curriculum-outline h1 { margin-bottom: 6px; font-size: 17px; }
+  .curriculum-outline .curriculum-course-meta { display: none; }
+  .curriculum-progress { display: flex; align-items: center; gap: 12px; margin-top: 0; }
+  .curriculum-progress progress { flex: 1; min-width: 0; }
+  .curriculum-progress span { white-space: nowrap; }
+  .curriculum-outline details { margin: 0; }
   .curriculum-outline ol { display: none; }
   .curriculum-outline > select { display: block; width: 100%; min-height: 44px; padding: 0 10px; border: var(--home-line); border-radius: 9px; background: var(--ws-paper); color: var(--ws-ink); font-size: 16px; }
-  .curriculum-main { padding: 20px var(--ws-pad) 56px; }
+  .curriculum-main { padding: 16px var(--ws-pad) 56px; }
+  .curriculum-module-header { margin-bottom: 16px; }
+  .curriculum-module-header-desc { font-size: 14px; }
   .curriculum-detail { padding: 4px var(--ws-pad) 48px; }
-  .curriculum-paper-card { flex-wrap: wrap; }
-  .curriculum-paper-card > .curriculum-category-badge { margin-left: 40px; }
   .curriculum-create { padding: 0 12px; }
 }
 

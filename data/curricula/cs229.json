@@ -5,14 +5,14 @@
   "instructor": "Andrew Ng",
   "difficulty": "intermediate",
   "prerequisites": ["Linear Algebra (MATH 51)", "Probability & Statistics (CS109)", "Multivariable Calculus", "CS106A or CS106B (Programming)", "Python/NumPy"],
-  "description": "Broad introduction to machine learning. Supervised learning, unsupervised learning, reinforcement learning, and learning theory with mathematical foundations.",
+  "description": "머신러닝 전반을 폭넓게 소개한다. 지도학습, 비지도학습, 강화학습, 학습 이론을 수학적 기초와 함께 다룬다.",
   "url": "https://cs229.stanford.edu/",
   "modules": [
     {
       "id": "mod-01",
       "week": 1,
       "title": "Supervised Learning Foundations",
-      "description": "Linear regression, logistic regression, and generalized linear models.",
+      "description": "선형 회귀, 로지스틱 회귀, 일반화 선형 모델을 학습한다.",
       "topics": [
         {
           "id": "topic-01-01",
@@ -48,7 +48,7 @@
       "id": "mod-02",
       "week": 2,
       "title": "Support Vector Machines and Kernels",
-      "description": "Maximum margin classifiers, kernel methods, and the kernel trick.",
+      "description": "최대 마진 분류기, 커널 방법, 커널 트릭을 학습한다.",
       "topics": [
         {
           "id": "topic-02-01",
@@ -84,7 +84,7 @@
       "id": "mod-03",
       "week": 3,
       "title": "Decision Trees and Ensemble Methods",
-      "description": "Tree-based methods, random forests, and gradient boosting.",
+      "description": "트리 기반 방법, 랜덤 포레스트, 그래디언트 부스팅을 학습한다.",
       "topics": [
         {
           "id": "topic-03-01",
@@ -131,7 +131,7 @@
       "id": "mod-04",
       "week": 4,
       "title": "Unsupervised Learning",
-      "description": "Clustering, dimensionality reduction, and density estimation.",
+      "description": "군집화, 차원 축소, 밀도 추정을 학습한다.",
       "topics": [
         {
           "id": "topic-04-01",
@@ -195,7 +195,7 @@
       "id": "mod-05",
       "week": 5,
       "title": "Deep Learning Foundations",
-      "description": "Neural networks, backpropagation, and modern deep learning.",
+      "description": "신경망, 역전파, 현대 딥러닝을 학습한다.",
       "topics": [
         {
           "id": "topic-05-01",
@@ -248,7 +248,7 @@
       "id": "mod-06",
       "week": 6,
       "title": "Reinforcement Learning",
-      "description": "Markov decision processes, Q-learning, and policy gradient methods.",
+      "description": "마르코프 결정 과정, Q-러닝, 정책 그래디언트 방법을 학습한다.",
       "topics": [
         {
           "id": "topic-06-01",

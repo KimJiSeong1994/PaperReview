@@ -7,7 +7,7 @@
       "instructor": "Jure Leskovec",
       "difficulty": "advanced",
       "prerequisites": ["CS109 (Probability)", "CS161 (Algorithms)", "CS229 or equivalent ML course", "Linear Algebra", "Graph Theory Basics", "Python/PyTorch"],
-      "description": "Analysis of large-scale graph and network data. Graph neural networks, knowledge graphs, and applications to social networks, biology, and recommendation systems.",
+      "description": "대규모 그래프·네트워크 데이터 분석을 다룬다. 그래프 신경망과 지식 그래프, 그리고 소셜 네트워크·생물학·추천 시스템으로의 응용을 포함한다.",
       "url": "https://web.stanford.edu/class/cs224w/",
       "total_papers": 22,
       "total_modules": 6
@@ -19,7 +19,7 @@
       "instructor": "Christopher Manning",
       "difficulty": "advanced",
       "prerequisites": ["Calculus", "Linear Algebra", "CS109 (Probability)", "CS229 or CS230 (ML/Deep Learning)", "Python/PyTorch", "Linguistics basics (helpful)"],
-      "description": "Deep learning approaches to NLP. Word vectors, neural networks, transformers, pretraining, and applications to machine translation, question answering, and text generation.",
+      "description": "자연어 처리를 위한 딥러닝 접근을 다룬다. 단어 벡터, 신경망, 트랜스포머, 사전학습, 그리고 기계 번역·질의응답·텍스트 생성으로의 응용을 포함한다.",
       "url": "https://web.stanford.edu/class/cs224n/",
       "total_papers": 19,
       "total_modules": 7
@@ -31,7 +31,7 @@
       "instructor": "Fei-Fei Li",
       "difficulty": "advanced",
       "prerequisites": ["Calculus & Linear Algebra", "CS109 (Probability & Statistics)", "CS106B (Programming Abstractions)", "CS229 or equivalent ML course", "Python/NumPy"],
-      "description": "Convolutional neural networks and their applications in computer vision. Image classification, object detection, segmentation, generative models, and visual understanding.",
+      "description": "합성곱 신경망과 컴퓨터 비전 응용을 다룬다. 이미지 분류, 객체 탐지, 분할, 생성 모델, 시각적 이해를 포함한다.",
       "url": "https://cs231n.stanford.edu/",
       "total_papers": 20,
       "total_modules": 7
@@ -43,7 +43,7 @@
       "instructor": "Andrew Ng",
       "difficulty": "intermediate",
       "prerequisites": ["Linear Algebra (MATH 51)", "Probability & Statistics (CS109)", "Multivariable Calculus", "CS106A or CS106B (Programming)", "Python/NumPy"],
-      "description": "Broad introduction to machine learning. Supervised learning, unsupervised learning, reinforcement learning, and learning theory with mathematical foundations.",
+      "description": "머신러닝 전반을 폭넓게 소개한다. 지도학습, 비지도학습, 강화학습, 학습 이론을 수학적 기초와 함께 다룬다.",
       "url": "https://cs229.stanford.edu/",
       "total_papers": 17,
       "total_modules": 6
@@ -55,7 +55,7 @@
       "instructor": "Trevor Hastie, Robert Tibshirani, John Duchi",
       "difficulty": "advanced",
       "prerequisites": ["Linear Algebra", "Probability & Statistics (STATS 116)", "CS109 or equivalent", "Matrix Calculus", "R or Python programming", "Basic Machine Learning (CS229 or equivalent)"],
-      "description": "Advanced applied statistics focusing on modern learning methods. Covers clustering, dimensionality reduction, spectral methods, matrix decomposition, and their applications to genomics, information retrieval, and recommender systems.",
+      "description": "현대적 학습 방법에 초점을 둔 고급 응용 통계를 다룬다. 군집화, 차원 축소, 스펙트럼 방법, 행렬 분해와 이를 유전체학·정보 검색·추천 시스템에 응용하는 방법을 포함한다.",
       "url": "https://web.stanford.edu/class/stats315a/",
       "total_papers": 25,
       "total_modules": 6
@@ -67,7 +67,7 @@
       "instructor": "Stefan Wager, Dirk Rothenhaeusler",
       "difficulty": "advanced",
       "prerequisites": ["Probability & Statistics (STATS 200 or equivalent)", "Linear Algebra", "CS109 or equivalent", "Basic Machine Learning (CS229 helpful)", "R or Python programming"],
-      "description": "Foundations of causal inference from observational and experimental data. Covers potential outcomes, randomized experiments, propensity scores, instrumental variables, regression discontinuity, and modern machine learning approaches to heterogeneous treatment effects.",
+      "description": "관찰 자료와 실험 자료에서 인과를 추론하는 기초를 다룬다. 잠재적 결과, 무작위 실험, 성향 점수, 도구 변수, 회귀 불연속, 그리고 이질적 처치 효과를 추정하는 최신 머신러닝 접근을 포함한다.",
       "url": "https://web.stanford.edu/~swager/stats361.html",
       "total_papers": 24,
       "total_modules": 6

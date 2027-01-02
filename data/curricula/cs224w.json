@@ -5,14 +5,14 @@
   "instructor": "Jure Leskovec",
   "difficulty": "advanced",
   "prerequisites": ["CS109 (Probability)", "CS161 (Algorithms)", "CS229 or equivalent ML course", "Linear Algebra", "Graph Theory Basics", "Python/PyTorch"],
-  "description": "Analysis of large-scale graph and network data. Graph neural networks, knowledge graphs, and applications to social networks, biology, and recommendation systems.",
+  "description": "대규모 그래프·네트워크 데이터 분석을 다룬다. 그래프 신경망과 지식 그래프, 그리고 소셜 네트워크·생물학·추천 시스템으로의 응용을 포함한다.",
   "url": "https://web.stanford.edu/class/cs224w/",
   "modules": [
     {
       "id": "mod-01",
       "week": 1,
       "title": "Introduction and Graph Structure",
-      "description": "Fundamentals of graph theory and network properties. Why graphs are a powerful abstraction for relational data.",
+      "description": "그래프 이론과 네트워크 속성의 기초를 학습하고, 그래프가 관계형 데이터를 표현하는 강력한 추상화인 이유를 이해한다.",
       "topics": [
         {
           "id": "topic-01-01",
@@ -76,7 +76,7 @@
       "id": "mod-02",
       "week": 2,
       "title": "Node Embeddings",
-      "description": "Representation learning on graphs. Learning low-dimensional embeddings for nodes in a network.",
+      "description": "그래프에서의 표현 학습을 다루며, 네트워크의 노드를 저차원 임베딩으로 나타내는 방법을 학습한다.",
       "topics": [
         {
           "id": "topic-02-01",
@@ -140,7 +140,7 @@
       "id": "mod-03",
       "week": 3,
       "title": "Graph Neural Networks",
-      "description": "Message passing, neighborhood aggregation, and graph convolutional networks.",
+      "description": "메시지 전달, 이웃 집계, 그래프 합성곱 신경망(GCN)을 학습한다.",
       "topics": [
         {
           "id": "topic-03-01",
@@ -193,7 +193,7 @@
       "id": "mod-04",
       "week": 4,
       "title": "GNN Expressiveness and Design",
-      "description": "Understanding the expressiveness of GNNs and advanced architectures.",
+      "description": "GNN의 표현력을 이해하고 발전된 아키텍처를 학습한다.",
       "topics": [
         {
           "id": "topic-04-01",
@@ -246,7 +246,7 @@
       "id": "mod-05",
       "week": 5,
       "title": "Knowledge Graphs and Reasoning",
-      "description": "Knowledge graph embedding methods and reasoning on structured knowledge.",
+      "description": "지식 그래프 임베딩 기법과 구조화된 지식 위에서의 추론을 학습한다.",
       "topics": [
         {
           "id": "topic-05-01",
@@ -299,7 +299,7 @@
       "id": "mod-06",
       "week": 6,
       "title": "Generative Models and Applications",
-      "description": "Graph generation, molecular design, and real-world applications of graph ML.",
+      "description": "그래프 생성, 분자 설계, 그리고 그래프 머신러닝의 실제 응용을 학습한다.",
       "topics": [
         {
           "id": "topic-06-01",

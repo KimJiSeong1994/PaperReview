@@ -5,14 +5,14 @@
   "instructor": "Christopher Manning",
   "difficulty": "advanced",
   "prerequisites": ["Calculus", "Linear Algebra", "CS109 (Probability)", "CS229 or CS230 (ML/Deep Learning)", "Python/PyTorch", "Linguistics basics (helpful)"],
-  "description": "Deep learning approaches to NLP. Word vectors, neural networks, transformers, pretraining, and applications to machine translation, question answering, and text generation.",
+  "description": "자연어 처리를 위한 딥러닝 접근을 다룬다. 단어 벡터, 신경망, 트랜스포머, 사전학습, 그리고 기계 번역·질의응답·텍스트 생성으로의 응용을 포함한다.",
   "url": "https://web.stanford.edu/class/cs224n/",
   "modules": [
     {
       "id": "mod-01",
       "week": 1,
       "title": "Word Vectors and Word Senses",
-      "description": "Distributed representations of words. From count-based to prediction-based word embeddings.",
+      "description": "단어의 분산 표현을 다루며, 빈도 기반에서 예측 기반으로 이어지는 단어 임베딩을 학습한다.",
       "topics": [
         {
           "id": "topic-01-01",
@@ -76,7 +76,7 @@
       "id": "mod-02",
       "week": 2,
       "title": "Neural Networks and Backpropagation",
-      "description": "Neural network fundamentals for NLP. Feedforward networks, backpropagation, and dependency parsing.",
+      "description": "NLP를 위한 신경망의 기초인 순전파 신경망, 역전파, 의존 구문 분석을 학습한다.",
       "topics": [
         {
           "id": "topic-02-01",
@@ -101,7 +101,7 @@
       "id": "mod-03",
       "week": 3,
       "title": "Recurrent Neural Networks and Language Models",
-      "description": "RNNs, LSTMs, GRUs for sequence modeling. Neural language models.",
+      "description": "시퀀스 모델링을 위한 RNN, LSTM, GRU와 신경망 언어 모델을 학습한다.",
       "topics": [
         {
           "id": "topic-03-01",
@@ -154,7 +154,7 @@
       "id": "mod-04",
       "week": 4,
       "title": "Attention and Transformers",
-      "description": "Attention mechanism, self-attention, and the Transformer architecture.",
+      "description": "어텐션 메커니즘, 셀프 어텐션, 트랜스포머 아키텍처를 학습한다.",
       "topics": [
         {
           "id": "topic-04-01",
@@ -196,7 +196,7 @@
       "id": "mod-05",
       "week": 5,
       "title": "Pretraining and Large Language Models",
-      "description": "Transfer learning in NLP. BERT, GPT, and the pretraining paradigm.",
+      "description": "NLP의 전이 학습을 다루며 BERT, GPT, 사전학습 패러다임을 학습한다.",
       "topics": [
         {
           "id": "topic-05-01",
@@ -271,7 +271,7 @@
       "id": "mod-06",
       "week": 6,
       "title": "Question Answering and Information Extraction",
-      "description": "Reading comprehension, QA systems, and named entity recognition.",
+      "description": "기계 독해, 질의응답 시스템, 개체명 인식을 학습한다.",
       "topics": [
         {
           "id": "topic-06-01",
@@ -307,7 +307,7 @@
       "id": "mod-07",
       "week": 7,
       "title": "Instruction Tuning and RLHF",
-      "description": "Aligning language models with human preferences. Instruction following and safety.",
+      "description": "언어 모델을 사람의 선호에 맞추는 정렬 기법과 지시 수행, 안전성을 학습한다.",
       "topics": [
         {
           "id": "topic-07-01",

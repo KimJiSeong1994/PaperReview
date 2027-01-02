@@ -5,14 +5,14 @@
   "instructor": "Fei-Fei Li",
   "difficulty": "advanced",
   "prerequisites": ["Calculus & Linear Algebra", "CS109 (Probability & Statistics)", "CS106B (Programming Abstractions)", "CS229 or equivalent ML course", "Python/NumPy"],
-  "description": "Convolutional neural networks and their applications in computer vision. Image classification, object detection, segmentation, generative models, and visual understanding.",
+  "description": "합성곱 신경망과 컴퓨터 비전 응용을 다룬다. 이미지 분류, 객체 탐지, 분할, 생성 모델, 시각적 이해를 포함한다.",
   "url": "https://cs231n.stanford.edu/",
   "modules": [
     {
       "id": "mod-01",
       "week": 1,
       "title": "Image Classification and Linear Classifiers",
-      "description": "Fundamentals of image classification. K-Nearest Neighbors, linear classifiers, and loss functions.",
+      "description": "이미지 분류의 기초인 k-최근접 이웃, 선형 분류기, 손실 함수를 학습한다.",
       "topics": [
         {
           "id": "topic-01-01",
@@ -37,7 +37,7 @@
       "id": "mod-02",
       "week": 2,
       "title": "Convolutional Neural Networks",
-      "description": "CNN architecture design. Convolution, pooling, normalization layers.",
+      "description": "CNN 아키텍처 설계를 다루며 합성곱, 풀링, 정규화 층을 학습한다.",
       "topics": [
         {
           "id": "topic-02-01",
@@ -112,7 +112,7 @@
       "id": "mod-03",
       "week": 3,
       "title": "Training Neural Networks",
-      "description": "Optimization, regularization, and training techniques for deep learning.",
+      "description": "딥러닝의 최적화, 규제, 학습 기법을 학습한다.",
       "topics": [
         {
           "id": "topic-03-01",
@@ -154,7 +154,7 @@
       "id": "mod-04",
       "week": 4,
       "title": "Object Detection and Segmentation",
-      "description": "From image classification to localization, detection, and semantic segmentation.",
+      "description": "이미지 분류에서 위치 추정, 객체 탐지, 의미론적 분할로 이어지는 과제를 학습한다.",
       "topics": [
         {
           "id": "topic-04-01",
@@ -218,7 +218,7 @@
       "id": "mod-05",
       "week": 5,
       "title": "Generative Models",
-      "description": "Generative Adversarial Networks, Variational Autoencoders, and diffusion models.",
+      "description": "생성적 적대 신경망(GAN), 변분 오토인코더(VAE), 확산 모델을 학습한다.",
       "topics": [
         {
           "id": "topic-05-01",
@@ -282,7 +282,7 @@
       "id": "mod-06",
       "week": 6,
       "title": "Vision Transformers",
-      "description": "Transformer architectures for computer vision tasks.",
+      "description": "컴퓨터 비전 과제를 위한 트랜스포머 아키텍처를 학습한다.",
       "topics": [
         {
           "id": "topic-06-01",
@@ -318,7 +318,7 @@
       "id": "mod-07",
       "week": 7,
       "title": "Multi-modal Learning and Foundation Models",
-      "description": "Vision-language models, CLIP, and visual foundation models.",
+      "description": "비전-언어 모델, CLIP, 시각 파운데이션 모델을 학습한다.",
       "topics": [
         {
           "id": "topic-07-01",

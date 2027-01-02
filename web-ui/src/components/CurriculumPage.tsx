@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams, type NavigateOptions } from 'react-router-dom';
 import { useCurriculum } from '../hooks/useCurriculum';
 import CourseCatalogue, { CourseActions } from './curriculum/CourseCatalogue';
 import CourseOutline from './curriculum/CourseOutline';
@@ -9,11 +9,13 @@ import ModuleView from './curriculum/ModuleView';
 import HomeSidebar from './home/HomeSidebar';
 import { openPaperViewer, viewerHrefForPaper } from '../utils/blogPaperReference';
 import { PAPER_PANEL_ID, paperCardId, paramsWithSelection } from './curriculum/params';
+import type { CurriculumPaper } from './curriculum/types';
 import { lastSelection, rememberSelection, type Selection } from './curriculum/memory';
 import './CurriculumPage.css';
 
 export default function CurriculumPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const [creating, setCreating] = useState(false);
   const closeCreating = useCallback(() => setCreating(false), []);
@@ -28,8 +30,8 @@ export default function CurriculumPage() {
   const selectedPaperId = cur.selectedPaper?.id ?? null;
   const { courseDetail, selectedModuleId, handleSelectCourse, handleCloseCourse } = cur;
 
-  const writeSelection = useCallback((selection: Selection) => {
-    setSearchParams((prev) => paramsWithSelection(prev, selection), { replace: true });
+  const writeSelection = useCallback((selection: Selection, options: NavigateOptions = { replace: true }) => {
+    setSearchParams((prev) => paramsWithSelection(prev, selection), options);
   }, [setSearchParams]);
 
   useEffect(() => {
@@ -58,22 +60,37 @@ export default function CurriculumPage() {
   };
 
   // Opening a paper can cover its card, and closing it removes the button that was
-  // pressed: the keyboard goes to the panel and back to the card.
+  // pressed: the keyboard goes to the panel and back to the card, also when the
+  // browser's back button closed it.
   const focusNext = useRef<string | null>(null);
+  const lastPaper = useRef<string | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (focusNext.current) document.getElementById(focusNext.current)?.focus();
+    const closed = !selectedPaperId && lastPaper.current ? paperCardId(lastPaper.current) : null;
+    // Forward reopens a paper with the keyboard still on its card, which may now be hidden.
+    const reopened = selectedPaperId && document.activeElement?.id === paperCardId(selectedPaperId) ? PAPER_PANEL_ID : null;
+    const target = focusNext.current ?? closed ?? reopened;
+    // On a phone the whole course scrolls as one: the next paper starts at its top.
+    if (scroller.current) scroller.current.scrollTop = 0;
+    if (target) document.getElementById(target)?.focus();
     focusNext.current = null;
+    lastPaper.current = selectedPaperId;
   }, [selectedPaperId]);
 
   const onSelectModule = (moduleId: string) => {
+    if (moduleId === selectedModuleId) { onSelectPaper(null); return; }
     // A paper from another module has no business staying open under this one.
-    writeSelection({ course: wantedCourse, module: moduleId, paper: null });
+    writeSelection({ course: wantedCourse, module: moduleId, paper: null }, {});
   };
   const onSelectPaper = (paperId: string | null) => {
     if (paperId === selectedPaperId) return;
     focusNext.current = paperId ? PAPER_PANEL_ID : paperCardId(selectedPaperId!);
-    writeSelection({ course: wantedCourse, module: selectedModuleId, paper: paperId });
+    // Back closes a paper opened from the list, so closing it is that same step back.
+    if (!paperId && (location.state as { paperFromList?: boolean } | null)?.paperFromList) { navigate(-1); return; }
+    writeSelection({ course: wantedCourse, module: selectedModuleId, paper: paperId },
+      selectedPaperId ? { replace: true, state: location.state } : { state: { paperFromList: true } });
   };
+  const onViewPaper = (paper: CurriculumPaper) => openPaperViewer(viewerHrefForPaper(paper, 'curriculum'));
   const onFork = async (courseId: string) => openFrom(wantedCourse, await cur.handleFork(courseId));
   const onGenerate = (topic: string, difficulty: string, modules: number, options: GenerateOptions) =>
     cur.handleGenerate(topic, difficulty, modules, options, courseId => openFrom(wantedCourse, courseId));
@@ -89,6 +106,11 @@ export default function CurriculumPage() {
   const lastCourse = [...cur.myCourses, ...cur.presetCourses].find(item => item.id === last?.course);
   const moduleIndex = course?.modules.findIndex(item => item.id === selectedModuleId) ?? -1;
   const nextModule = moduleIndex >= 0 ? course?.modules[moduleIndex + 1] : undefined;
+  // One paper can stand under two topics; it is still one step.
+  const paperIds = [...new Set(cur.selectedModule?.topics.flatMap(topic => topic.papers.map(paper => paper.id)))];
+  const paperIndex = selectedPaperId ? paperIds.indexOf(selectedPaperId) : -1;
+  const previousPaper = paperIds[paperIndex - 1];
+  const nextPaper = paperIds[paperIndex + 1];
 
   return (
     <div className="home-shell">
@@ -139,7 +161,7 @@ export default function CurriculumPage() {
 
         {!wantedCourse ? (
           <CourseCatalogue presetCourses={cur.presetCourses} myCourses={cur.myCourses} loading={cur.loadingCourses}
-            failed={cur.coursesError} onRetry={cur.retryCourses} lastCourse={lastCourse} {...actions} />
+            failed={cur.coursesError} onRetry={cur.retryCourses} lastCourse={lastCourse} />
         ) : cur.courseError ? (
           <div className="curriculum-message" role="alert">
             코스를 열지 못했습니다. 삭제됐거나 연결이 불안정할 수 있습니다.{' '}
@@ -148,7 +170,7 @@ export default function CurriculumPage() {
         ) : !course ? (
           <p className="curriculum-message" role="status">코스 불러오는 중…</p>
         ) : (
-          <div className="curriculum-course" data-paper={cur.selectedPaper ? 'open' : undefined}>
+          <div className="curriculum-course" ref={scroller} data-paper={cur.selectedPaper ? 'open' : undefined}>
             <CourseOutline course={course} selectedModuleId={selectedModuleId} progress={cur.progressStats}
               getModuleProgress={cur.getModuleProgress} onSelectModule={onSelectModule} />
             <ModuleView
@@ -156,6 +178,7 @@ export default function CurriculumPage() {
               readPapers={cur.readPapers}
               selectedPaperId={selectedPaperId}
               onSelectPaper={onSelectPaper}
+              onReadPaper={(paper) => { onViewPaper(paper); onSelectPaper(paper.id); }}
               onToggleRead={cur.handleToggleRead}
               getModuleProgress={cur.getModuleProgress}
               onDeepReviewModule={cur.handleDeepReviewModule}
@@ -168,17 +191,26 @@ export default function CurriculumPage() {
                 paper={cur.selectedPaper}
                 onClose={() => onSelectPaper(null)}
                 onSearchPaper={cur.handleSearchPaper}
-                onViewPaper={(paper) => openPaperViewer(viewerHrefForPaper(paper, 'curriculum'))}
+                onViewPaper={onViewPaper}
                 onDeepReview={cur.handleDeepReviewPaper}
                 read={cur.readPapers.has(cur.selectedPaper.id)}
                 onToggleRead={cur.handleToggleRead}
                 review={cur.reviewFor(cur.selectedPaper.id)}
+                week={cur.selectedModule?.week ?? 1}
+                position={paperIndex + 1}
+                total={paperIds.length}
+                onPrevious={previousPaper ? () => onSelectPaper(previousPaper) : undefined}
+                onNext={nextPaper ? () => onSelectPaper(nextPaper) : undefined}
+                nextModule={nextModule ? {
+                  week: nextModule.week,
+                  onSelect: () => { focusNext.current = 'main'; onSelectModule(nextModule.id); }, // the pressed button goes away
+                } : undefined}
               />
             )}
           </div>
         )}
         {creating && <GenerateDialog generating={cur.generating} progress={cur.generateProgress}
-          onGenerate={onGenerate} onClose={closeCreating} />}
+          onGenerate={onGenerate} onCancel={cur.cancelGenerate} onClose={closeCreating} />}
       </main>
     </div>
   );
