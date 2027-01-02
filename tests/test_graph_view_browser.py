@@ -1202,12 +1202,9 @@ def test_conversation_evidence_opens_before_disconnected_graph(
         assert evidence.get_attribute("aria-selected") == "true"
         ranks = page.locator(".conv-evidence-rank").all_inner_texts()
         assert ranks == ["3", "8", "7", "2", "4", "6", "5", "1"]
-        assert "인용 논문 8편은 현재 유사도 기준에서 연결되지" in page.locator(
-            ".conv-evidence-disconnected"
-        ).inner_text()
         assert page.locator(".conv-evidence-map").count() == 0
 
-        page.get_by_role("button", name=re.compile(r"유사 관계 지도 2편 보기")).click()
+        page.get_by_role("tab", name="관계 그래프").click()
         page.locator(".reading-graph").wait_for(state="visible")
         node_ranks = page.locator(".reading-node").evaluate_all(
             "nodes => nodes.map(node => node.dataset.rank).sort((a, b) => Number(a) - Number(b))"

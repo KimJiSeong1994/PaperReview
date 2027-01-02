@@ -332,7 +332,7 @@
   align-items: center;
   min-width: 23px;
   height: 23px;
-  margin: -2px 2px;
+  margin: -2px 1px;
   padding: 0 4px;
   line-height: 1;
   border: 0;
@@ -1381,7 +1381,10 @@
   .conv-topbar .conv-export { padding: 0; min-width: 34px; }
   .conv-topbar .conv-icon-btn { width: 32px; }
   .conv-topbar .conv-toggle { font-size: 12px; }
-  .conv-composer .home-attach { font-size: 12.5px; }
+  .conv-composer .home-attach { font-size: 12.5px; padding-inline: 3px; }
+  .conv-composer .home-attach svg { display: none; }
+  .home-shell .conv-composer .home-composer-row { gap: 4px; }
+  .conv-composer .ag-mode { padding-inline: 8px 6px; font-size: 12.5px; }
 }
 
 .conv-overview { margin: 0; background: var(--ws-paper); }

@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import HomeWorkspace from '../components/home/HomeWorkspace';
+import { getBookmarks } from '../api/bookmarks';
 import { fetchRecommendationNotifications, mutateRecommendation } from '../api/recommendations';
 import { fetchMyConversations } from '../api/conversations';
 import { fetchMyReviewSessions } from '../api/me';
@@ -115,11 +116,13 @@ describe('HomeWorkspace', () => {
     expect(screen.getByText('북마크한 GRAG와 제목 유사도가 높아요')).toBeTruthy();
     expect(screen.getByRole('button', { name: '다시 불러오기' })).toBeTruthy();
     expect(screen.getByText(/오늘 추천 7편/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /최근 장기 대화 기억 논문을 찾아서 핵심 내용 설명해줘/ }));
+    // Beginner examples give way to the reader's own work.
+    expect(screen.queryByRole('heading', { name: '집현전에 이런 걸 맡겨 보세요' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '질문 작성' }));
     expect(screen.getByRole('textbox', { name: '논문 검색' })).toHaveValue('graph retrieval augmented generation');
     fireEvent.click(screen.getByRole('button', { name: '현재 초안에 추가' }));
     expect(screen.getByRole('textbox', { name: '논문 검색' }))
-      .toHaveValue('graph retrieval augmented generation 최근 장기 대화 기억 논문을 찾아서 핵심 내용 설명해줘');
+      .toHaveValue('graph retrieval augmented generation 「Dynamic Graph RAG with Event-Centric Reasoning」 논문을 찾아서 연구 방법과 한계를 설명해 줘.');
     expect(onSearch).not.toHaveBeenCalled();
   });
 
@@ -151,14 +154,14 @@ describe('HomeWorkspace', () => {
     const shelf = () => screen.queryByRole('complementary', { name: '보관한 초안' });
     press('새 질문');
     fireEvent.change(box(), { target: { value: '둘째 질문' } });
-    press(/GraphRAG가 기존/);
+    press(/같은 질문으로 새 검색/);
     expect(shelf()).toBeNull(); // one offer at a time
     press('새 질문');
     expect(shelf()).toHaveTextContent('보관한 초안 3개둘째 질문');
     press('이어서 작성');
     press('새 질문');
     press('보관한 초안 삭제');
-    expect(shelf()).toHaveTextContent('보관한 초안 2개GraphRAG가 기존');
+    expect(shelf()).toHaveTextContent('보관한 초안 2개graph retrieval');
     press('보관한 초안 삭제');
     press('이어서 작성');
     expect(box()).toHaveValue('첫 질문');
@@ -172,7 +175,7 @@ describe('HomeWorkspace', () => {
       <HomeWorkspace attemptedQuery="" onSearch={vi.fn()} guidanceMessage={null} guidanceSticky={false} onQueryChange={vi.fn()} />
     </MemoryRouter>;
     const first = render(view);
-    fireEvent.click(screen.getByRole('button', { name: /GraphRAG가 기존/ }));
+    fireEvent.click(screen.getByRole('button', { name: /같은 질문으로 새 검색/ }));
     fireEvent.click(screen.getByRole('button', { name: '가져온 질문으로 교체' }));
     expect(screen.queryByRole('group', { name: '이번 질문의 근거' })).toBeNull();
     first.unmount();
@@ -255,6 +258,26 @@ describe('HomeWorkspace', () => {
     expect(fetchMyConversations).toHaveBeenCalledTimes(1);
   });
 
+  it('shows the starter examples only once an empty history is confirmed', async () => {
+    const heading = () => screen.queryByRole('heading', { name: '집현전에 이런 걸 맡겨 보세요' });
+    const empty = () => {
+      localStorage.removeItem('jh.recentSearches:jiseong');
+      vi.mocked(getBookmarks).mockResolvedValueOnce({ bookmarks: [] });
+      vi.mocked(fetchMyReviewSessions).mockResolvedValueOnce({ sessions: [], total: 0 });
+    };
+    empty();
+    renderHome();
+    expect(heading()).toBeNull(); // still loading
+    expect(await screen.findByRole('heading', { name: '집현전에 이런 걸 맡겨 보세요' })).toBeVisible();
+    cleanup();
+
+    empty();
+    vi.mocked(fetchMyConversations).mockRejectedValueOnce(new Error('unavailable'));
+    renderHome();
+    expect(await screen.findByText('대화 기록을 불러오지 못했어요.')).toBeVisible();
+    expect(heading()).toBeNull();
+  });
+
   it('keeps the working lists when history fails and offers recovery', async () => {
     vi.mocked(fetchMyConversations).mockRejectedValueOnce(new Error('unavailable'));
     renderHome();
@@ -300,11 +323,11 @@ describe('HomeWorkspace', () => {
     render(<MemoryRouter initialEntries={[{ pathname: '/', state: { researchDraft: '연구 요약', researchRef: source } }]}>
       <HomeWorkspace attemptedQuery="" onSearch={onSearch} guidanceMessage={null} guidanceSticky={false} onQueryChange={vi.fn()} />
     </MemoryRouter>);
-    fireEvent.click(screen.getByRole('button', { name: /GraphRAG가 기존/ }));
+    fireEvent.click(screen.getByRole('button', { name: /같은 질문으로 새 검색/ }));
     fireEvent.click(screen.getByRole('button', { name: '현재 초안에 추가' }));
     expect(screen.getByRole('group', { name: '이번 질문의 근거' })).toHaveTextContent('연구 근거');
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
-    expect(onSearch).toHaveBeenCalledWith(expect.stringContaining('GraphRAG'), source);
+    expect(onSearch).toHaveBeenCalledWith(expect.stringContaining('graph retrieval'), source);
   });
 
   it('shows the hero face close-up next to the eyebrow', () => {
