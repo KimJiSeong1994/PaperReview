@@ -8,6 +8,8 @@ import { paperCardId } from './params';
 interface ModuleViewProps {
   module: CurriculumModule | null;
   readPapers: Set<string>;
+  /** Marked in another course; here the reader still decides. */
+  readElsewhere?: Set<string>;
   selectedPaperId: string | null;
   onSelectPaper: (id: string) => void;
   /** Opens the paper itself, not only its panel. */
@@ -24,6 +26,7 @@ function PaperCard({
   order,
   isNext,
   isRead,
+  isReadElsewhere,
   isSelected,
   onSelect,
   onToggleRead,
@@ -33,6 +36,7 @@ function PaperCard({
   order: number;
   isNext: boolean;
   isRead: boolean;
+  isReadElsewhere?: boolean;
   isSelected: boolean;
   onSelect: () => void;
   onToggleRead: () => void;
@@ -70,6 +74,7 @@ function PaperCard({
         <div className="curriculum-paper-meta" id={metaId}>
           <span className={`curriculum-pill ${paper.category}`}>{CATEGORY_LABEL[paper.category] ?? paper.category}</span>{' '}
           {isNext && <><span className="curriculum-pill is-next">다음 읽을 논문</span>{' '}</>}
+          {isReadElsewhere && !isRead && <><span className="curriculum-pill">다른 코스에서 읽음</span>{' '}</>}
           <span>{paper.authors.slice(0, 3).join(', ')}{paper.authors.length > 3 && ' et al.'}{`\u00a0· ${paper.year}\u00a0· ${paper.venue}`}</span>
         </div>
         {paper.context && <div className="curriculum-paper-context">{paper.context}</div>}
@@ -82,6 +87,7 @@ function PaperCard({
 export default function ModuleView({
   module,
   readPapers,
+  readElsewhere,
   selectedPaperId,
   onSelectPaper,
   onReadPaper,
@@ -152,6 +158,7 @@ export default function ModuleView({
                 order={order.indexOf(paper.id) + 1}
                 isNext={paper === nextPaper}
                 isRead={readPapers.has(paper.id)}
+                isReadElsewhere={readElsewhere?.has(paper.id)}
                 isSelected={selectedPaperId === paper.id}
                 onSelect={() => onSelectPaper(paper.id)}
                 onToggleRead={() => onToggleRead(paper.id)}

@@ -38,6 +38,20 @@ export default function CourseOutline({ course, summary, selectedModuleId, progr
         <summary>코스 소개</summary>
         {course.description && <p>{course.description}</p>}
         {(course.prerequisites ?? []).length > 0 && <p>선수 지식: {course.prerequisites.join(', ')}</p>}
+        {!!course.reference_courses?.length && (
+          <>
+            <p>참고한 강의</p>
+            <ul>
+              {course.reference_courses.map(({ university, course_code, course_name, url }, index) => {
+                const name = [university, course_code, course_name].filter(Boolean).join(' · ');
+                return (
+                  <li key={index}>{url && /^https?:\/\//i.test(url)
+                    ? <a href={url} target="_blank" rel="noopener noreferrer">{name} ↗</a> : name}</li>
+                );
+              })}
+            </ul>
+          </>
+        )}
         {course.url && <a href={course.url} target="_blank" rel="noopener noreferrer">강의 웹사이트 열기 ↗</a>}
       </details>
       {/* The list needs a column of its own; a narrow screen gets the native picker instead. */}

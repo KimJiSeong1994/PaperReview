@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { CurriculumGenerateProgress } from '../../api/client';
 import { useModalDialog } from '../home/useModalDialog';
+import { buildState } from './labels';
 
 export interface GenerateOptions { learning_goals?: string; paper_preference?: string }
+export interface GenerateDraft extends GenerateOptions { topic: string; difficulty?: string; modules?: number }
 
 interface GenerateDialogProps {
+  /** What the form starts with: an example topic, or the run that failed. */
+  initial: GenerateDraft;
   generating: boolean;
   progress: CurriculumGenerateProgress | null;
   onGenerate: (topic: string, difficulty: string, modules: number, options: GenerateOptions) => Promise<void>;
@@ -12,20 +16,15 @@ interface GenerateDialogProps {
   onClose: () => void;
 }
 
-const STEPS: Record<string, string> = {
-  structure: '구조 설계', search: '논문 검색', assembly: '커리큘럼 구성', review: '품질 검토와 다듬기',
-};
-
-/** Asks for a topic, then shows the four build steps. Closes by itself when the course is ready. */
-export default function GenerateDialog({ generating, progress, onGenerate, onCancel, onClose }: GenerateDialogProps) {
+/** Asks for a topic, then shows the four build steps. Closing it leaves the build running; it closes by itself when the course is ready. */
+export default function GenerateDialog({ initial, generating, progress, onGenerate, onCancel, onClose }: GenerateDialogProps) {
   const modal = useModalDialog();
-  const [topic, setTopic] = useState('');
-  const [difficulty, setDifficulty] = useState('intermediate');
-  const [modules, setModules] = useState(5);
-  const [goals, setGoals] = useState('');
-  const [preference, setPreference] = useState('balanced');
+  const [topic, setTopic] = useState(initial.topic);
+  const [difficulty, setDifficulty] = useState(initial.difficulty ?? 'intermediate');
+  const [modules, setModules] = useState(initial.modules ?? 5);
+  const [goals, setGoals] = useState(initial.learning_goals ?? '');
+  const [preference, setPreference] = useState(initial.paper_preference ?? 'balanced');
   const started = useRef(false);
-  const [stale] = useState(progress); // left over from before this dialog was opened
 
   // The hook clears the progress on success and leaves step -1 behind on failure.
   useEffect(() => {
@@ -46,20 +45,20 @@ export default function GenerateDialog({ generating, progress, onGenerate, onCan
       ...(preference !== 'balanced' && { paper_preference: preference }),
     });
   };
-  const failed = !generating && progress?.step === -1 && progress !== stale;
-  const percent = progress ? Math.max(0, Math.min(100, Math.round((progress.step - 1) * 25 + progress.progress / 4))) : 0;
+  const failed = !generating && progress?.step === -1;
+  const build = progress && buildState(progress);
 
   return (
     <dialog ref={modal} className="thread-dialog curriculum-generate" aria-labelledby="generate-title"
-      onCancel={event => { event.preventDefault(); if (!generating) onClose(); }}>
+      onCancel={event => { event.preventDefault(); onClose(); }}>
       <header>
         <h2 id="generate-title">커리큘럼 만들기</h2>
-        <button type="button" aria-label="닫기" disabled={generating} onClick={onClose}>×</button>
+        <button type="button" aria-label="닫기" onClick={onClose}>×</button>
       </header>
-      {generating && progress ? (
+      {generating && progress && build ? (
         <div className="curriculum-generate-progress">
-          <p role="status">{progress.step > 0 && `${Math.min(progress.step, 4)}/4단계 · `}{STEPS[progress.step_name] ?? '준비 중'}</p>
-          <progress max={100} value={percent} aria-label="만들기 진행률" />
+          <p role="status">{build.text}</p>
+          <progress max={100} value={build.percent} aria-label="만들기 진행률" />
           <p>{progress.message}</p>
           {progress.detail?.modules && <ul>{progress.detail.modules.map((item: string, index: number) => <li key={index}>{item}</li>)}</ul>}
           {progress.detail?.reference_courses && (
@@ -69,7 +68,7 @@ export default function GenerateDialog({ generating, progress, onGenerate, onCan
                 <li key={index}>{item.university} {item.course_code}: {item.course_name}</li>)}</ul>
             </>
           )}
-          <p>이 화면을 떠나면 만들기가 중단됩니다.</p>
+          <p>창을 닫아도 커리큘럼 화면에 있는 동안은 계속 만듭니다. 다른 화면으로 가면 중단됩니다.</p>
           <button type="button" onClick={() => {
             if (window.confirm('커리큘럼 만들기를 중단할까요?')) onCancel();
           }}>만들기 중단</button>
@@ -103,7 +102,7 @@ export default function GenerateDialog({ generating, progress, onGenerate, onCan
               </select>
             </label>
           </details>
-          <p>만드는 동안에는 이 화면에 머물러 주세요. 다른 화면으로 가면 만들기가 중단됩니다.</p>
+          <p>만드는 동안 창을 닫고 다른 코스를 볼 수 있습니다. 커리큘럼 화면을 떠나면 만들기가 중단됩니다.</p>
           <button type="submit" disabled={!topic.trim()}>만들기</button>
         </form>
       )}

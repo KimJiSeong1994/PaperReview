@@ -76,6 +76,15 @@ describe('ModuleView paper card', () => {
     confirm.mockRestore();
   });
 
+  it('says a paper was read in another course, until it is marked here', () => {
+    const elsewhere = new Set(['p1']);
+    const { rerender } = render(<ModuleView {...props} readElsewhere={elsewhere} />);
+    expect(screen.getByText('다른 코스에서 읽음')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox')).toHaveAttribute('aria-checked', 'false');
+    rerender(<ModuleView {...props} readElsewhere={elsewhere} readPapers={elsewhere} />);
+    expect(screen.queryByText('다른 코스에서 읽음')).toBeNull();
+  });
+
   it('starts the meta line with the category', () => {
     render(<ModuleView {...props} />);
     expect(screen.getByText('필수').closest('.curriculum-paper-meta')).toHaveTextContent('필수 다음 읽을 논문 Vaswani · 2017 · NeurIPS');
@@ -88,6 +97,10 @@ describe('CourseOutline', () => {
     const course: CurriculumCourse = {
       id: 'c', name: 'Mine', university: 'Custom Curriculum', instructor: 'AI Generated', difficulty: 'beginner',
       prerequisites: [], description: '', url: '', total_papers: 3, total_modules: 3, modules,
+      reference_courses: [
+        { university: 'Stanford', course_code: 'CS224W', course_name: 'Graphs', url: 'https://cs224w.stanford.edu' },
+        { university: 'MIT', course_code: '6.S898', course_name: 'Deep Learning', url: 'javascript:alert(1)' },
+      ],
     };
     const weeks: Record<string, { read: number; total: number }> = {
       m1: { read: 2, total: 2 }, m2: { read: 1, total: 2 }, m3: { read: 0, total: 0 },
@@ -95,7 +108,10 @@ describe('CourseOutline', () => {
     const { container } = render(<CourseOutline course={course} summary={course} selectedModuleId="m1"
       progress={{ read: 3, total: 4, percent: 75, required: { read: 3, total: 4 } }}
       getModuleProgress={id => weeks[id]} onSelectModule={vi.fn()} />);
-    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(screen.getAllByRole('button')).toHaveLength(3);
+    const references = screen.getByText('참고한 강의').nextElementSibling!;
+    expect(references).toHaveTextContent('Stanford · CS224W · Graphs ↗MIT · 6.S898 · Deep Learning');
+    expect([...references.querySelectorAll('a')].map(link => link.href)).toEqual(['https://cs224w.stanford.edu/']);
     const styles = [...container.querySelectorAll('[style]')].map(element => element.getAttribute('style'));
     expect(styles).toHaveLength(3);
     expect(styles.join()).not.toContain('NaN');

@@ -11,6 +11,8 @@ export interface CurriculumProgressResponse {
   total_papers: number;
   progress_percent: number;
   updated_at: string | null;
+  /** Papers of this course marked read in another one. */
+  read_elsewhere?: string[];
 }
 
 export const fetchCurricula = async (): Promise<CurriculumListResponse> => {
@@ -156,6 +158,11 @@ export const forkCurriculum = async (courseId: string): Promise<{ success: boole
 
 export const deleteCurriculum = async (courseId: string): Promise<{ success: boolean; deleted: string }> => {
   const response = await api.delete(`/api/curricula/${courseId}`);
+  return response.data;
+};
+
+export const updateCurriculum = async (courseId: string, values: { name?: string; description?: string }): Promise<{ success: boolean; name: string; description: string }> => {
+  const response = await api.patch(`/api/curricula/${courseId}`, values);
   return response.data;
 };
 

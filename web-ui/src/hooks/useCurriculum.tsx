@@ -7,6 +7,7 @@ import {
   updateCurriculumProgress,
   forkCurriculum,
   deleteCurriculum,
+  updateCurriculum,
   generateCurriculumStream,
   startDeepReview,
   saveBookmark,
@@ -22,6 +23,7 @@ import type {
   CurriculumCourse,
   CurriculumPaper,
 } from '../components/curriculum/types';
+import { dateLabel } from '../components/curriculum/labels';
 import { forgetSelection, rememberedReviews, rememberReviews, rememberStudied, savedReviewKey } from '../components/curriculum/memory';
 import { useDeepReview } from './useDeepReview';
 import { paperQuestion } from '../utils/blogPaperReference';
@@ -41,11 +43,14 @@ function cachedProgress(course: string) {
   } catch { return new Set<string>(); }
 }
 
-async function loadReadPapers(courseId: string): Promise<Set<string>> {
-  if (!hasAccount()) return cachedProgress(courseId);
+async function loadReadPapers(courseId: string): Promise<{ read: Set<string>; elsewhere: Set<string> }> {
   try {
-    return new Set((await fetchCurriculumProgress(courseId)).read_papers || []);
-  } catch { return cachedProgress(courseId); }
+    if (hasAccount()) {
+      const { read_papers, read_elsewhere } = await fetchCurriculumProgress(courseId);
+      return { read: new Set(read_papers), elsewhere: new Set(read_elsewhere) };
+    }
+  } catch { /* The marks kept in this browser. */ }
+  return { read: cachedProgress(courseId), elsewhere: new Set() };
 }
 
 /** `moduleId` and `paperId` come from the address, which alone decides what is open. */
@@ -68,6 +73,9 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
     return () => window.clearTimeout(timeout);
   }, [notice, setNotice]);
 
+  // A course finished while the reader was elsewhere on the page: offered until opened or closed.
+  const [readyCourse, setReadyCourse] = useState<string | null>(null);
+
   // Selected course detail
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
   const [courseDetail, setCourseDetail] = useState<CurriculumCourse | null>(null);
@@ -75,6 +83,7 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
 
   // Progress
   const [readPapers, setReadPapers] = useState<Set<string>>(new Set());
+  const [readElsewhere, setReadElsewhere] = useState<Set<string>>(new Set());
 
   // Generate / Fork
   const [generating, setGenerating] = useState(false);
@@ -98,6 +107,8 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
 
   // Only the latest list counts: an older reply must not bring a deleted course back.
   const listRequest = useRef(0);
+  /** A quiet refresh is stale once a later one was sent or the share state changed here. */
+  const quietRequest = useRef(0);
   const loadCourses = useCallback(async () => {
     const request = ++listRequest.current;
     setCoursesError(false);
@@ -133,6 +144,7 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
     const request = ++courseRequest.current;
     selectCourseId(courseId);
     setCourseError(false);
+    setReadyCourse(previous => previous === courseId ? null : previous);
     // Back before the next course arrived: this one is still here, with the latest read marks.
     if (loadedCourseIdRef.current === courseId) {
       setLoadingCourse(false);
@@ -140,11 +152,12 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
     }
     setLoadingCourse(true);
     try {
-      const [detail, read] = await Promise.all([fetchCurriculumDetail(courseId), loadReadPapers(courseId)]);
+      const [detail, marks] = await Promise.all([fetchCurriculumDetail(courseId), loadReadPapers(courseId)]);
       if (request !== courseRequest.current) return;
       loadedCourseIdRef.current = courseId;
       setCourseDetail(detail);
-      setReadPapers(read);
+      setReadPapers(marks.read);
+      setReadElsewhere(marks.elsewhere);
     } catch (err) {
       if (request !== courseRequest.current) return;
       console.error('Failed to load course:', err);
@@ -186,9 +199,13 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
       else next.delete(paperId);
       return next;
     });
+    const required = courseDetail?.modules.some(mod => mod.topics.some(topic =>
+      topic.papers.some(paper => paper.id === paperId && paper.category === 'required')));
     const countRead = (change: number) => setCourses(previous => previous.map(course =>
-      course.id === courseId && typeof course.read_count === 'number'
-        ? { ...course, read_count: Math.max(0, course.read_count + change) } : course));
+      course.id === courseId && typeof course.read_count === 'number' ? {
+        ...course, read_count: Math.max(0, course.read_count + change),
+        ...(required && course.required_read !== undefined && { required_read: Math.max(0, course.required_read + change) }),
+      } : course));
     applyRead(!wasRead);
     countRead(wasRead ? -1 : 1);
     if (!wasRead) rememberStudied(courseId);
@@ -196,7 +213,18 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
     const request = Symbol();
     const key = JSON.stringify([courseId, paperId]); // a copied course has the same paper ids
     pendingReads.current.set(key, request);
-    updateCurriculumProgress(courseId, paperId, !wasRead).catch(() => {
+    updateCurriculumProgress(courseId, paperId, !wasRead).then(() => {
+      // Other courses count this paper too ("이미 읽은 논문"): once no mark is on its way, read the list again.
+      // Quietly: a refresh that fails must not replace the list with an error.
+      if (pendingReads.current.get(key) !== request) return;
+      pendingReads.current.delete(key);
+      if (pendingReads.current.size) return;
+      const quiet = ++quietRequest.current;
+      const seen = listRequest.current; // a reload that started later is newer than this answer
+      fetchCurricula().then(({ curricula }) => {
+        if (quiet === quietRequest.current && seen === listRequest.current && !pendingReads.current.size) setCourses(curricula || []);
+      }).catch(() => {});
+    }).catch(() => {
       if (pendingReads.current.get(key) !== request) return;
       setNotice('읽음 표시를 저장하지 못해 이전 상태로 되돌렸습니다. 다시 시도해 주세요.');
       countRead(wasRead ? 1 : -1);
@@ -205,7 +233,7 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
     }).finally(() => {
       if (pendingReads.current.get(key) === request) pendingReads.current.delete(key);
     });
-  }, [readPapers]);
+  }, [readPapers, courseDetail, setNotice]);
 
   const handleSearchPaper = useCallback((paper: CurriculumPaper) => {
     navigate('/', { state: { researchDraft: paperQuestion(paper) } });
@@ -291,13 +319,14 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
     } finally {
       setForking(false);
     }
-  }, [loadCourses]);
+  }, [loadCourses, setNotice]);
 
   // Delete a user's own curriculum
   const handleDelete = useCallback(async (courseId: string) => {
     try {
       await deleteCurriculum(courseId);
       forgetSelection(courseId);
+      setReadyCourse(previous => previous === courseId ? null : previous);
       setCourses((prev) => prev.filter((c) => c.id !== courseId));
       void loadCourses(); // also drops an older reply that still has this course
       setNotice('커리큘럼을 삭제했습니다.');
@@ -307,19 +336,35 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
       setNotice('커리큘럼을 삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.');
       return false;
     }
-  }, [loadCourses]);
+  }, [loadCourses, setNotice]);
+
+  /** New name and description of an own course. Rejects when they could not be saved. */
+  const handleRename = useCallback(async (courseId: string, values: { name?: string; description?: string }) => {
+    const { name, description } = await updateCurriculum(courseId, values);
+    setCourses(previous => previous.map(course => course.id === courseId ? { ...course, name, description } : course));
+    setCourseDetail(previous => previous?.id === courseId ? { ...previous, name, description } : previous);
+    setNotice('커리큘럼 이름과 설명을 저장했습니다.');
+    void loadCourses(); // also drops an older reply that still has the old name
+  }, [loadCourses, setNotice]);
 
   // Generate custom curriculum (3-step pipeline with SSE streaming)
   const handleGenerate = useCallback(async (
     topic: string, difficulty: string, numModules: number,
     options?: { learning_goals?: string; paper_preference?: string },
-    onReady?: (courseId: string) => void,
+    /** Says whether it opened the new course; if not, the notice links to it. */
+    onReady?: (courseId: string) => boolean,
   ) => {
     // Abort any previous generation
     generateAbortRef.current?.abort();
     const abortController = new AbortController();
     generateAbortRef.current = abortController;
 
+    const fail = (message: string) => {
+      setGenerateProgress({ step: -1, step_name: 'error', progress: 0, message });
+      setGenerating(false);
+      // The catalogue says so in its own row; inside a course nothing else would.
+      if (selectedCourseIdRef.current) setNotice('커리큘럼을 만들지 못했습니다. 전체 코스에서 다시 시도할 수 있습니다.');
+    };
     setGenerating(true);
     setGenerateProgress({ step: 0, step_name: 'init', progress: 0, message: '준비하고 있습니다…' });
     try {
@@ -332,15 +377,14 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
           if (abortController.signal.aborted) return;
           setGenerateProgress(null);
           setGenerating(false);
-          setNotice('커리큘럼을 만들었습니다.');
           void loadCourses();
-          if (result.course_id) onReady?.(result.course_id);
+          if (onReady?.(result.course_id)) setNotice('커리큘럼을 만들었습니다.');
+          else setReadyCourse(result.course_id);
         },
         (error) => {
           if (abortController.signal.aborted) return;
           console.error('Curriculum generation failed:', error);
-          setGenerateProgress({ step: -1, step_name: 'error', progress: 0, message: '커리큘럼을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.' });
-          setGenerating(false);
+          fail('커리큘럼을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.');
         },
         abortController.signal,
       );
@@ -350,10 +394,9 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
       const errMsg = err instanceof TypeError && /network|fetch|failed/i.test(err.message)
         ? '서버 연결에 실패했습니다. 네트워크 상태를 확인하거나 잠시 후 다시 시도해주세요.'
         : '커리큘럼을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.';
-      setGenerateProgress({ step: -1, step_name: 'error', progress: 0, message: errMsg });
-      setGenerating(false);
+      fail(errMsg);
     }
-  }, [loadCourses]);
+  }, [loadCourses, setNotice]);
 
   /** Step -1 keeps the dialog open on its form, with this line above it. */
   const cancelGenerate = useCallback(() => {
@@ -362,6 +405,9 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
     setGenerateProgress({ step: -1, step_name: 'cancelled', progress: 0, message: '만들기를 중단했습니다.' });
     void loadCourses(); // the server may have saved the course while the confirm dialog was up
   }, [loadCourses]);
+
+  /** Forgets how the last run ended, once the reader has seen it. */
+  const dismissGenerate = useCallback(() => setGenerateProgress(null), []);
 
   // ── Deep Review & Bookmark integration ──
   const [savedReviews, setSavedReviews] = useState(rememberedReviews);
@@ -519,38 +565,41 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
       const info = await createCurriculumShareLink(courseId);
       // Build full URL from the returned path
       const fullUrl = `${window.location.origin}${info.share_url}`;
+      const until = dateLabel(info.expires_at);
       // Copy share URL to clipboard (with fallback)
       try {
         await navigator.clipboard.writeText(fullUrl);
-        setNotice('공유 링크를 복사했습니다. 링크를 아는 사람은 누구나 볼 수 있습니다.');
+        setNotice(`공유 링크를 복사했습니다. 링크를 아는 사람은 누구나 ${until && `${until}까지 `}볼 수 있습니다.`);
       } catch {
         // Clipboard API failed — show URL so user can copy manually
         window.prompt('아래 공유 링크를 복사하세요.', fullUrl);
-        setNotice('공유 링크를 만들었습니다.');
+        setNotice(`공유 링크를 만들었습니다.${until && ` ${until}까지 열립니다.`}`);
       }
       // Update course list to reflect has_share
+      quietRequest.current++;
       setCourses((prev) =>
-        prev.map((c) => (c.id === courseId ? { ...c, has_share: true } : c)),
+        prev.map((c) => (c.id === courseId ? { ...c, has_share: true, share_expired: false, share_expires_at: info.expires_at } : c)),
       );
       return info;
     } catch (err) {
       console.error('Failed to create share link:', err);
       setNotice('공유 링크를 만들지 못했습니다. 잠시 후 다시 시도해 주세요.');
     }
-  }, []);
+  }, [setNotice]);
 
   const handleRevokeShare = useCallback(async (courseId: string) => {
     try {
       await revokeCurriculumShareLink(courseId);
+      quietRequest.current++;
       setCourses((prev) =>
-        prev.map((c) => (c.id === courseId ? { ...c, has_share: false } : c)),
+        prev.map((c) => (c.id === courseId ? { ...c, has_share: false, share_expired: undefined, share_expires_at: undefined } : c)),
       );
       setNotice('공유를 해제했습니다.');
     } catch (err) {
       console.error('Failed to revoke share link:', err);
       setNotice('공유를 해제하지 못했습니다. 링크가 아직 열려 있습니다.');
     }
-  }, []);
+  }, [setNotice]);
 
   return {
     courses,
@@ -564,6 +613,7 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
     selectedModule,
     selectedPaper,
     readPapers,
+    readElsewhere,
     progressStats,
     generating,
     forking,
@@ -582,11 +632,15 @@ export function useCurriculum(moduleId: string | null = null, paperId: string | 
     handleSearchPaper,
     handleGenerate,
     cancelGenerate,
+    dismissGenerate,
     handleFork,
     handleDelete,
+    handleRename,
     handleShare,
     handleRevokeShare,
     notice: notice.text,
+    readyCourse,
+    dismissReady: () => setReadyCourse(null),
     coursesError, retryCourses,
     courseError, handleCloseCourse,
     handleDeepReviewPaper,
