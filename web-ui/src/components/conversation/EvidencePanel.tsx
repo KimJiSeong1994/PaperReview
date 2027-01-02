@@ -83,12 +83,6 @@ export default function EvidencePanel({ all = false, search, graph, context, sel
   return <div className="conv-evidence">
     {all && <input type="search" placeholder="제목, 저자, 논문 번호 검색" aria-label="결과 내 논문 검색"
       value={query} onChange={event => setQuery(event.target.value)} />}
-    {!all && graph && view && !overlap.length && cited.length > 0 && (
-      <div className="conv-evidence-disconnected">
-        <p>이 답변의 인용 논문 {cited.length}편은 현재 유사도 기준에서 연결되지 않았어요.</p>
-        {view.linked.size > 0 && <button type="button" onClick={onShowGraph}>유사 관계 지도 {view.linked.size}편 보기 →</button>}
-      </div>
-    )}
     {ranks.length ? <div className="conv-evidence-list" role="list"
       aria-label={all ? '검색된 논문' : `답변 근거 ${cited.length}편`}>
       {ranks.map((rank, index) => {

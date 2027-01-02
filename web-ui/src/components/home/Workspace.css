@@ -306,3 +306,70 @@
 .thread-dialog li + li { margin-top: 6px; }
 .thread-dialog a { color: var(--ws-accent); }
 .home-shell .thread-dialog .agent-copy { display: inline-flex; align-items: center; border: none; background: var(--ws-brand); color: #fff; }
+
+/* ── One look for every choice list ────────────────────────────────── */
+/* !important: several forms set a whole `background` or `padding`, which would drop the arrow. */
+.home-shell main select:not([multiple]) {
+  appearance: none;
+  padding-right: 32px !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237a84a0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 10px center !important;
+  background-size: 16px !important;
+}
+/* The system draws an opened list unless the browser lets us. Phones keep their own picker. */
+@supports (appearance: base-select) {
+  @media (hover: hover) and (pointer: fine) {
+    .home-shell main select:not([multiple]), .home-shell main select::picker(select) { appearance: base-select; }
+    .home-shell main select:not([multiple]) {
+      align-content: center;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    /* No weight of its own, so a page can still hide or stretch its list. */
+    :where(.home-shell main select:not([multiple])) { display: inline-block; }
+    .home-shell main select::picker-icon { display: none; }
+    .home-shell main select::picker(select) {
+      box-sizing: border-box;
+      max-width: min(480px, 90vw);
+      max-height: min(360px, 60dvh);
+      margin-block: 6px;
+      padding: 6px;
+      border: var(--home-line);
+      border-radius: 12px;
+      background: var(--ws-paper);
+      box-shadow: 0 12px 32px rgb(15 23 42 / 18%);
+    }
+    .home-shell main select option {
+      min-height: 36px;
+      padding: 6px 12px 6px 8px;
+      border-radius: 8px;
+      color: var(--ws-body);
+      font-size: 14px;
+      font-weight: 500;
+      white-space: normal;
+    }
+    .home-shell main select option:is(:hover, :focus-visible) { background: var(--ws-soft); outline: none; }
+    .home-shell main select option:checked { color: var(--ws-accent); font-weight: 650; }
+    .home-shell main select option:disabled { color: var(--ws-muted); background: none; }
+  }
+}
+
+/* ── One look for every expander ───────────────────────────────────── */
+:is(.home-pick-actions, .trends-list, .conv-status, .conv-original) summary { display: flex; align-items: center; list-style: none; }
+:is(.home-pick-actions, .trends-list, .conv-status, .conv-original) summary::-webkit-details-marker { display: none; }
+:is(.home-pick-actions, .trends-list, .conv-status, .conv-original) summary::before {
+  content: '›';
+  flex: none;
+  width: 14px;
+  font-size: 17px;
+  line-height: 1;
+  transition: rotate var(--home-ease);
+}
+:is(.home-pick-actions, .trends-list, .conv-status, .conv-original) details[open] > summary::before,
+details:is(.conv-status, .conv-original)[open] > summary::before { rotate: 90deg; transform-origin: 4px 50%; }
+
+@media (max-width: 760px) {
+  .home-shell .home-pick-actions :is(button, summary), .home-shell .home-pick-notice button, .home-shell .home-expand-picks { min-height: 44px; }
+}

@@ -9,10 +9,6 @@
 .conv-artifact .ws-save-paper { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 8px; color: var(--ws-muted, var(--text-muted)); }
 .conv-artifact .ws-save-paper:hover, .conv-artifact .ws-save-paper.is-saved { color: var(--ws-accent, var(--indigo)); background: var(--ws-wash, var(--wov-06)); }
 .conv-evidence { padding: 0 18px 24px; color: var(--ws-ink, var(--text)); }
-.conv-evidence-disconnected {
-  margin: 14px 0 4px; padding: 11px 13px; border-radius: 10px; background: var(--ws-soft, var(--bg-elev));
-  color: var(--ws-body, var(--text-soft)); font-size: 12.5px; line-height: 1.55;
-}
 .conv-evidence-list { margin-top: 6px; }
 .conv-evidence-row {
   width: 100%; display: flex; align-items: center; min-height: 72px;
@@ -37,8 +33,7 @@
 .conv-evidence-map .reading-map { height: 250px; }
 .conv-evidence-map .reading-map-tools { padding-bottom: 8px; }
 .conv-evidence-map .reading-zoom, .conv-evidence-map .reading-isolated { display: none; }
-.conv-evidence-disconnected p { margin: 0 0 8px; }
-.conv-evidence-disconnected button, .conv-evidence-empty button { color: var(--ws-accent, var(--indigo)); font-weight: 600; }
+.conv-evidence-empty button { color: var(--ws-accent, var(--indigo)); font-weight: 600; }
 .conv-evidence-empty { padding: 30px 0; color: var(--ws-body, var(--text-soft)); }
 .conv-evidence-empty strong { display: block; margin-bottom: 9px; }
 .conv-evidence-detail { padding: 16px 18px 30px; color: var(--ws-ink, var(--text)); }
@@ -87,7 +82,6 @@
 .conv-evidence .conv-evidence-map .reading-map-tools { padding: 0 14px; }
 .conv-evidence .conv-evidence-map-head strong { font-size: 15px; }
 .conv-evidence .conv-evidence-map-head button { text-align: center; font-size: 18px; }
-.conv-evidence .conv-evidence-disconnected button { color: var(--ws-accent); }
 .conv-evidence-detail .conv-evidence-actions button { border: var(--home-line); font-size: 13px; padding-inline: 12px; border-radius: 9px; }
 .conv-evidence-detail .conv-evidence-back { font-size: 13px; color: var(--ws-accent); }
 .conv-evidence-detail :is(p, h2) { overflow-wrap: anywhere; }

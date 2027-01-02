@@ -376,7 +376,7 @@ export default function ResearchLibrary() {
             projectId, researchDraft: `「${item.title}」의 핵심 내용과 한계를 근거와 함께 설명해 줘.`,
             researchRef: { kind: key === 'saved' ? 'bookmark' : 'review', id: item.id, title: item.title },
           } })}>
-            <Icon name="chat" />새 질문 작성 →
+            <Icon name="chat" />{key === 'saved' ? '이 자료로 질문' : '이 리뷰로 질문'} →
           </button>
         )}
         {edges.history.size > 0 && (key === 'saved' || item.status === '완료') && (
@@ -544,10 +544,6 @@ export default function ResearchLibrary() {
             <h1>내 연구</h1>
             <div className="project-controls">
             <button type="button" onClick={() => { setExtended(true); projects.setPicker(true); }}><Icon name="library" />프로젝트</button>
-            <button type="button" onClick={() => setPicker({
-              title: '어떻게 연결되나요?',
-              description: '대화에서 저장하거나 참고한 자료, 요청한 리뷰와 그 대상 논문을 연결합니다. 논문은 DOI 등 고유 식별자로 확인합니다. 따로 저장한 자료는 원하는 대화에 직접 연결할 수 있습니다. 직접 연결을 해제해도 저장 자료나 기존 대화 기록은 유지됩니다.',
-            })}><Icon name="info" /> 연결 기준</button>
             </div>
           </header>
           {projects.active && (
@@ -632,6 +628,10 @@ export default function ResearchLibrary() {
                 ? `전체 ${reviewTotal}건 중 최근 ${lists.reviews.length}건을 표시합니다.` : '최근 딥리뷰를 최대 20건까지 표시합니다.')
               : view === 'history' ? `최근 대화 ${history.data?.length ?? 0}건을 표시합니다. 고정은 이 기기에만 적용됩니다.`
               : '저장한 논문과 리포트를 포함합니다.'}</span>
+            <button type="button" onClick={() => setPicker({
+              title: '어떻게 연결되나요?',
+              description: '대화에서 저장하거나 참고한 자료, 요청한 리뷰와 그 대상 논문을 연결합니다. 논문은 DOI 등 고유 식별자로 확인합니다. 따로 저장한 자료는 원하는 대화에 직접 연결할 수 있습니다. 직접 연결을 해제해도 저장 자료나 기존 대화 기록은 유지됩니다.',
+            })}>자료 연결 안내</button>
             {showReviewTools && hasHighlight && (
               <button type="button" disabled={reviews.status === 'loading'} onClick={reviews.reload}>상태 새로고침</button>
             )}

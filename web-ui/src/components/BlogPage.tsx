@@ -266,7 +266,7 @@ function CategoryBadge({ category }: { category?: string }) {
 
 function formatDate(isoString: string): string {
   try {
-    return new Date(isoString).toLocaleDateString('en-US', {
+    return new Date(isoString).toLocaleDateString('ko-KR', {
       year: 'numeric',
       month: 'long',
       day: 'numeric',
@@ -1022,7 +1022,7 @@ function BlogPage({ isAdmin, slug, initialCategory }: BlogPageProps) {
               onError={(e) => { e.currentTarget.style.display = 'none'; }}
             />
           </picture>
-          <span className="blog-brand-name">집현전</span>
+          <span className="blog-brand-name">Jiphyeonjeon</span>
         </Link>
         <div className="blog-header-actions">
           {view === 'list' && (

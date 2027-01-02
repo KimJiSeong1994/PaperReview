@@ -45,6 +45,7 @@ describe('EvidencePanel', () => {
     const disconnected: GraphData = { nodes: [...graph.nodes, { id: '3', title: 'Paper three', x: 2, y: 0 }], edges: [{ source: '2', target: '3', weight: .3 }] };
     render(<EvidencePanel {...base} graph={disconnected} context={{ question: 'q', cited: [1] }} />);
     expect(screen.queryByRole('button', { name: '관계 그래프 미리보기' })).not.toBeInTheDocument();
-    expect(screen.getByText(/인용 논문 1편은 현재 유사도 기준에서 연결되지/)).toBeVisible();
+    expect(screen.queryByText(/연결되지/)).toBeNull();
+    expect(screen.getByRole('list', { name: '답변 근거 1편' })).toBeVisible();
   });
 });

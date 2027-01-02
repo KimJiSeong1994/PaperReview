@@ -137,7 +137,8 @@ function HomeWorkspace({
   const lastSearch = latestThread ? null : recentSearches[0] ?? null;
   const latestReview = data.reviewSessions[0] ?? null;
   const eyebrow = latestThread ? '집현전 · 지난 연구 이어서' : lastSearch ? '집현전 · 지난 검색 이어서' : '집현전 · 다시 오셨군요';
-  const recommendationItems = data.recommendations?.items?.slice(0, data.expanded ? 12 : 5) ?? [];
+  const recommendationItems = data.recommendations?.items?.slice(0, data.expanded ? 12 : 3) ?? [];
+  const hasHistory = !!(latestThread || lastSearch || latestReview || data.bookmarks.length);
   const degradedCode = data.recommendations?.degraded_reasons?.[0] ?? null;
   const degradedReason = degradedCode ? describeDegradedReason(degradedCode) : null;
   const todayLabel = now.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
@@ -286,7 +287,7 @@ function HomeWorkspace({
                 <button type="button" onClick={data.reloadHistory}>기록 다시 불러오기</button>
               </div>
             )}
-            {latestThread || lastSearch || latestReview || data.bookmarks.length > 0 ? (
+            {hasHistory ? (
               <ul className="home-list">
                 {latestThread && (
                   <Row lead={<Icon name="clock" />} label={latestThread.title || '제목 없는 대화'}
@@ -327,7 +328,8 @@ function HomeWorkspace({
             )}
           </section>
 
-          <section className="home-tasks" aria-labelledby="home-tasks">
+          {/* Examples are for a first visit; afterwards the reader's own work takes their place. */}
+          {!hasHistory && !data.historyLoading && !data.failedSections.length && <section className="home-tasks" aria-labelledby="home-tasks">
             <h2 id="home-tasks" className="home-label">집현전에 이런 걸 맡겨 보세요</h2>
             <ul className="home-list">
               {STARTER_QUESTIONS.map(question => (
@@ -346,7 +348,7 @@ function HomeWorkspace({
                 to="/curriculum"
               />
             </ul>
-          </section>
+          </section>}
 
           <p className="home-disclaimer">AI 리뷰도 틀릴 수 있어요. 중요한 주장은 원문 근거를 한 번 더 확인해 주세요.</p>
           <aside className="home-aside" aria-label="오늘의 추천" aria-busy={!data.recommendations && !data.recommendationsFailed}>
@@ -355,7 +357,7 @@ function HomeWorkspace({
               {!data.recommendations && !data.recommendationsFailed && <p className="home-empty">추천을 불러오는 중…</p>}
               <RecommendationList key={data.recommendations?.run_id} items={recommendationItems}
                 run={data.recommendations?.run_id} reload={data.reloadRecommendations} ask={offerDraft} />
-              {(data.recommendations?.total_count ?? 0) > 5 && (
+              {(data.recommendations?.total_count ?? 0) > 3 && (
                 <button type="button" className="home-expand-picks" aria-expanded={data.expanded}
                   onClick={() => data.expand(!data.expanded)}>{data.expanded ? '추천 접기' : '추천 전체 보기'}</button>
               )}
