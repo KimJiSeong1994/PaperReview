@@ -21,7 +21,6 @@ vi.mock('../api/bookmarks', () => ({
 vi.mock('../api/conversations', () => ({ fetchMyConversations: vi.fn().mockResolvedValue([
   { id: 'thread-42', title: '내 연구 기록', updated_at: '2026-10-15', turn_count: 6 },
 ]) }));
-vi.mock('../api/curriculum', () => ({ fetchCurricula: vi.fn().mockResolvedValue({ curricula: [] }) }));
 vi.mock('../api/me', () => ({ fetchMyReviewSessions: vi.fn().mockResolvedValue({ sessions: [
   { session_id: 'rev-a', title: '첫 리뷰', status: 'completed', num_papers: 3, created_at: '2026-10-12' },
   { session_id: 'rev-b', title: '둘째 리뷰', status: 'completed', num_papers: 2, created_at: '2026-10-13' },
@@ -398,7 +397,7 @@ describe('research workspace', () => {
     const expected = preview.value;
     fireEvent.click(open);
     expect(JSON.parse(screen.getByTestId('project-draft').textContent!)).toEqual(['/', {
-      researchDraft: expected, researchRef: { kind: 'review', id: 'rev-a', title: '첫 리뷰' },
+      projectId: 'pr-1', researchDraft: expected, researchRef: { kind: 'review', id: 'rev-a', title: '첫 리뷰' },
     }]);
     expect(saveProject).not.toHaveBeenCalled();
   });

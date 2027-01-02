@@ -58,7 +58,6 @@ vi.mock('../components/mypage/PaperViewerPanel', () => ({
   ),
 }));
 vi.mock('../api/me', () => ({ fetchMyReviewSessions: vi.fn().mockResolvedValue({ sessions: [], total: 0 }) }));
-vi.mock('../api/curriculum', () => ({ fetchCurricula: vi.fn().mockResolvedValue({ curricula: [] }) }));
 
 const papers: Paper[] = [
   { doc_id: 'd1', result_key: 'k1', title: 'GraphRAG Survey', authors: [], year: 2025, source: 'arxiv' },
@@ -333,6 +332,12 @@ describe('ConversationPage', () => {
     expect(screen.getByRole('group', { name: '이번 질문의 근거' })).toHaveTextContent('기존 리뷰');
     await waitFor(() => expect(fetchConversation).toHaveBeenCalledTimes(2));
     expect(streamTurn).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the chosen project while clearing the one-shot draft', async () => {
+    renderPage({ projectId: 'p2', libraryDraft: '이 자료의 한계는?' });
+    await waitFor(() => expect(screen.getByTestId('navigation-state')).toHaveTextContent('{"projectId":"p2"}'));
+    expect(screen.getByRole('textbox', { name: '이어서 물어보세요' })).toHaveValue('이 자료의 한계는?');
   });
 
   it('detaches a suggested source before the user submits', async () => {
@@ -911,7 +916,7 @@ describe('ConversationPage', () => {
     act(() => live!.onDone({ turn_id: 'a1', intent: 'chat', title: '인사와 주제 고르기' }));
     expect(screen.getByRole('heading', { name: '인사와 주제 고르기' })).toBeTruthy();
     expect(screen.queryByText(/출처 \d+곳/)).toBeNull();
-    const nav = screen.getByRole('navigation', { name: '내 기록' });
+    const nav = screen.getByRole('navigation', { name: '주요 메뉴' });
     expect(await within(nav).findByRole('link', { name: /인사와 주제 고르기/ })).toBeTruthy();
     // A later turn sends title null: the title stays.
     const box = screen.getByRole('textbox', { name: '이어서 물어보세요' });
@@ -1294,7 +1299,7 @@ describe('ConversationPage', () => {
   it('uses the same sidebar layout: history scrolls, the account footer stays outside it', async () => {
     renderPage(null);
     await screen.findByRole('heading', { name: '그래프 RAG' });
-    const nav = screen.getByRole('navigation', { name: '내 기록' });
+    const nav = screen.getByRole('navigation', { name: '주요 메뉴' });
     const scroll = nav.querySelector('.home-sidebar-scroll')!;
     expect(await within(scroll as HTMLElement).findByRole('link', { name: /그래프 RAG/ })).toBeTruthy();
     expect(nav.lastElementChild!.className).toBe('home-account');

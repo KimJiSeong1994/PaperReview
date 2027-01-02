@@ -12,6 +12,8 @@ import MascotFace from './MascotFace';
 import GuestHome from './GuestHome';
 import { relativeLabel } from './homeTime';
 import { readRecentSearches } from './recentSearches';
+import { readShelf, writeShelf, type ShelvedDraft } from './shelvedDraft';
+import { projectScope } from './useProjects';
 import { useHomeData } from './useHomeData';
 import { blogOrigin, type BlogOrigin } from '../../analytics/events';
 
@@ -81,6 +83,7 @@ function HomeWorkspace({
   }, [draftOwner]);
   const [activeDraft, setActiveDraft] = useState<{ query: string; source?: ResearchSource }>({ query: '' });
   const [resetKey, setResetKey] = useState(0);
+  const [shelf, setShelf] = useState(() => readShelf(draftOwner));
   const locationDraft = (location.state as { researchDraft?: string } | null)?.researchDraft;
   // The history entry is cleared on mount. Keep attribution only in memory, for this owner
   // and only when the submitted text still contains the full imported question.
@@ -110,6 +113,7 @@ function HomeWorkspace({
     setHandoff(undefined);
     setDraft('');
     setDraftSuggestion('');
+    setShelf(readShelf(draftOwner));
     setResetKey(value => value + 1);
   }
   if (seenAttempt !== attemptedQuery) {
@@ -120,8 +124,8 @@ function HomeWorkspace({
 
   useEffect(() => {
     if (!locationDraft) return;
-    navigate(location.pathname, { replace: true, state: null });
-  }, [location.pathname, locationDraft, navigate]);
+    navigate(location.pathname, { replace: true, state: projectScope(location.state) ?? null });
+  }, [location.pathname, location.state, locationDraft, navigate]);
 
   const latestThread = data.conversations[0];
   const threadDraft = (() => {
@@ -140,19 +144,35 @@ function HomeWorkspace({
     ? `${relativeLabel(data.recommendations.latest_run_at, now)} 갱신`
     : null;
 
-  // Both remount the composer (and focus it): empty for 새 대화, with the question for a starter row.
-  const prefill = (text: string, source?: ResearchSource) => {
+  const keepOnShelf = (drafts: ShelvedDraft[]) => setShelf(writeShelf(draftOwner, drafts));
+  // Every replacement of the composer's content goes through here: it remounts the composer (and
+  // focuses it), and sets aside whatever the new content would otherwise erase.
+  const prefill = (text: string, source?: ResearchSource, question = '', kept = shelf) => {
+    const key = `jh.composerDraft:home:${draftOwner}`;
+    const { query, source: used } = activeDraft;
+    if (!text.includes(query.trim()) || (used && (used.kind !== source?.kind || used.id !== source.id))) {
+      let held = '';
+      try { held = sessionStorage.getItem(key + ':question') ?? ''; } catch { /* Not a related-paper search. */ }
+      keepOnShelf([{ query, source: used, question: held }, ...kept]);
+    } else if (kept !== shelf) keepOnShelf(kept);
     setHandoff(source);
     try {
-      const key = `jh.composerDraft:home:${draftOwner}`;
       sessionStorage.removeItem(key + ':source');
+      if (question) sessionStorage.setItem(key + ':question', question);
+      else sessionStorage.removeItem(key + ':question');
       if (text) sessionStorage.setItem(key, text);
       else sessionStorage.removeItem(key);
     } catch { /* The next mounted composer still receives the in-memory value. */ }
     setDraft(text);
     setResetKey(key => key + 1);
   };
-  const startNewSearch = () => { setDraftSuggestion(''); prefill(''); };
+  const startNewSearch = () => {
+    // A question brought here but not yet taken up is kept too.
+    prefill('', undefined, '', draftSuggestion ? [{ query: draftSuggestion, source: handoff }, ...shelf] : shelf);
+    setDraftSuggestion('');
+  };
+  // Taking the shelved question back swaps it with whatever has been written since.
+  const takeFromShelf = ([top, ...rest]: ShelvedDraft[]) => prefill(top.query, top.source, top.question, rest);
   const offerDraft = (text: string) => {
     const existing = composerRef.current?.value.trim();
     if (existing === text) { composerRef.current?.focus(); return; }
@@ -205,9 +225,19 @@ function HomeWorkspace({
     </aside>
   ) : null;
 
+  // One offer at a time: while a question is being brought in, `handoff` belongs to that one.
+  const shelved = shelf.length > 0 && !draftSuggestion ? (
+    <aside className="research-draft-suggestion" aria-label="보관한 초안">
+      <span><strong>보관한 초안{shelf.length > 1 && ` ${shelf.length}개`}</strong>{shelf[0].query || shelf[0].source?.title}</span>
+      <button type="button" disabled={busy} onClick={() => takeFromShelf(shelf)}>이어서 작성</button>
+      <button type="button" aria-label="보관한 초안 삭제" onClick={() => keepOnShelf(shelf.slice(1))}>×</button>
+    </aside>
+  ) : null;
+  const beside = <>{suggestion}{shelved}</>;
+
   const header = (
     <header className="ws-home-top">
-      <strong>새 연구</strong>
+      <strong>새 질문</strong>
       <Link to="/ko/introduce/"><Icon name="info" />소개</Link>
       {!isAuthenticated && <button type="button" aria-label="로그인 창 열기" onClick={() => setShowLoginModal(true)}>로그인</button>}
     </header>
@@ -217,7 +247,7 @@ function HomeWorkspace({
     <div className="home-shell research-home-shell">
       <HomeSidebar onNew={startNewSearch} onAsk={offerDraft} reviewSessions={[]} />
       {header}
-      <GuestHome composer={composer} samples={data.samples} draftSuggestion={suggestion} />
+      <GuestHome composer={composer} samples={data.samples} draftSuggestion={beside} />
     </div>
   );
 
@@ -225,7 +255,9 @@ function HomeWorkspace({
     <div className="home-shell research-home-shell">
       <HomeSidebar key={draftOwner} onNew={startNewSearch} onAsk={offerDraft} reviewSessions={data.reviewSessions}
         conversationList={data.conversations}
-        homeHistory={data.historyLoading ? 'loading' : data.failedSections.length ? 'error' : 'ready'} />
+        historyStatus={data.historyLoading ? 'loading'
+          : data.failedSections.some(section => section !== '저장 자료') ? 'error' : 'ready'}
+        onRetryHistory={data.reloadHistory} />
 
       {header}
       <main id="main" className="home-main" aria-labelledby="home-title">
@@ -241,7 +273,7 @@ function HomeWorkspace({
 
           <div className="research-member-composer">
             {composer}
-            {suggestion}
+            {beside}
           </div>
 
           <section className="home-continue" aria-labelledby="home-continue" aria-busy={data.historyLoading}>

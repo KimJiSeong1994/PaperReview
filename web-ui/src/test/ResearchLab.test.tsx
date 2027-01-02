@@ -8,7 +8,6 @@ import { listProjects, saveProject, type Project } from '../api/researchProjects
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: true, userRole: 'user' }) }));
 vi.mock('../api/researchProjects', () => ({ listProjects: vi.fn(), saveProject: vi.fn(), deleteProject: vi.fn() }));
 vi.mock('../api/conversations', () => ({ fetchMyConversations: vi.fn().mockResolvedValue([]) }));
-vi.mock('../api/curriculum', () => ({ fetchCurricula: vi.fn().mockResolvedValue({ curricula: [] }) }));
 vi.mock('../api/bookmarks', () => ({ getBookmarks: vi.fn().mockResolvedValue({ bookmarks: [
   { id: 's1', title: '직접 연결', num_papers: 1, session_id: 'r1', created_at: '' },
 ] }) }));
@@ -45,7 +44,7 @@ beforeEach(() => {
 it('opens the lab from the sidebar with the current project and one active navigation item', async () => {
   open('?library=reviews', second.id);
   await screen.findByRole('region', { name: '현재 프로젝트' });
-  const nav = within(screen.getByRole('navigation', { name: '내 기록' }));
+  const nav = within(screen.getByRole('navigation', { name: '주요 메뉴' }));
   const link = nav.getByRole('link', { name: 'AI 연구실' });
   expect(link).toHaveAttribute('href', '/mypage?library=lab');
   fireEvent.click(link);
@@ -53,6 +52,15 @@ it('opens the lab from the sidebar with the current project and one active navig
   expect(nav.getAllByRole('link', { current: 'page' })).toEqual([link]);
   expect(screen.getByRole('combobox', { name: '연구 프로젝트' })).toHaveValue(second.id);
   expect(screen.getByLabelText('주소')).toHaveTextContent('/mypage?library=lab');
+});
+
+it('keeps the chosen project when 내 연구 and then 저장한 논문 are opened', async () => {
+  open('?library=history', second.id);
+  await screen.findByRole('region', { name: '현재 프로젝트' });
+  fireEvent.click(within(screen.getByRole('navigation', { name: '주요 메뉴' })).getByRole('link', { name: '내 연구' }));
+  fireEvent.click(within(screen.getByRole('navigation', { name: '연구 자료 분류' })).getByRole('link', { name: /저장한 논문/ }));
+  expect(screen.getByLabelText('주소')).toHaveTextContent('/mypage?library=saved');
+  expect(screen.getByRole('region', { name: '현재 프로젝트' })).toHaveTextContent(second.name);
 });
 
 it('opens only explicit and ready sources and routes each choice to its own tool', async () => {

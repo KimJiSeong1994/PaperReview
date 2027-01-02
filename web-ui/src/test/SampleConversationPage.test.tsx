@@ -30,7 +30,6 @@ vi.mock('../analytics/events', () => ({
   trackConversationStart: vi.fn(),
 }));
 vi.mock('../api/me', () => ({ fetchMyReviewSessions: vi.fn().mockResolvedValue({ sessions: [], total: 0 }) }));
-vi.mock('../api/curriculum', () => ({ fetchCurricula: vi.fn().mockResolvedValue({ curricula: [] }) }));
 
 import { fetchSampleConversation } from '../api/samples';
 import { trackConversationStart, trackSampleCtaClick, trackSampleView } from '../analytics/events';

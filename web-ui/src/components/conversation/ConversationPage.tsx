@@ -19,6 +19,7 @@ import '../home/HomeWorkspace.css';
 import './ConversationPage.css';
 import HomeComposer, { type ReplyComposerHandle } from '../home/HomeComposer';
 import HomeSidebar from '../home/HomeSidebar';
+import { projectScope } from '../home/useProjects';
 import MascotFace from '../home/MascotFace';
 import { Icon } from '../home/HomeRow';
 import { pinnedThreads, togglePin } from '../home/pins';
@@ -164,7 +165,7 @@ function ConversationPage({ id }: ConversationPageProps) {
   // history state so reload/back cannot re-run a turn or reapply a library draft.
   useEffect(() => {
     if (runOnLoad || navState.openReview || navState.libraryDraft) {
-      navigate(location.pathname, { replace: true, state: null });
+      navigate(location.pathname, { replace: true, state: projectScope(location.state) ?? null });
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -712,7 +713,8 @@ export function ConversationView({
   return (
     <SavePaperProvider conversationId={isSample ? undefined : id} onLogin={() => { if (!wide) setArtifactOpen(false); }}>
       <div className={`home-shell conv-shell${artifactOpen ? ' has-artifact' : ''}`}>
-      <HomeSidebar onNew={() => navigate('/')} onAsk={ask} activeConversationId={id} activeConversationTitle={conversation?.title} sampleLinks={sampleLinks} />
+      <HomeSidebar onNew={() => navigate('/')} onAsk={ask} activeConversationId={id} activeConversationTitle={conversation?.title}
+        activeProjectId={conversation?.project?.id} sampleLinks={sampleLinks} />
 
         <header className="conv-topbar">
           <h1 className="conv-title" aria-label={conversation?.title} title={conversation?.title}>

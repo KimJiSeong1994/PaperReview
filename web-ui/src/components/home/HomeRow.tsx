@@ -20,6 +20,9 @@ const ICON_PATH = {
   chat: 'M2.75 3.25h10.5v7.5H7.5L4.5 13.25v-2.5H2.75z',
   clock: 'M8 2.25a5.75 5.75 0 1 0 0 11.5 5.75 5.75 0 0 0 0-11.5zM8 5v3.25l2.25 1.5',
   doc: 'M4 1.75h5.25L12.5 5v9.25H4zM9 1.75v3.5h3.5M6 8.5h4M6 11h4',
+  key: 'M5.5 6.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM8 7.5l5.5-5.5M11 4.5l2 2',
+  theme: 'M13.5 9.2A5.75 5.75 0 1 1 6.8 2.5a4.6 4.6 0 0 0 6.7 6.7z',
+  logout: 'M6.5 2.75H3.75v10.5H6.5M10.5 5.25 13.25 8l-2.75 2.75M13 8H6.25',
   user: 'M8 2.5a2.75 2.75 0 1 0 0 5.5 2.75 2.75 0 0 0 0-5.5zM2.75 13.75c.6-2.4 2.7-3.75 5.25-3.75s4.65 1.35 5.25 3.75',
 } as const;
 export type IconName = keyof typeof ICON_PATH;
@@ -33,14 +36,15 @@ export function Icon({ name }: { name: IconName }) {
 }
 
 /**
- * The one row anatomy on the home: leading slot, title, meta, optional chip
+ * The one row anatomy on the home: leading slot, optional status, title, meta
  * and arrow. Without a target it renders as static text (.home-pick-static).
  */
-export function Row({ lead, label, meta, chip, to, state, action, onClick, external, arrow = true, current = false }: {
+export function Row({ lead, label, meta, status, to, state, action, onClick, external, arrow = true, current = false }: {
   lead?: ReactNode;
   label: ReactNode;
   meta?: ReactNode;
-  chip?: ReactNode;
+  /** A short state line over the title. */
+  status?: ReactNode;
   to?: string;
   state?: unknown;
   /** A separate action must remain outside the main link. */
@@ -55,10 +59,10 @@ export function Row({ lead, label, meta, chip, to, state, action, onClick, exter
     <>
       {lead !== undefined && <span className="home-row-lead" aria-hidden="true">{lead}</span>}
       <span className="home-row-text">
-        <span className="home-row-title">{label}</span>
+        {status}
+        <span className="home-row-title" title={typeof label === 'string' ? label : undefined}>{label}</span>
         {meta && <span className="home-row-meta">{meta}</span>}
       </span>
-      {chip}
       {arrow && (
         <svg className="home-row-arrow" aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
           <path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />

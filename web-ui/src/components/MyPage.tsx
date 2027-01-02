@@ -8,6 +8,7 @@ import { createShareLink, revokeShareLink, type ConfirmedShare } from '../api/cl
 import { createConversation } from '../api/conversations';
 import type { Bookmark } from './mypage/types';
 import HomeSidebar from './home/HomeSidebar';
+import { projectScope } from './home/useProjects';
 import SEOHead from './SEOHead';
 import ReportViewer from './mypage/ReportViewer';
 import ReviewTab from './conversation/ReviewTab';
@@ -131,7 +132,7 @@ function MyPage() {
       const created = await createConversation(`북마크 "${title}"의 리포트를 바탕으로 이야기해 줘`, { kind: 'bookmark', id: bookmarkId });
       // The bookmark's review opens in the conversation's 리뷰 tab straight away.
       navigate(`/c/${created.id}`, {
-        state: { run: true, openReview: bm.selectedBookmark?.session_id || null, openReviewTitle: title },
+        state: { ...projectScope(location.state), run: true, openReview: bm.selectedBookmark?.session_id || null, openReviewTitle: title },
       });
     } catch {
       setConversationAttempt({ bookmarkId, error: '대화를 시작하지 못했어요. 잠시 후 다시 시도해 주세요.' });

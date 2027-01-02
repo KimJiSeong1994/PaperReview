@@ -92,8 +92,7 @@ export default function CurriculumPage() {
 
   return (
     <div className="home-shell">
-      <HomeSidebar onNew={() => navigate('/')} onAsk={researchDraft => navigate('/', { state: { researchDraft } })}
-        ownCourses={cur.myCourses} />
+      <HomeSidebar onNew={() => navigate('/')} onAsk={researchDraft => navigate('/', { state: { researchDraft } })} />
       <main id="main" tabIndex={-1} className="ws-page curriculum-page" aria-label="커리큘럼">
         <div className="ws-page-top">
           {wantedCourse ? (

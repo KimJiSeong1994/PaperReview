@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react';
 import { listProjects, type Project } from '../../api/researchProjects';
 
+/** Router state naming the project the reader chose, also while reading something opened from it.
+ *  Unlike drafts and run requests it is not one-shot: pages that clear those keep this. */
+export function projectScope(state: unknown): { projectId: string } | undefined {
+  const from = state as { projectId?: string; libraryContext?: { projectId?: string } } | null;
+  const projectId = from?.projectId ?? from?.libraryContext?.projectId;
+  return projectId ? { projectId } : undefined;
+}
+
 export function useProjects(id?: string, browse = false) {
   const [projects, setProjects] = useState<Project[]>();
   const [picker, setPicker] = useState(false);

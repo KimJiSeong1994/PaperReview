@@ -72,11 +72,11 @@ describe('AgentKeyButton', () => {
     (document as unknown as { execCommand?: unknown }).execCommand = undefined;
   });
 
-  it('renders with default label "Agent Key" and a testid', () => {
+  it('renders with its idle label and a testid', () => {
     render(<AgentKeyButton />);
     const btn = screen.getByTestId('agent-key-btn');
     expect(btn).toBeInTheDocument();
-    expect(btn).toHaveTextContent('Agent Key');
+    expect(btn).toHaveTextContent('로그인 토큰 복사');
     expect(btn.getAttribute('type')).toBe('button');
   });
 
@@ -100,7 +100,7 @@ describe('AgentKeyButton', () => {
     expect(writeText).not.toHaveBeenCalled();
   });
 
-  it('copies token via navigator.clipboard.writeText and flashes Copied!', async () => {
+  it('copies token via navigator.clipboard.writeText and flashes 복사했어요', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     installClipboard(writeText);
 
@@ -109,7 +109,7 @@ describe('AgentKeyButton', () => {
 
     expect(writeText).toHaveBeenCalledWith('jwt-abc-123');
     await waitFor(() => {
-      expect(screen.getByTestId('agent-key-btn')).toHaveTextContent('Copied!');
+      expect(screen.getByTestId('agent-key-btn')).toHaveTextContent('복사했어요');
     });
   });
 
@@ -122,7 +122,7 @@ describe('AgentKeyButton', () => {
     await clickBtn();
 
     await waitFor(() => {
-      expect(screen.getByTestId('agent-key-btn')).toHaveTextContent('Copied!');
+      expect(screen.getByTestId('agent-key-btn')).toHaveTextContent('복사했어요');
     });
 
     act(() => {
@@ -130,7 +130,7 @@ describe('AgentKeyButton', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByTestId('agent-key-btn')).toHaveTextContent('Agent Key');
+      expect(screen.getByTestId('agent-key-btn')).toHaveTextContent('로그인 토큰 복사');
     });
   });
 
@@ -146,10 +146,10 @@ describe('AgentKeyButton', () => {
     await waitFor(() => {
       expect(execCmd).toHaveBeenCalledWith('copy');
     });
-    expect(screen.getByTestId('agent-key-btn')).toHaveTextContent('Copied!');
+    expect(screen.getByTestId('agent-key-btn')).toHaveTextContent('복사했어요');
   });
 
-  it('shows "Copy failed" when both modern and legacy paths fail', async () => {
+  it('shows "복사하지 못했어요" when both modern and legacy paths fail', async () => {
     const writeText = vi.fn().mockRejectedValue(new Error('denied'));
     installClipboard(writeText);
     const execCmd = vi.fn(() => false);
@@ -159,15 +159,15 @@ describe('AgentKeyButton', () => {
     await clickBtn();
 
     await waitFor(() => {
-      expect(screen.getByTestId('agent-key-btn')).toHaveTextContent('Copy failed');
+      expect(screen.getByTestId('agent-key-btn')).toHaveTextContent('복사하지 못했어요');
     });
     expect(execCmd).toHaveBeenCalledWith('copy');
   });
 
-  it('has aria-label + aria-hidden SVG for accessibility', () => {
+  it('is named by its visible label, with an aria-hidden SVG for accessibility', () => {
     render(<AgentKeyButton />);
     const btn = screen.getByTestId('agent-key-btn');
-    expect(btn.getAttribute('aria-label')).toMatch(/Agent Key/);
+    expect(btn).toHaveAccessibleName('로그인 토큰 복사');
     const svg = btn.querySelector('svg');
     expect(svg?.getAttribute('aria-hidden')).toBe('true');
   });
@@ -202,7 +202,7 @@ describe('AgentKeyButton', () => {
     await clickBtn();
     const after = document.querySelectorAll('textarea').length;
     expect(after).toBe(before);
-    expect(screen.getByTestId('agent-key-btn')).toHaveTextContent('Copy failed');
+    expect(screen.getByTestId('agent-key-btn')).toHaveTextContent('복사하지 못했어요');
   });
 
   it('never writes the token to console.log', async () => {
