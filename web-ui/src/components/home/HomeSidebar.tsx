@@ -331,6 +331,7 @@ function HomeSidebar({
             </button>
             <div id="home-account-actions" className="home-account-actions" hidden={!accountOpen}>
               {userRole === 'admin' && <Link to="/admin" onClick={leave}><Icon name="user" />관리자 페이지</Link>}
+              <Link to="/mypage/memory" aria-current={pathname.startsWith('/mypage/memory') ? 'page' : undefined} onClick={leave}><Icon name="clock" />내 기억</Link>
               <button type="button" onClick={() => setConnecting(true)}><Icon name="key" />에이전트 연결 (Agent Key)</button>
               <Link to="/blog" onClick={leave}><Icon name="book" />블로그</Link>
               <Link to="/ko/introduce/" onClick={leave}><Icon name="info" />서비스 소개</Link>

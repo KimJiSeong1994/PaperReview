@@ -15,6 +15,7 @@ import { preloadBlogPage } from './utils/blogPageLoader';
 
 const ResearchLibrary = lazy(() => import('./components/home/ResearchLibrary'));
 const MyPage = lazy(() => import('./components/MyPage'));
+const MemoryPage = lazy(() => import('./components/MemoryPage'));
 const CurriculumPage = lazy(() => import('./components/CurriculumPage'));
 const TrendsPage = lazy(() => import('./components/TrendsPage'));
 const AdminPage = lazy(() => import('./components/AdminPage'));
@@ -299,6 +300,21 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
           }
         />
         <Route
+          path="/mypage/memory"
+          element={
+            isAuthenticated ? (
+              <>
+                <PrivateHead title="내 기억" />
+                <Suspense fallback={<div className="app-loading">불러오는 중...</div>}>
+                  <MemoryPage />
+                </Suspense>
+              </>
+            ) : (
+              <SignInRequired />
+            )
+          }
+        />
+        <Route
           path="/curriculum"
           element={
             isAuthenticated ? (
@@ -496,7 +512,7 @@ function App({ initialBlogPage: BlogPage = LazyBlogPage }: { initialBlogPage?: B
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
       {/* The home/search workspace, conversations, the library and curricula are app surfaces; the site footer lives on the introduce, blog and other reading pages. */}
-      {!['/', '/admin', '/mypage', '/curriculum', '/trends'].includes(location.pathname.replace(/(.)\/$/, '$1')) && !location.pathname.startsWith('/c/') && !location.pathname.startsWith('/samples/') && (
+      {!['/', '/admin', '/mypage', '/mypage/memory', '/curriculum', '/trends'].includes(location.pathname.replace(/(.)\/$/, '$1')) && !location.pathname.startsWith('/c/') && !location.pathname.startsWith('/samples/') && (
         <SiteFooter locale={englishChrome ? 'en' : 'ko'} />
       )}
     </div>

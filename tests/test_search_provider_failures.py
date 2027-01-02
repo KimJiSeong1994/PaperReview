@@ -235,3 +235,19 @@ async def test_successful_empty_adapters_remain_searched_empty(monkeypatch, sour
     result = await agent.async_search_with_filters("ti:graph", {"sources": [source], "_metadata": metadata})
     assert result[source] == []
     assert metadata["modes"][source] == "searched_empty"
+
+
+def test_a_failed_arxiv_strategy_is_logged_without_the_query(monkeypatch, caplog):
+    import arxiv
+
+    from src.collector.paper.arxiv_searcher import ArxivSearcher
+
+    searcher = ArxivSearcher()
+
+    def fail(search, **_):
+        raise arxiv.HTTPError(f"https://export.arxiv.org/api/query?search_query={search.query}", 1, 500)
+
+    monkeypatch.setattr(searcher, "_safe_results", fail)
+    searcher.enhanced_search("coldstart")
+    lines = [r.getMessage() for r in caplog.records if r.name == "src.collector.paper.arxiv_searcher"]
+    assert lines and all("HTTPError" in line and "coldstart" not in line for line in lines)

@@ -525,9 +525,10 @@ app.include_router(conversations_router)
 from routers.documents import router as documents_router
 
 app.include_router(documents_router)
-from routers.soul import profile_router as research_profile_router, router as soul_router
+from routers.soul import memory_router, profile_router as research_profile_router, router as soul_router
 
 app.include_router(soul_router)
+app.include_router(memory_router)
 app.include_router(research_profile_router)
 from routers.samples import router as samples_router
 
