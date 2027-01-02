@@ -358,7 +358,7 @@ describe('research workspace', () => {
     const main = within(screen.getByRole('main'));
     expect(await main.findByText(/이전 연결 대화를 찾을 수 없어요/)).toBeVisible();
     expect(main.queryByRole('button', { name: /연결 대화 1건/ })).toBeNull();
-    expect(main.getByRole('button', { name: /새 질문 작성/ })).toBeVisible();
+    expect(main.getByRole('button', { name: /이 자료로 질문/ })).toBeVisible();
     expect(fetchMyConversations).toHaveBeenCalledOnce();
   });
 

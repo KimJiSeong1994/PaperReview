@@ -148,7 +148,7 @@
 }
 
 .landing-evidence-paper {
-  color: var(--text-muted);
+  color: var(--text-soft);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   line-height: 1.6;

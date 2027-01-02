@@ -180,7 +180,7 @@ function LabBody({ projects, items, loading, incomplete, select, retry, conversa
                   <Link to="/mypage?library=history" state={{ projectId: active.id, full: true }}>내 연구에서 보기<Mark name="next" size={14} /></Link>
                 </div>
                 <div className="lab-actions">
-                  <button type="button" className="lab-primary" onClick={() => setOpened(primary)}>
+                  <button type="button" className="lab-connect" onClick={() => setOpened(primary)}>
                     {previous ? previous.label + ' 다시 열기' : '근거 찾기'}<LabIcon name="arrow" />
                   </button>
                   <button type="button" className="lab-connect" onClick={() => choose('link')}><LabIcon name="attach" />자료 연결</button>

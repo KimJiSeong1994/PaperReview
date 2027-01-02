@@ -444,6 +444,12 @@
   row-gap: 44px;
 }
 
+/* Without the starter examples their row goes too, and its gap with it. */
+.home-main-inner:not(:has(> .home-tasks)) {
+  grid-template-areas: "head ." "ask aside" "continue aside" "disclaimer aside";
+  grid-template-rows: auto auto auto 1fr;
+}
+
 .home-main-inner .home-label {
   margin-bottom: 14px;
 }
@@ -691,6 +697,11 @@
   .home-main-inner {
     grid-template-columns: minmax(0, 720px);
     grid-template-areas: "head" "ask" "continue" "rows" "aside" "disclaimer";
+    grid-template-rows: none;
+  }
+
+  .home-main-inner:not(:has(> .home-tasks)) {
+    grid-template-areas: "head" "ask" "continue" "aside" "disclaimer";
     grid-template-rows: none;
   }
 

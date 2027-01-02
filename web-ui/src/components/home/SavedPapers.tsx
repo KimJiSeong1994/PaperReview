@@ -71,11 +71,11 @@ export function SavedPapers({ items, options, onChange, reviewed, reviewStatus, 
           ))}
         </div>
         <div className="saved-selects">
-          <select aria-label="주제 선택" value={topic} onChange={e => onChange({ ...options, topic: e.target.value })}>
+          {(topics.length > 1 || topic) && <select aria-label="주제 선택" value={topic} onChange={e => onChange({ ...options, topic: e.target.value })}>
             <option value="">모든 주제</option>
             {topic && !topics.includes(topic) && <option value={topic}>{topic}</option>}
             {topics.map(name => <option key={name} value={name}>{name}</option>)}
-          </select>
+          </select>}
           <select aria-label="저장 자료 정렬" value={order}
             onChange={e => onChange({ ...options, order: e.target.value as SavedOptions['order'] })}>
             <option value="newest">최근 저장순</option>
