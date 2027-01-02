@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SampleConversationPage from '../components/conversation/SampleConversationPage';
@@ -91,7 +91,7 @@ describe('SampleConversationPage', () => {
     render(routes());
     expect(await screen.findByRole('heading', { name: 'GraphRAG vs RAG · 상담 예시 · 2026-10-25 기준' })).toBeTruthy();
     expect(screen.getByText('GraphRAG가 RAG보다 나은 경우는?', { selector: '.conv-bubble' })).toBeTruthy();
-    expect(screen.getByText(/전역 질문에는 GraphRAG가 유리합니다/)).toBeTruthy();
+    expect(screen.getByRole('main')).toHaveTextContent('전역 질문에는 GraphRAG가 유리합니다');
     expect(screen.getByRole('region', { name: '검색 결과 2편' })).toBeTruthy();
     expect(within(screen.getByRole('region', { name: '참고 논문' })).getByText('From Local to Global')).toBeTruthy();
 
@@ -158,7 +158,7 @@ describe('SampleConversationPage', () => {
   it('opens on the conversation, not the graph sheet, on a narrow screen', async () => {
     setViewport(false);
     render(routes());
-    expect(await screen.findByText(/전역 질문에는 GraphRAG가 유리합니다/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('main')).toHaveTextContent('전역 질문에는 GraphRAG가 유리합니다'));
     expect(screen.queryByRole('dialog', { name: '연구 자료' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '연구 자료' }));
     expect(screen.getByRole('dialog', { name: '연구 자료' })).toBeTruthy();

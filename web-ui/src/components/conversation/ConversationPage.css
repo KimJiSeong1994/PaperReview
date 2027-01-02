@@ -325,6 +325,8 @@
   word-break: normal;
 }
 
+.conv-cite-keep, .conv-cite-keep .conv-cite-group { white-space: nowrap; }
+
 /* Keep adjacent citation targets separate without changing the prose rhythm. */
 .conv-cite {
   display: inline-flex;

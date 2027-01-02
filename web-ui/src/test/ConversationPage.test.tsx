@@ -1183,6 +1183,7 @@ describe('ConversationPage', () => {
       expect(seven).toHaveLength(2);
       expect(seven[0].textContent).toBe('7');
       expect(seven[0].hasAttribute('title')).toBe(false);
+      expect(seven[0].closest('.conv-cite-keep')!.textContent).toBe('핵심이에요.7'); // wraps with its word
       const group = screen.getByRole('button', { name: /^참고 논문 3: Han 2022/ }).closest('.conv-cite-group')!;
       expect(group.tagName).toBe('SUP');
       expect(group.textContent).toBe('3,7,8');
