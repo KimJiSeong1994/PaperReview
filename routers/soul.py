@@ -12,13 +12,14 @@
 import logging
 from typing import Any, Dict, List
 
-from fastapi import APIRouter, BackgroundTasks, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from src.storage.soul_db import MAX_USER_MD, render_markdown
 from .bookmarks import _account_guard
 from .deps.auth import AuthenticatedPrincipal, get_authenticated_principal
+from .deps.middleware import limiter
 from .deps.storage import _get_conversation_db, _get_soul_db
 from .project_workspace import _private
 from .research_agent import PrivateAgentRoute
@@ -72,8 +73,9 @@ async def get_soul(principal: AuthenticatedPrincipal = Depends(get_authenticated
 
 
 @router.put("")
+@limiter.limit("10/minute")
 async def put_user_md(
-    body: UserMdRequest, background: BackgroundTasks,
+    request: Request, body: UserMdRequest, background: BackgroundTasks,
     principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
 ):
     """Replace the caller's USER.md profile."""
@@ -131,8 +133,11 @@ async def forget_source(
 
 
 @profile_router.get("/research-profile")
-async def get_research_profile(principal: AuthenticatedPrincipal = Depends(get_authenticated_principal)):
+@limiter.limit("30/minute")
+async def get_research_profile(
+    request: Request, principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
+):
     """Return ``{profile}``: the caller's derived research profile (rebuilt if stale), or null with no soul yet."""
-    from app.assistant.profile import get_research_profile as load
+    from app.assistant.turn_runner import current_profile
 
-    return {"profile": await load(principal.username, principal.account_incarnation)}
+    return {"profile": await current_profile(principal)}

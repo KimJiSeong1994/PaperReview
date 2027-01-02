@@ -692,14 +692,14 @@ def test_conversations_stage_deletes_only_target_user(stores, monkeypatch):
 
 
 def test_souls_stage_deletes_only_target_user(stores, monkeypatch):
-    from src.storage.soul_db import SoulDB
+    from src.storage.soul_db import UNCHECKED, SoulDB
 
     s = stores
     souls = SoulDB(s.tmp / "souls.db")
     monkeypatch.setattr(s.deletion, "_get_soul_db", lambda: souls)
     souls.set_user_md("alice", s.incarnation, "profile")
-    souls.add_memories("alice", s.incarnation, [{"kind": "topic", "text": "GraphRAG"}], None)
-    souls.add_memories("bob", "bob-inc", [{"kind": "topic", "text": "kept"}], None)
+    souls.add_memories("alice", s.incarnation, [{"kind": "topic", "text": "GraphRAG"}], None, UNCHECKED)
+    souls.add_memories("bob", "bob-inc", [{"kind": "topic", "text": "kept"}], None, UNCHECKED)
     result = _delete(s)
     assert result.deleted and "souls" not in result.partial_failures
     assert souls.get_soul("alice", s.incarnation) == {"user_md": "", "memories": []}

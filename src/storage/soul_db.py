@@ -20,7 +20,7 @@ MAX_USER_MD = 2000
 MAX_MEMORY_TEXT = 200
 MEMORY_KINDS = ("preference", "topic", "paper", "fact", "research", "interest")
 SCHEMA_VERSION = 2  # 1: research/interest kinds + hits; 2: research_profiles
-UNCHECKED = -1  # a write that no turn or profile build started (seeding); never a real forget count
+UNCHECKED = -1  # passed by seeding code only, for a write no turn or profile build started; never a real forget count
 
 _SOULS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS souls (
@@ -256,7 +256,7 @@ class SoulDB:
 
     def add_memories(
         self, username: str, incarnation: str, items: Iterable[Dict[str, str]], source_conversation_id: Optional[str],
-        learning: Optional[int] = UNCHECKED,
+        learning: Optional[int],
     ) -> int:
         """Add new ``{kind, text}`` items; a duplicate (normalised text) is refreshed instead,
         and a repeated interest also gains a hit.
@@ -406,7 +406,7 @@ class SoulDB:
                 "updated_at": row["updated_at"]}
 
     def save_profile(
-        self, username: str, incarnation: str, profile: Dict[str, Any], source_hash: str, forgets: int = UNCHECKED
+        self, username: str, incarnation: str, profile: Dict[str, Any], source_hash: str, forgets: int
     ) -> None:
         """Store the derived research profile, unless something was forgotten since *forgets* was read.
 

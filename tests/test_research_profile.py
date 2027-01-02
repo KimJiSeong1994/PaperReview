@@ -11,7 +11,7 @@ from app.assistant import profile as profile_mod
 from app.assistant import tools, turn_runner
 from routers.deps import storage
 from routers.deps.auth import AuthenticatedPrincipal
-from src.storage.soul_db import SoulDB, read_profile_readonly
+from src.storage.soul_db import UNCHECKED, SoulDB, read_profile_readonly
 from tests.test_daily_recommendations import NOW, delivery, env, generate, snapshot  # noqa: F401  (env is a fixture)
 
 ALICE = AuthenticatedPrincipal("alice", "inc-a")
@@ -31,14 +31,14 @@ def souls(tmp_path, monkeypatch):
 
 def _seed(db, user="alice", inc="inc-a"):
     db.set_user_md(user, inc, "")
-    db.add_memories(user, inc, [{"kind": "research", "text": "추천시스템에서 그래프 기반 콜드스타트 완화를 연구 중"}], None)
-    db.add_memories(user, inc, [{"kind": "fact", "text": "석사과정"}], None)
+    db.add_memories(user, inc, [{"kind": "research", "text": "추천시스템에서 그래프 기반 콜드스타트 완화를 연구 중"}], None, UNCHECKED)
+    db.add_memories(user, inc, [{"kind": "fact", "text": "석사과정"}], None, UNCHECKED)
     for label, times in (("그래프 기반 추천", 3), ("에이전트 장기 기억", 1)):
         for _ in range(times):
-            db.add_memories(user, inc, [{"kind": "interest", "text": label}], None)
-    db.add_memories(user, inc, [{"kind": "paper", "text": "심층 리뷰: LightGCN"}], None)
-    db.add_memories(user, inc, [{"kind": "preference", "text": "앞으로 답은 짧게"}], None)
-    db.add_memories(user, inc, [{"kind": "topic", "text": "graph cold start"}], None)
+            db.add_memories(user, inc, [{"kind": "interest", "text": label}], None, UNCHECKED)
+    db.add_memories(user, inc, [{"kind": "paper", "text": "심층 리뷰: LightGCN"}], None, UNCHECKED)
+    db.add_memories(user, inc, [{"kind": "preference", "text": "앞으로 답은 짧게"}], None, UNCHECKED)
+    db.add_memories(user, inc, [{"kind": "topic", "text": "graph cold start"}], None, UNCHECKED)
 
 
 MODEL_PROFILE = {
@@ -61,7 +61,7 @@ def test_builder_with_model_grounds_computed_fields(souls, monkeypatch):
 
 
 def test_builder_never_fills_unsupported_fields(souls, monkeypatch):
-    souls.add_memories("alice", "inc-a", [{"kind": "topic", "text": "GraphRAG"}], None)  # only a searched topic
+    souls.add_memories("alice", "inc-a", [{"kind": "topic", "text": "GraphRAG"}], None, UNCHECKED)  # only a searched topic
     invented = {**MODEL_PROFILE, "role": "교수", "methods": ["invented"]}
     monkeypatch.setattr(turn_runner, "create_chat_completion", lambda client, **kw: _reply(json.dumps(invented)))
     built = asyncio.run(profile_mod.build_research_profile(souls.get_soul("alice", "inc-a")))
@@ -93,7 +93,7 @@ def test_profile_cache_rebuilds_on_soul_change_and_age(souls, monkeypatch):
     assert len(calls) == 1 and first["source_hash"] == profile_mod.source_hash(souls.get_soul("alice", "inc-a"))
     asyncio.run(get("alice", "inc-a"))
     assert len(calls) == 1  # cached: same soul, fresh
-    souls.add_memories("alice", "inc-a", [{"kind": "interest", "text": "그래프 기반 추천"}], None)  # a hit changes the hash
+    souls.add_memories("alice", "inc-a", [{"kind": "interest", "text": "그래프 기반 추천"}], None, UNCHECKED)  # a hit changes the hash
     asyncio.run(get("alice", "inc-a"))
     assert len(calls) == 2
     stale = souls.get_profile("alice", "inc-a")
@@ -127,7 +127,7 @@ def test_profile_built_from_a_since_forgotten_memory_is_not_stored(souls, monkey
 def test_memory_block_header_and_prompt_rule(souls):
     _seed(souls)
     souls.save_profile("alice", "inc-a", {**MODEL_PROFILE, "interests": [{"label": "그래프 기반 추천", "weight": 1.0}]},
-                       "h")
+                       "h", UNCHECKED)
     block = turn_runner.build_memory_block(ALICE, "질문")
     assert block.startswith("연구 프로필: 그래프 기반 추천의 콜드스타트를 연구하는 석사과정 · 역할 석사과정 · 분야 추천시스템"
                             " · 관심 그래프 기반 추천\n\n# USER.md")
@@ -157,7 +157,7 @@ def test_recommendations_use_profile_terms_and_reasons(env, tmp_path):  # noqa: 
     snapshot(env, records)
     souls_db = SoulDB(tmp_path / "souls.db")
     souls_db.save_profile("alice", env["alice"], {
-        "interests": [{"label": "cold start", "weight": 1.0}], "keywords": ["LightGCN"]}, "h")
+        "interests": [{"label": "cold start", "weight": 1.0}], "keywords": ["LightGCN"]}, "h", UNCHECKED)
     assert read_profile_readonly(tmp_path / "souls.db", "alice", env["alice"])["keywords"] == ["LightGCN"]
 
     generate(env, souls_db=tmp_path / "souls.db", profile_fetch=lambda keyword, deadline: [])  # no network
@@ -172,7 +172,7 @@ def test_recommendation_profile_flag_off(env, tmp_path, monkeypatch):  # noqa: F
     monkeypatch.setenv("RECOMMEND_USE_PROFILE", "0")
     snapshot(env)
     souls_db = SoulDB(tmp_path / "souls.db")
-    souls_db.save_profile("alice", env["alice"], {"interests": [{"label": "graph", "weight": 1.0}]}, "h")
+    souls_db.save_profile("alice", env["alice"], {"interests": [{"label": "graph", "weight": 1.0}]}, "h", UNCHECKED)
     fetched = []
     generate(env, souls_db=tmp_path / "souls.db",
              profile_fetch=lambda keyword, deadline: fetched.append(keyword) or [])
@@ -193,8 +193,8 @@ def test_export_script_and_deletion_cascade(tmp_path, monkeypatch):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     db = SoulDB(tmp_path / "souls.db")
-    db.save_profile("alice", "inc-a", {"summary": "s", "source_hash": "h"}, "h")
-    db.add_memories("bob", "inc-b", [{"kind": "interest", "text": "GraphRAG 평가"}], None)  # soul, no profile
+    db.save_profile("alice", "inc-a", {"summary": "s", "source_hash": "h"}, "h", UNCHECKED)
+    db.add_memories("bob", "inc-b", [{"kind": "interest", "text": "GraphRAG 평가"}], None, UNCHECKED)  # soul, no profile
     out = tmp_path / "profiles.jsonl"
     assert module.export_profiles(tmp_path / "souls.db", out) == 1
     assert module.export_profiles(tmp_path / "souls.db", out, build_missing=True) == 2
@@ -204,7 +204,7 @@ def test_export_script_and_deletion_cascade(tmp_path, monkeypatch):
 
     db.clear("alice", "inc-a")
     assert db.get_profile("alice", "inc-a") is None
-    db.save_profile("bob", "inc-b", {"summary": "s"}, "h")
+    db.save_profile("bob", "inc-b", {"summary": "s"}, "h", UNCHECKED)
     assert db.delete_by_username("bob") >= 2 and db.get_profile("bob", "inc-b") is None
 
 
@@ -222,7 +222,7 @@ def test_research_profile_route(souls, monkeypatch):
     app.dependency_overrides[get_authenticated_principal] = lambda: ALICE
     client = TestClient(app)
     assert client.get("/api/me/research-profile").json() == {"profile": None}
-    souls.add_memories("alice", "inc-a", [{"kind": "interest", "text": "GraphRAG 평가"}], None)
+    souls.add_memories("alice", "inc-a", [{"kind": "interest", "text": "GraphRAG 평가"}], None, UNCHECKED)
     monkeypatch.setattr(turn_runner, "create_chat_completion", lambda client, **kw: _reply("{}"))
     body = client.get("/api/me/research-profile").json()
     assert body["profile"]["interests"] == [{"label": "GraphRAG 평가", "weight": 1.0}]
@@ -293,7 +293,7 @@ def test_fetch_profile_candidates_bounds_and_filters():
 def test_profile_candidates_enter_the_pool_and_get_tagged(env, tmp_path):  # noqa: F811
     snapshot(env)  # the public pool: generic graph retrieval papers
     souls_db = SoulDB(tmp_path / "souls.db")
-    souls_db.save_profile("alice", env["alice"], {"interests": [{"label": "cold start", "weight": 1.0}]}, "h")
+    souls_db.save_profile("alice", env["alice"], {"interests": [{"label": "cold start", "weight": 1.0}]}, "h", UNCHECKED)
     asked = []
 
     def fetch(keyword, deadline):

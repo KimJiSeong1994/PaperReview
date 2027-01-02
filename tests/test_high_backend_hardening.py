@@ -253,3 +253,22 @@ def test_f35_lifespan_shutdown_closes_http_client() -> None:
         assert post_state.is_closed, (
             "F-35 regression: lifespan shutdown left _http_client open"
         )
+
+
+# ── The limiter key cannot be chosen by the client ─────────────────────
+
+
+@pytest.mark.parametrize("direct, forwarded, key", [
+    ("127.0.0.1", "203.0.113.7", "203.0.113.7"),  # what the proxy saw
+    ("127.0.0.1", "1.2.3.4, 203.0.113.7", "203.0.113.7"),  # the client sent a value of its own
+    ("127.0.0.1", "5.6.7.8, 1.2.3.4, 203.0.113.7", "203.0.113.7"),
+    ("127.0.0.1", "", "127.0.0.1"),
+    ("198.51.100.9", "1.2.3.4", "198.51.100.9"),  # not our proxy: its header is ignored
+])
+def test_rate_limit_key_is_the_address_the_trusted_proxy_appended(direct, forwarded, key):
+    from starlette.requests import Request
+
+    from routers.deps.middleware import _get_real_ip
+
+    headers = [(b"x-forwarded-for", forwarded.encode())] if forwarded else []
+    assert _get_real_ip(Request({"type": "http", "client": (direct, 1), "headers": headers})) == key
