@@ -117,12 +117,13 @@ def check(browser, dist, out, width, theme):
 
     try:
         page.goto(ORIGIN + "/?q=graph", wait_until="domcontentloaded")
-        mode = page.locator("select.ag-mode").first
+        mode = page.locator("button.ag-mode").first
         summary = page.locator(".ag-summary").first
         summary.click()
         assert "learning" not in requests[0] and not events
         expect(page.locator(".ag-votes")).to_have_count(0)
-        mode.select_option("settings")
+        mode.click()
+        page.get_by_role("menuitem", name="맞춤 설정…").click()
         shot("consent")
         page.get_by_role("button", name="기록에 동의하고 평가 반영").click()
         page.get_by_text("다음 검색부터 평가할 수 있습니다.").wait_for()
@@ -140,7 +141,8 @@ def check(browser, dist, out, width, theme):
         summary.click()
         expect(helpful).to_have_attribute("aria-pressed", "true")
         shot("voted")
-        mode.select_option("settings")
+        mode.click()
+        page.get_by_role("menuitem", name="맞춤 설정…").click()
         page.get_by_role("button", name="동의 철회 및 기록 삭제").click()
         page.get_by_text("검색 평가 기록과 선호를 삭제했습니다.").wait_for()
         expect(page.locator(".ag-votes")).to_have_count(0)
