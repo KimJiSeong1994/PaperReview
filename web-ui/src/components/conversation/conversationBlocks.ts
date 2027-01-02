@@ -150,6 +150,90 @@ export const linkCitations = (markdown: string, pages = false): string => (
     .replace(RUN_THEN_STOP, (_, word: string, run: string) => `${word}.${run.trimEnd()}`)
 );
 
+interface HastNode {
+  type: string;
+  tagName?: string;
+  value?: string;
+  properties?: Record<string, unknown>;
+  children?: HastNode[];
+}
+
+const CITE_HREF = /^#(?:cite|bm|pdf-page|review-ref)-([\d,]+)$/;
+const KEEP_CLASS = 'conv-cite-keep';
+// Widths in characters, a chip counting as two: what fits a heading's line on a 320px phone.
+const KEEP_WIDTH = 13;
+const KEEP_CHIPS = 4;
+const KEEP_AFTER = 4;
+
+const chipsIn = (node: HastNode): number => (
+  node.tagName === 'a' ? CITE_HREF.exec(String(node.properties?.href ?? ''))?.[1].split(',').length ?? 0 : 0
+);
+const widthOf = (node: HastNode): number => (
+  chipsIn(node) * 2 || (node.value === undefined ? (node.children ?? []).reduce((sum, c) => sum + widthOf(c), 0) : [...node.value].length)
+);
+const isKept = (node?: HastNode): boolean => (node?.properties?.className as string[] | undefined)?.[0] === KEEP_CLASS;
+
+/** Moves the end of `out` that a chip belongs to, at most `room` wide, out of it and returns it. */
+function takeWordBefore(out: HastNode[], room: number): HastNode[] {
+  const last = out.at(-1);
+  if (!last || room < 1) return [];
+  if (last.type === 'text') {
+    const value = last.value ?? '';
+    if (!value.trim()) {
+      out.pop();
+      const word = takeWordBefore(out, room - value.length);
+      if (word.length) return [...word, last];
+      out.push(last);
+      return [];
+    }
+    const word = [...(/\S+\s*$/u.exec(value)?.[0] ?? '')].slice(-room).join('');
+    last.value = value.slice(0, value.length - word.length);
+    return [{ type: 'text', value: word }];
+  }
+  // "연구 [1]과 [2]": the word is already with the chip before, so this one joins them.
+  if (isKept(last)) return widthOf(last) <= room ? out.pop()!.children! : [];
+  if (last.tagName !== 'strong' && last.tagName !== 'em') return [];
+  const word = takeWordBefore(last.children!, room);
+  return word.length ? [{ ...last, children: word }] : [];
+}
+
+/**
+ * Rehype plugin: a browser may break the line on either side of a chip, leaving "3" or "." alone.
+ * Each chip is wrapped with the word it belongs to. Between two sentences with a space before it
+ * ("…합니다. [6]은 …") it opens the next one, so it is kept with what follows instead.
+ */
+export function keepCitationsWithText() {
+  const visit = (node: HastNode): void => {
+    if (!node.children) return;
+    const out: HastNode[] = [];
+    node.children.forEach((child, i, all) => {
+      const chips = chipsIn(child);
+      if (!chips) {
+        visit(child);
+        out.push(child);
+        return;
+      }
+      let children = [child];
+      const held = chips <= KEEP_CHIPS;
+      if (held) {
+        const next = all[i + 1];
+        const after = next?.type === 'text' ? next.value ?? '' : '';
+        const opens = /[.!?:]\s+$/.test(out.at(-1)?.value ?? '') && /^\s*[\p{L}\p{N}]/u.test(after);
+        const tail = [...((opens ? /^\s*\S+/u : /^\S+/u).exec(after)?.[0] ?? '')].slice(0, KEEP_AFTER).join('');
+        if (tail) {
+          next.value = after.slice(tail.length);
+          children.push({ type: 'text', value: tail });
+        }
+        if (!opens) children = [...takeWordBefore(out, KEEP_WIDTH - chips * 2 - [...tail].length), ...children];
+      }
+      // Too many chips still get the span, so one more arriving mid-stream does not remount them.
+      out.push({ type: 'element', tagName: 'span', properties: held ? { className: [KEEP_CLASS] } : {}, children });
+    });
+    node.children = out;
+  };
+  return visit;
+}
+
 /** The numbers a `#cite-3,7` / `#bm-1,2` link points at. */
 export const citedNumbers = (href: string, prefix: string): number[] => (
   href.slice(prefix.length).split(',').map(Number).filter(n => Number.isInteger(n) && n > 0)

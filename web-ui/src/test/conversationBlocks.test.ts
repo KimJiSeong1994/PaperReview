@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  citationSources, turnSummary, resultsOf, authorList, citationLabel, citationOrder, degradedLabels, linkCitations, normalizeEmphasis, reviewProgressLabel,
+  citationSources, turnSummary, resultsOf, authorList, citationLabel, citationOrder, degradedLabels, keepCitationsWithText, linkCitations, normalizeEmphasis, reviewProgressLabel,
 } from '../components/conversation/conversationBlocks';
 
 describe('normalizeEmphasis', () => {
@@ -100,6 +100,34 @@ describe('citation runs', () => {
     for (const kept of ['- [1]. 제목', '1) [1]. 제목', '| [1]. |', '논문 [1]. 제목', 'https://x.org/a [1]. 다음', '합니다 [1].5']) {
       expect(linkCitations(kept)).toBe(kept.replace('[1]', '[1](#cite-1)'));
     }
+  });
+
+  it('wraps each citation with the text it belongs to, and changes no text', () => {
+    const text = (value: string) => ({ type: 'text', value });
+    const cite = (n: string) => ({ type: 'element', tagName: 'a', properties: { href: `#cite-${n}` }, children: [text(n)] });
+    const flat = (node: { value?: string; children?: unknown[] }): string =>
+      node.value ?? (node.children as typeof node[]).map(flat).join('');
+    const kept = (...children: unknown[]) => {
+      const tree = { type: 'root', children: [{ type: 'element', tagName: 'p', children }] } as never as Parameters<ReturnType<typeof keepCitationsWithText>>[0];
+      const before = flat(tree);
+      keepCitationsWithText()(tree);
+      expect(flat(tree)).toBe(before);
+      return tree.children![0].children!.filter(n => n.properties?.className).map(flat);
+    };
+    const strong = (value: string) => ({ type: 'element', tagName: 'strong', properties: {}, children: [text(value)] });
+    expect(kept(text('모두 비교합니다.'), cite('3'), text(' 다음'))).toEqual(['비교합니다.3']);
+    expect(kept(text('초점입니다. '), cite('12'), text('는 그래프'))).toEqual(['12는']);
+    expect(kept(text('비교합니다. '), cite('12'), text(' 계층 그래프'))).toEqual(['12 계층']);
+    expect(kept(text('Lewis et al. '), cite('3'), text('.'))).toEqual(['al. 3.']);
+    expect(kept(text('모두 좋아요 '), cite('1,2'), text(', 끝'))).toEqual(['좋아요 1,2,']);
+    expect(kept(text('차이는 연구 '), cite('1'), text('과 '), cite('2'), text('.'))).toEqual(['연구 1과 2.']);
+    expect(kept(text('유리합니다.'), cite('3'), cite('7'))).toEqual(['유리합니다.37']);
+    expect(kept(text('이 '), strong('핵심 기여'), text(' '), cite('1'), text('.'))).toEqual(['기여 1.']);
+    expect(kept(text('앞 단어\n'), cite('3'))).toEqual(['단어\n3']);
+    expect(kept(text('그래프검색증강생성 '), cite('1,2,3,4'), text('에서는'))).toEqual(['성 1,2,3,4에서는']); // 13 wide
+    expect(kept(text('가😀1234567890'), cite('3'))).toEqual(['😀12345678903']); // never half an emoji
+    expect(kept(text('많습니다.'), cite('1,2,3,4,5'))).toEqual([]); // too wide to hold on one line
+    expect(kept(text('링크 '), { type: 'element', tagName: 'a', properties: { href: 'https://x.org' }, children: [text('x')] })).toEqual([]);
   });
 
   it('orders cited papers by first citation, once each', () => {

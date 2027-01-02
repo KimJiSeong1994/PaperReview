@@ -57,6 +57,7 @@ import {
   citedNumbers,
   citationSources,
   degradedLabels,
+  keepCitationsWithText,
   linkCitations,
   normalizeEmphasis,
   pdfBlockOf,
@@ -92,6 +93,7 @@ function CitationAnchor({ href, children }: { href?: string; children?: ReactNod
 }
 
 const MARKDOWN_PLUGINS = [remarkGfm];
+const REHYPE_PLUGINS = [keepCitationsWithText];
 const MARKDOWN_COMPONENTS = {
   a: CitationAnchor,
   // Answers quote untrusted papers and PDFs; an image address could carry private text out by itself.
@@ -549,7 +551,7 @@ export function ConversationView({
     const markdown = (text: string) => text && (
       <CitationRenderer.Provider value={(href, children) => renderCitation(turn, href, children)}>
         <div className="conv-markdown">
-          <ReactMarkdown remarkPlugins={MARKDOWN_PLUGINS} components={MARKDOWN_COMPONENTS}>
+          <ReactMarkdown remarkPlugins={MARKDOWN_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={MARKDOWN_COMPONENTS}>
             {linkCitations(normalizeEmphasis(text), Boolean(documentRef)).replace(/\[R1\](?!\()/g, '[R1](#review-ref-1)')}
           </ReactMarkdown>
         </div>
