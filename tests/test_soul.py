@@ -9,11 +9,14 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.assistant import profile as profile_module
 from app.assistant import turn_runner
+from routers import bookmarks
 from routers import soul as soul_router
 from routers.deps import storage
 from routers.deps.auth import AuthenticatedPrincipal, get_authenticated_principal
-from src.storage.soul_db import MAX_MEMORIES, SoulDB, render_markdown
+from src.storage.conversation_db import ConversationDB
+from src.storage.soul_db import MAX_MEMORIES, MEMORY_KINDS, SoulDB, render_markdown
 from src.storage.user_db import AccountLifecycleError
 
 ALICE = AuthenticatedPrincipal("alice", "inc-a")
@@ -76,7 +79,16 @@ def souls(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, "_get_soul_db", lambda: db)
     monkeypatch.setattr(soul_router, "_get_soul_db", lambda: db)
     monkeypatch.setattr(storage, "_get_user_db", lambda: FakeUsers(("alice", "inc-a")))
+    monkeypatch.setattr(bookmarks, "_get_user_db", lambda: FakeUsers(("alice", "inc-a")))
+    conversations = ConversationDB(tmp_path / "conversations.db")
+    monkeypatch.setattr(soul_router, "_get_conversation_db", lambda: conversations)
+    monkeypatch.setattr(turn_runner, "get_openai_client", lambda: None)  # never reach a real model
     return db
+
+
+def _token(db):
+    """What ``run_turn`` reads when a turn starts."""
+    return db.learning_token("alice", "inc-a")
 
 
 def test_routes_auth_ownership_and_clear(souls):
@@ -95,7 +107,8 @@ def test_routes_auth_ownership_and_clear(souls):
     souls.add_memories("bob", "inc-b", [{"kind": "topic", "text": "남의 메모리"}], None)
     body = client.get("/api/me/soul").json()
     assert body["user_md"] == "박사과정" and [m["text"] for m in body["memories"]] == ["GraphRAG"]
-    assert set(body["memories"][0]) == {"id", "kind", "text", "created_at", "hits"}
+    assert set(body["memories"][0]) == {
+        "id", "kind", "text", "created_at", "hits", "source_conversation_id", "source_title"}
     assert body["markdown"].startswith("# USER.md\n\n박사과정")
 
     bob_id = souls.get_soul("bob", "inc-b")["memories"][0]["id"]
@@ -120,18 +133,18 @@ def test_remember_turn_deterministic_and_llm_items(souls, monkeypatch):
         {"kind": "topic", "text": "LLM 이 고른 주제는 무시"}, {"kind": "fact", "text": "넷째"}, {"kind": "fact", "text": "다섯째"},
     ]})))
     search_blocks = [{"type": "search_results", "query": "장기 대화 기억 에이전트 메모리"}, {"type": "graph"}]
-    added = asyncio.run(turn_runner.remember_turn(ALICE, "c1", "앞으로 짧게 답해줘, 12월 마감이야", search_blocks))
+    added = asyncio.run(turn_runner.remember_turn(ALICE, "c1", "앞으로 짧게 답해줘, 12월 마감이야", search_blocks, learning=_token(souls)))
     assert added == 4  # topic + preference + 2 facts (3 LLM items max, wrong kind dropped)
     texts = {m["text"] for m in souls.get_soul("alice", "inc-a")["memories"]}
     assert {"장기 대화 기억 에이전트 메모리", "답변은 짧게", "12월 학회 마감", "넷째"} == texts
 
     replies.append(_llm_reply("not json"))
     review = [{"type": "review_started", "paper_title": "APEX-MEM", "session_id": "s", "paper_index": 2}]
-    assert asyncio.run(turn_runner.remember_turn(ALICE, "c1", "2번 논문 심층 리뷰 해줘", review)) == 1
+    assert asyncio.run(turn_runner.remember_turn(ALICE, "c1", "2번 논문 심층 리뷰 해줘", review, learning=_token(souls))) == 1
     assert "심층 리뷰: APEX-MEM" in {m["text"] for m in souls.get_soul("alice", "inc-a")["memories"]}
 
     # A bare reply makes no extraction call at all (replies is empty, pop would raise).
-    assert asyncio.run(turn_runner.remember_turn(ALICE, "c1", "응", [])) == 0
+    assert asyncio.run(turn_runner.remember_turn(ALICE, "c1", "응", [], learning=_token(souls))) == 0
 
 
 def test_parse_extracted_rejects_malformed():
@@ -171,7 +184,7 @@ def test_extraction_drops_restated_requests_and_topic_preferences(souls, monkeyp
     monkeypatch.setattr(turn_runner, "get_openai_client", lambda: None)
     monkeypatch.setattr(turn_runner, "create_chat_completion", lambda client, **kw: _llm_reply(raw))
     blocks = [{"type": "search_results", "query": "그래프 기반 추천"}]
-    asyncio.run(turn_runner.remember_turn(ALICE, "c1", message, blocks))
+    asyncio.run(turn_runner.remember_turn(ALICE, "c1", message, blocks, learning=_token(souls)))
     texts = [m["text"] for m in souls.get_soul("alice", "inc-a")["memories"]]
     assert sorted(texts) == sorted(["그래프 기반 추천", "앞으로 답은 아주 짧게", "추천시스템을 연구하는 석사생"])
 
@@ -181,7 +194,7 @@ def test_memory_write_skipped_after_account_deletion(souls, monkeypatch):
     monkeypatch.setattr(turn_runner, "get_openai_client", lambda: None)
     monkeypatch.setattr(turn_runner, "create_chat_completion", lambda client, **kw: _llm_reply('{"items": []}'))
     blocks = [{"type": "search_results", "query": "GraphRAG"}]
-    assert asyncio.run(turn_runner.remember_turn(ALICE, "c1", "GraphRAG 논문", blocks)) == 0
+    assert asyncio.run(turn_runner.remember_turn(ALICE, "c1", "GraphRAG 논문", blocks, learning=_token(souls))) == 0
     assert souls.get_soul("alice", "inc-a")["memories"] == []
 
 
@@ -226,7 +239,7 @@ def test_extractor_rejects_requests_offers_and_invented_preferences(souls, monke
     monkeypatch.setattr(turn_runner, "get_openai_client", lambda: None)
     monkeypatch.setattr(turn_runner, "create_chat_completion",
                         lambda client, **kw: seen.append(kw["messages"]) or _llm_reply('{"items": []}'))
-    asyncio.run(turn_runner.remember_turn(ALICE, "c1", "GraphRAG 비교해줘", []))
+    asyncio.run(turn_runner.remember_turn(ALICE, "c1", "GraphRAG 비교해줘", [], learning=_token(souls)))
     assert seen[0][1]["content"] == "사용자 메시지: GraphRAG 비교해줘"
 
 
@@ -265,6 +278,7 @@ def test_migration_rebuilds_an_old_db_and_is_idempotent(tmp_path):
     with sqlite3.connect(path) as conn:
         assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
         assert conn.execute("SELECT name FROM sqlite_master WHERE name = 'research_profiles'").fetchone()
+        assert conn.execute("SELECT name FROM sqlite_master WHERE name = 'memory_settings'").fetchone()
         assert conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0] == 2
 
 
@@ -309,8 +323,8 @@ def test_research_and_interest_extraction(souls, monkeypatch):
     monkeypatch.setattr(turn_runner, "create_chat_completion", lambda client, **kw: seen.append(kw["messages"])
                         or _llm_reply(items(query_interests=["에이전트 장기 기억", "대화 메모리 평가", "셋째"])))
     blocks = [{"type": "search_results", "query": "장기 대화 기억 에이전트 메모리"}]
-    asyncio.run(turn_runner.remember_turn(ALICE, "c1", "장기 기억 에이전트 논문", blocks))
-    asyncio.run(turn_runner.remember_turn(ALICE, "c2", "에이전트 기억 다시 찾아줘", blocks))
+    asyncio.run(turn_runner.remember_turn(ALICE, "c1", "장기 기억 에이전트 논문", blocks, learning=_token(souls)))
+    asyncio.run(turn_runner.remember_turn(ALICE, "c2", "에이전트 기억 다시 찾아줘", blocks, learning=_token(souls)))
     assert seen[0][1]["content"] == "사용자 메시지: 장기 기억 에이전트 논문\n이번 검색어: 장기 대화 기억 에이전트 메모리"
     memories = souls.get_soul("alice", "inc-a")["memories"]
     interests = {m["text"]: m["hits"] for m in memories if m["kind"] == "interest"}
@@ -346,3 +360,315 @@ def test_get_soul_returns_research_and_interest_with_hits(souls):
     assert by_kind["interest"]["hits"] == 2 and by_kind["research"]["hits"] == 1
     assert body["markdown"].index("## 연구 내용") < body["markdown"].index("## 관심 분야")
     assert client.delete(f"/api/me/soul/memories/{by_kind['interest']['id']}").json() == {"ok": True}
+
+
+# ── Memory controls: learning switch, forget count, routes ─────────────
+
+LEARNING_BLOCKS = [
+    {"type": "search_results", "query": "장기 기억 에이전트"}, {"type": "review_started", "paper_title": "APEX-MEM"},
+    {"type": "paper_pdf", "paper_title": "HiGMem"}, {"type": "pdf_highlights", "paper_title": "LightGCN"},
+]
+EXTRA_ITEMS = [{"kind": "interest", "text": "GraphRAG 평가"}]  # also seeded below, so learning it adds a hit
+
+
+def _rows(db):
+    return sorted((m["id"], m["text"], m["hits"], m["last_used_at"]) for m in db.get_soul("alice", "inc-a")["memories"])
+
+
+@pytest.fixture
+def model(monkeypatch):
+    """Counting model stand-in; ``during[kind]`` runs inside that call, as if the user acted meanwhile."""
+    state = SimpleNamespace(extract=0, profile=0, during={})
+
+    def complete(client, **kw):
+        kind = "profile" if kw["messages"][0]["content"] == profile_module._PROFILE_PROMPT else "extract"
+        setattr(state, kind, getattr(state, kind) + 1)
+        state.during.pop(kind, lambda: None)()
+        return _llm_reply('{"items": [{"kind": "fact", "text": "12월 학회 마감"}]}' if kind == "extract" else "{}")
+
+    monkeypatch.setattr(turn_runner, "create_chat_completion", complete)
+    return state
+
+
+def _learn(learning):
+    return asyncio.run(turn_runner.remember_turn(
+        ALICE, "c1", "장기 기억 논문 찾아줘, 12월 학회 마감이야", LEARNING_BLOCKS, EXTRA_ITEMS, learning=learning))
+
+
+def _seed_learned(db):
+    db.add_memories("alice", "inc-a", EXTRA_ITEMS, "c1")
+    db.add_memories("alice", "inc-a", [{"kind": "fact", "text": "석사과정"}], "c2")
+
+
+def test_settings_default_on_and_survive_forgetting_but_not_account_deletion(tmp_path):
+    db = SoulDB(tmp_path / "s.db")
+    assert db.get_settings("alice", "inc-a") == {"auto_learn": True, "updated_at": None}
+    off = db.update_settings("alice", "inc-a", False)
+    assert off["auto_learn"] is False and off["updated_at"] and db.forget_count("alice") == 0  # not a forget
+    assert db.get_settings("alice", "inc-b")["auto_learn"] is True  # re-registered account
+    db.clear("alice", "inc-a")
+    assert db.get_settings("alice", "inc-a") == off
+    assert db.delete_by_username("alice") == 1
+    assert db.get_settings("alice", "inc-a")["updated_at"] is None
+    conn = db._connect()
+    assert conn.execute("PRAGMA secure_delete").fetchone()[0] == 1
+    conn.close()
+
+
+@pytest.mark.parametrize("setting", ["on", "off", "unreadable"])
+def test_switched_off_learning_calls_no_model_and_changes_no_row(souls, model, monkeypatch, setting):
+    _seed_learned(souls)
+    before = _rows(souls)
+    if setting == "off":
+        souls.update_settings("alice", "inc-a", False)
+    if setting == "unreadable":
+        def broken(*_):
+            raise OSError("disk")
+
+        monkeypatch.setattr(souls, "get_settings", broken)
+    added = _learn(turn_runner._learning_token(ALICE))
+    if setting == "on":  # the control: this input does call the model, add rows and a hit
+        assert added == 5 and (model.extract, model.profile) == (1, 1)
+        assert {m["text"]: m["hits"] for m in souls.get_soul("alice", "inc-a")["memories"]}["GraphRAG 평가"] == 2
+    else:
+        assert added == 0 and (model.extract, model.profile) == (0, 0) and _rows(souls) == before
+        assert "GraphRAG 평가" in turn_runner.build_memory_block(ALICE, "질문")  # what is stored is still used
+
+
+@pytest.mark.parametrize("action, left", [
+    ("nothing", None), ("off", {"GraphRAG 평가", "석사과정"}), ("clear", set()), ("source", {"석사과정"}),
+    ("source without rows", {"GraphRAG 평가", "석사과정"}), ("one", {"GraphRAG 평가"}),
+])
+def test_acting_while_the_extractor_runs_stores_nothing(souls, model, action, left):
+    _seed_learned(souls)
+    one = next(m["id"] for m in souls.get_soul("alice", "inc-a")["memories"] if m["text"] == "석사과정")
+    model.during["extract"] = {
+        "nothing": lambda: None,
+        "off": lambda: souls.update_settings("alice", "inc-a", False),
+        "clear": lambda: souls.clear("alice", "inc-a"),
+        "source": lambda: souls.forget_conversation("alice", "inc-a", "c1"),
+        "source without rows": lambda: souls.forget_conversation("alice", "inc-a", "c9"),
+        "one": lambda: souls.delete_memory(one, "alice", "inc-a"),
+    }[action]
+    before = set(_rows(souls))
+    added = _learn(_token(souls))
+    assert model.extract == 1
+    if left is None:
+        assert added == 5
+    else:
+        assert added == 0 and set(_rows(souls)) <= before  # no new row, and no hit on a duplicate
+        assert {r[1] for r in _rows(souls)} == left
+
+
+def test_the_start_of_the_turn_decides_whether_it_teaches(souls, model):
+    souls.clear("alice", "inc-a")
+    assert _learn(_token(souls)) == 6  # began after forgetting
+    souls.clear("alice", "inc-a")
+    souls.update_settings("alice", "inc-a", False)
+    began_off = _token(souls)
+    souls.update_settings("alice", "inc-a", True)
+    assert _learn(began_off) == 0 and model.extract == 1
+    began_on = _token(souls)
+    souls.update_settings("alice", "inc-a", False)
+    souls.update_settings("alice", "inc-a", True)
+    assert _learn(began_on) == 6
+
+
+def test_a_write_from_a_turn_that_began_switched_off_stores_nothing(souls):
+    _seed_learned(souls)
+    before = _rows(souls)
+    items = [*EXTRA_ITEMS, {"kind": "fact", "text": "새 사실"}]
+    souls.update_settings("alice", "inc-a", False)  # None then and None now must not count as unchanged
+    assert souls.add_memories("alice", "inc-a", items, "c1", learning=None) == 0 and _rows(souls) == before
+    souls.update_settings("alice", "inc-a", True)
+    assert souls.add_memories("alice", "inc-a", items, "c1", learning=_token(souls)) == 1  # the control
+
+
+@pytest.mark.parametrize("auto_learn", [True, False])
+@pytest.mark.parametrize("when", ["building", "saving"])
+@pytest.mark.parametrize("action", ["nothing", "one", "source", "account", "user_md"])
+def test_forgetting_during_a_profile_build_discards_it(souls, model, monkeypatch, action, when, auto_learn):
+    """"saving" is the gap after the source hash was compared, which only the forget count covers."""
+    _seed_learned(souls)
+    souls.set_user_md("alice", "inc-a", "지울 소개")
+    souls.update_settings("alice", "inc-a", auto_learn)
+    one = souls.get_soul("alice", "inc-a")["memories"][0]["id"]
+    act = {
+        "nothing": lambda: None,
+        "one": lambda: souls.delete_memory(one, "alice", "inc-a"),
+        "source": lambda: souls.forget_conversation("alice", "inc-a", "c1"),
+        "account": lambda: souls.delete_by_username("alice"),
+        "user_md": lambda: souls.set_user_md("alice", "inc-a", ""),
+    }[action]
+    if when == "building":
+        model.during["profile"] = act
+    else:
+        save = souls.save_profile
+        monkeypatch.setattr(souls, "save_profile", lambda *args: (act(), save(*args)))
+    asyncio.run(turn_runner.refresh_profile(ALICE))
+    assert model.profile == 1
+    assert (profile_module.cached_profile("alice", "inc-a") is not None) == (action == "nothing")
+    if action == "account":
+        for table in ("memories", "souls", "research_profiles", "memory_settings"):
+            assert souls._read(f"SELECT COUNT(*) FROM {table}")[0][0] == 0
+
+
+def test_changing_the_setting_keeps_the_profile_being_rebuilt(souls, model):
+    _seed_learned(souls)
+    souls.forget_conversation("alice", "inc-a", "c1")
+    model.during["profile"] = lambda: souls.update_settings("alice", "inc-a", False)
+    asyncio.run(turn_runner.refresh_profile(ALICE))
+    assert model.profile == 1 and souls.get_profile("alice", "inc-a")
+
+
+def test_forget_everything_is_all_or_nothing(souls):
+    import sqlite3
+
+    _seed_learned(souls)
+    souls.set_user_md("alice", "inc-a", "박사과정")
+    souls.save_profile("alice", "inc-a", {"summary": "s"}, "h")
+    conn = souls._connect()
+    conn.execute("CREATE TRIGGER stop BEFORE DELETE ON research_profiles BEGIN SELECT RAISE(ABORT, 'stop'); END")
+    conn.commit()
+    conn.close()
+    with pytest.raises(sqlite3.Error):
+        souls.clear("alice", "inc-a")
+    soul = souls.get_soul("alice", "inc-a")
+    assert len(soul["memories"]) == 2 and soul["user_md"] == "박사과정" and souls.get_profile("alice", "inc-a")
+
+
+def _client(principal=ALICE):
+    app = FastAPI()
+    for router in (soul_router.router, soul_router.memory_router, soul_router.profile_router):
+        app.include_router(router)
+    if principal:
+        app.dependency_overrides[get_authenticated_principal] = lambda: principal
+    return TestClient(app)
+
+
+def test_every_kind_is_shown_and_every_way_of_forgetting_leaves_nothing(souls, model):
+    client = _client()
+
+    def seed():
+        for kind in MEMORY_KINDS:
+            souls.add_memories("alice", "inc-a", [{"kind": kind, "text": f"표식 {kind}"}], "c1")
+        souls.save_profile("alice", "inc-a", {"summary": "표식"}, "h")
+        return client.get("/api/me/soul").json()["memories"]
+
+    def one_by_one(memories):
+        for m in memories:
+            assert client.delete(f"/api/me/soul/memories/{m['id']}").status_code == 200
+
+    for forget in (one_by_one, lambda _: client.delete("/api/me/memory/sources/c1"),
+                   lambda _: client.delete("/api/me/soul")):
+        memories = seed()
+        assert {m["kind"] for m in memories} == set(MEMORY_KINDS)
+        forget(memories)
+        assert client.get("/api/me/soul").json()["memories"] == []
+        assert souls.get_profile("alice", "inc-a") is None
+        assert "표식" not in turn_runner.build_memory_block(ALICE, "질문")
+
+
+def test_memories_name_only_the_callers_own_source_conversations(souls, monkeypatch):
+    conversations = soul_router._get_conversation_db()
+    mine, archived = (conversations.create_conversation("alice", "inc-a", t)["id"] for t in ("내 대화", "보관한 대화"))
+    bobs = conversations.create_conversation("bob", "inc-b", "남의 대화")["id"]
+    earlier = conversations.create_conversation("alice", "inc-old", "이전 계정의 대화")["id"]
+    assert conversations.archive(archived, "alice", "inc-a")
+    for source in (mine, archived, bobs, earlier, "deleted", None):
+        souls.add_memories("alice", "inc-a", [{"kind": "fact", "text": f"출처 {source}"}], source)
+    client = _client()
+
+    def titles():
+        response = client.get("/api/me/soul")
+        assert response.status_code == 200
+        return {m["source_conversation_id"]: m["source_title"] for m in response.json()["memories"]}
+
+    assert titles() == {mine: "내 대화", archived: "보관한 대화", bobs: None, earlier: None, "deleted": None, None: None}
+
+    def broken():
+        raise OSError("disk")
+
+    monkeypatch.setattr(soul_router, "_get_conversation_db", broken)
+    assert set(titles().values()) == {None}
+
+
+def test_forgetting_a_source_is_owner_scoped(souls, model):
+    _seed_learned(souls)
+    souls.add_memories("bob", "inc-b", [{"kind": "fact", "text": "남의 메모리"}], "bobs")
+    client = _client()
+    assert client.delete("/api/me/memory/sources/bobs").json() == {"deleted": 0}
+    assert souls.get_soul("bob", "inc-b")["memories"]
+    assert client.delete("/api/me/memory/sources/c1").json() == {"deleted": 1}
+    assert [r[1] for r in _rows(souls)] == ["석사과정"]
+    assert souls.get_profile("alice", "inc-a")  # rebuilt from what is left
+
+
+def test_forgetting_a_source_without_memories_still_rebuilds_the_profile_it_interrupted(souls, model):
+    _seed_learned(souls)
+    client, deleted = _client(), []
+    model.during["profile"] = lambda: deleted.append(client.delete("/api/me/memory/sources/c9").json())
+    asyncio.run(turn_runner.refresh_profile(ALICE))
+    assert deleted == [{"deleted": 0}] and model.profile == 2 and souls.get_profile("alice", "inc-a")
+
+
+def test_every_response_is_private_and_errors_reveal_no_input(souls, model, monkeypatch):
+    import sqlite3
+
+    _seed_learned(souls)
+    client, anonymous = _client(), _client(None)
+    calls = [("get", "/api/me/soul"), ("put", "/api/me/soul"), ("delete", "/api/me/soul/memories/x"),
+             ("delete", "/api/me/memory/sources/c1"), ("get", "/api/me/research-profile"), ("delete", "/api/me/soul")]
+
+    def send(who, method, path, text="소개"):
+        response = getattr(who, method)(path, **({"json": {"user_md": text}} if method == "put" else {}))
+        assert response.headers["cache-control"] == "private, no-store", (method, path, response.status_code)
+        return response
+
+    assert [send(anonymous, *c).status_code for c in calls] == [401] * 6
+    assert [send(client, *c).status_code for c in calls] == [200, 200, 404, 200, 200, 200]
+    rejected = send(client, "put", "/api/me/soul", "비밀표식" * 600)
+    assert rejected.status_code == 422 and "비밀표식" not in rejected.text
+
+    gone = _client(AuthenticatedPrincipal("gone", "inc-x"))
+    assert send(gone, "put", "/api/me/soul", "비밀표식").status_code == 401
+    assert souls.owners() == []
+
+    def unavailable():
+        raise sqlite3.OperationalError("locked")
+
+    monkeypatch.setattr(bookmarks, "_get_user_db", unavailable)
+    assert send(client, "put", "/api/me/soul", "비밀표식").status_code == 503
+    assert souls.owners() == []
+
+
+def test_saving_user_md_drops_the_old_profile_and_rebuilds_it(souls, model, monkeypatch):
+    client = _client()
+    souls.save_profile("alice", "inc-a", {"summary": "옛 소개"}, "h")
+    assert client.put("/api/me/soul", json={"user_md": "박사과정"}).status_code == 200
+    rebuilt = souls.get_profile("alice", "inc-a")
+    assert model.profile == 1 and "옛 소개" not in json.dumps(rebuilt, ensure_ascii=False)
+
+    async def broken(*_):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(profile_module, "get_research_profile", broken)
+    assert client.put("/api/me/soul", json={"user_md": "석사과정"}).json() == {"user_md": "석사과정"}
+    assert souls.get_profile("alice", "inc-a") is None
+
+
+def test_a_missed_delete_still_rebuilds_the_profile_it_interrupted(souls, model):
+    _seed_learned(souls)
+    client = _client()
+    model.during["profile"] = lambda: client.delete("/api/me/soul/memories/already-gone")
+    asyncio.run(turn_runner.refresh_profile(ALICE))
+    assert model.profile == 2 and souls.get_profile("alice", "inc-a")
+
+
+def test_the_settings_are_not_exposed_before_the_switch_ships(souls):
+    from api_server import app
+
+    assert "settings" not in _client().get("/api/me/soul").json()
+    live = TestClient(app)
+    assert live.put("/api/me/memory/settings", json={"auto_learn": False}).status_code == 404
+    assert live.delete("/api/me/memory/sources/c1").status_code == 401  # registered

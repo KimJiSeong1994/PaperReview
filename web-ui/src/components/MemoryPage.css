@@ -1,0 +1,51 @@
+/* 내 기억, inside the shared research shell (.home-shell). */
+.memory-page { overflow-wrap: anywhere; word-break: keep-all; }
+.memory-body { flex: 1; min-height: 0; overflow-y: auto; padding: 18px max(var(--ws-pad), calc((100% - 760px) / 2)) 64px; font-size: 15px; line-height: 1.7; color: var(--ws-body); }
+.memory-body section { padding: 20px 0; border-top: var(--home-line); }
+.memory-body section:first-of-type { padding-top: 0; border-top: none; }
+.memory-body h2 { margin: 0 0 12px; font-size: 16px; color: var(--ws-ink); }
+.memory-body h3 { margin: 0; min-width: 0; font-size: 15px; color: var(--ws-ink); }
+.memory-body h3 a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ws-accent); }
+.memory-body p { margin: 0 0 10px; }
+.memory-body small { color: var(--ws-muted); font-size: 13px; }
+.memory-notice { color: var(--ws-jade); }
+.memory-notice:empty { margin: 0; }
+.memory-body [role=alert] { color: var(--ws-amber); }
+.memory-body textarea {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 12px;
+  resize: vertical;
+  border: var(--home-line);
+  border-radius: 9px;
+  background: var(--ws-soft);
+  color: var(--ws-ink);
+  font: inherit;
+  font-size: 16px;
+}
+.memory-body button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border: var(--home-line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ws-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.memory-body button:disabled { opacity: .55; cursor: default; }
+.memory-body .memory-primary { border: none; background: var(--ws-brand); color: #fff; }
+.memory-body .memory-danger { border-color: currentColor; color: var(--ws-danger); }
+.memory-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.memory-group { margin-top: 20px; }
+.memory-group ul { margin: 8px 0 0; padding: 0; list-style: none; }
+.memory-group li { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: var(--home-line); }
+.memory-group li > div { min-width: 0; }
+.memory-group li p { margin: 0; white-space: pre-wrap; color: var(--ws-ink); }
+.memory-group li > button { flex: none; }
+.home-shell .memory-confirm section { margin: 0; padding: 0; border: none; }
+.home-shell .memory-confirm [role=alert] { margin: 0 0 12px; }

@@ -1460,19 +1460,34 @@ def parse_extracted(raw: str, topic: str = "", message: str = "") -> List[Dict[s
     return out
 
 
+def _learning_token(principal: Any) -> Optional[int]:
+    """The account's ``learning_token``; None (learn nothing) when it cannot be read."""
+    from routers.deps.storage import _get_soul_db
+
+    try:
+        return _get_soul_db().learning_token(principal.username, principal.account_incarnation)
+    except Exception:
+        logger.exception("learning setting unavailable")
+        return None
+
+
 async def remember_turn(
     principal: Any, conversation_id: str, message: str, blocks: List[Dict[str, Any]],
-    extra_items: Sequence[Dict[str, str]] = (), db: Any = None,
+    extra_items: Sequence[Dict[str, str]] = (), db: Any = None, *, learning: Optional[int],
 ) -> int:
     """Store what this finished turn taught about the user; returns the number of new memories.
 
     Deterministic items come from the blocks (searched topic, reviewed paper);
     one tool-model call extracts preferences/facts from the user's message only
     (never the assistant's text, whose offers are not the user's wishes).
+    *learning* is ``_learning_token`` from the start of the turn: nothing is extracted
+    or stored when learning was off then, is off now, or something was forgotten since.
     Failures are logged and ignored.
     """
     from routers.deps.storage import _get_soul_db
 
+    if learning is None or learning != _learning_token(principal):
+        return 0
     items = list(extra_items)
     for block in blocks:
         if block.get("type") == "search_results":
@@ -1519,7 +1534,7 @@ async def remember_turn(
         # while the identity is still current, serialized with deletion.
         with _get_user_db().account_guard(principal.username, principal.account_incarnation):
             added = _get_soul_db().add_memories(
-                principal.username, principal.account_incarnation, items, conversation_id
+                principal.username, principal.account_incarnation, items, conversation_id, learning
             )
     except AccountLifecycleError:
         logger.info("memory write skipped: account no longer current")
@@ -1617,6 +1632,7 @@ async def run_turn(
     feed later external searches, and save no found papers, which keep the query.
     """
     started = time.monotonic()
+    learning = _learning_token(principal)
     message = turns[-1]["content"]
     project = project_mode is not None
     history = _without_document_exchanges(turns[:-1])
@@ -1846,7 +1862,7 @@ async def run_turn(
         emit({"error": error_text})
     if status == "done" and learn and not private:
         # After `done`: the client stream has already ended, so this never delays it.
-        await remember_turn(principal, conversation_id, message, blocks, memory_items, db)
+        await remember_turn(principal, conversation_id, message, blocks, memory_items, db, learning=learning)
 
 
 class _TurnError(Exception):

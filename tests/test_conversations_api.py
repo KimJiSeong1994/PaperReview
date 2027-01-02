@@ -239,7 +239,8 @@ def test_a_late_extraction_does_not_bring_a_deleted_conversation_back(env):
     alice = AuthenticatedPrincipal("alice", "inc-a")
     blocks = [{"type": "search_results", "query": "장기 기억 에이전트", "papers": []}]
     env.db.delete(conv_id, "alice", "inc-a")
-    assert asyncio.run(turn_runner.remember_turn(alice, conv_id, "응", blocks, (), env.db)) == 0
+    assert asyncio.run(turn_runner.remember_turn(alice, conv_id, "응", blocks, (), env.db,
+                                                 learning=env.souls.learning_token("alice", "inc-a"))) == 0
     assert env.souls.get_soul("alice", "inc-a")["memories"] == []
 
 
@@ -906,6 +907,73 @@ def test_user_memory_reaches_prompts_and_turns_are_remembered(env):
         _events(client, conv_id, "추천해줘")
         assert len(env.calls["extract_inputs"]) == extract_calls  # clarify turns teach nothing
         assert len(env.souls.get_soul("alice", "inc-a")["memories"]) == before
+
+
+@pytest.mark.parametrize("auto_learn", [True, False])
+def test_a_turn_teaches_only_while_learning_is_on(env, auto_learn):
+    env.souls.update_settings("alice", "inc-a", auto_learn)
+    env.calls["route"] = json.dumps({"action": "search", "query": "장기 기억 에이전트", "lead": "찾아볼게요."})
+    with TestClient(env.client.app) as client:
+        conv_id = client.post("/api/conversations", json={"message": "장기 기억 에이전트 논문"}).json()["id"]
+        assert "done" in _events(client, conv_id)[-1]
+        _until_learned(client, conv_id)
+    assert len(env.calls.get("extract_inputs", [])) == int(auto_learn)
+    assert bool(env.souls.get_soul("alice", "inc-a")["memories"]) is auto_learn
+
+
+@pytest.mark.parametrize("forget", [True, False])
+def test_forgetting_everything_during_extraction_stays_forgotten(env, monkeypatch, forget):
+    complete = turn_runner.create_chat_completion
+
+    def meanwhile(client, **kwargs):
+        if forget and kwargs["messages"][0]["content"] == turn_runner._EXTRACT_PROMPT:
+            env.souls.clear("alice", "inc-a")
+        return complete(client, **kwargs)
+
+    monkeypatch.setattr(turn_runner, "create_chat_completion", meanwhile)
+    env.calls["route"] = json.dumps({"action": "search", "query": "장기 기억 에이전트", "lead": "찾아볼게요."})
+    with TestClient(env.client.app) as client:
+        conv_id = client.post("/api/conversations", json={"message": "장기 기억 에이전트 논문"}).json()["id"]
+        _events(client, conv_id)
+        _until_learned(client, conv_id)
+    assert len(env.calls["extract_inputs"]) == 1
+    assert bool(env.souls.get_soul("alice", "inc-a")["memories"]) is not forget
+
+
+@pytest.mark.parametrize("forget", [True, False])
+def test_forgetting_everything_while_the_answer_is_written_stays_forgotten(env, monkeypatch, forget):
+    answer, answered = turn_runner.stream_llm, []
+
+    async def meanwhile(messages, emit):
+        answered.append(1)
+        if forget:
+            env.souls.clear("alice", "inc-a")
+        return await answer(messages, emit)
+
+    monkeypatch.setattr(turn_runner, "stream_llm", meanwhile)
+    env.calls["route"] = json.dumps({"action": "search", "query": "장기 기억 에이전트", "lead": "찾아볼게요."})
+    with TestClient(env.client.app) as client:
+        conv_id = client.post("/api/conversations", json={"message": "장기 기억 에이전트 논문"}).json()["id"]
+        assert "done" in _events(client, conv_id)[-1]
+        _until_learned(client, conv_id)
+    assert answered and len(env.calls.get("extract_inputs", [])) == int(not forget)
+    assert bool(env.souls.get_soul("alice", "inc-a")["memories"]) is not forget
+
+
+@pytest.mark.parametrize("exists", [True, False])
+def test_deleting_an_unrelated_conversation_does_not_lose_the_profile_being_built(env, monkeypatch, exists):
+    other = env.client.post("/api/conversations", json={"message": "q"}).json()["id"] if exists else "gone"
+    env.souls.add_memories("alice", "inc-a", [{"kind": "interest", "text": "GraphRAG 평가"}], "kept")
+    complete, pending, deleted = turn_runner.create_chat_completion, [other], []
+
+    def meanwhile(client, **kwargs):
+        if pending:  # once: the deletion rebuilds the profile itself
+            deleted.append(env.client.delete(f"/api/conversations/{pending.pop()}").status_code)
+        return complete(client, **kwargs)
+
+    monkeypatch.setattr(turn_runner, "create_chat_completion", meanwhile)
+    asyncio.run(turn_runner.refresh_profile(AuthenticatedPrincipal("alice", "inc-a")))
+    assert deleted == [200 if exists else 404] and env.souls.get_profile("alice", "inc-a")
 
 
 def test_review_start_limit_per_user(env):

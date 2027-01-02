@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, StrictBool, StringConstraints, model_validator
 
 from app.assistant import turn_runner
@@ -388,10 +388,12 @@ async def delete_conversation(
 ):
     """Delete the caller's conversation, its turns and what was remembered from it. Saved papers and reviews stay."""
     # First, so a failure here leaves the conversation in place to try again.
-    if storage._get_soul_db().forget_conversation(principal.username, principal.account_incarnation, conversation_id):
-        background.add_task(turn_runner.refresh_profile, principal)
+    storage._get_soul_db().forget_conversation(principal.username, principal.account_incarnation, conversation_id)
+    # Always: forgetting drops a profile build in progress even when nothing matched.
+    background.add_task(turn_runner.refresh_profile, principal)
     if not _get_conversation_db().delete(conversation_id, principal.username, principal.account_incarnation):
-        raise HTTPException(status_code=404, detail="대화를 찾을 수 없습니다")
+        # Returned, not raised: an HTTPException would drop the scheduled refresh.
+        return JSONResponse({"detail": "대화를 찾을 수 없습니다"}, status_code=404)
     running = _running_turns.pop(conversation_id, None)
     if running is not None:
         running.task.cancel()

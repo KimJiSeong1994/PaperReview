@@ -182,6 +182,7 @@ async def get_research_profile(username: str, incarnation: str, *, refresh: bool
     from routers.deps.storage import _get_soul_db
 
     db = _get_soul_db()
+    forgets = db.forget_count(username)  # before the soul, so no deletion falls in between
     soul = db.get_soul(username, incarnation)
     if not soul["memories"] and not soul["user_md"].strip():
         return None
@@ -194,7 +195,7 @@ async def get_research_profile(username: str, incarnation: str, *, refresh: bool
     profile["updated_at"] = datetime.now(timezone.utc).isoformat()
     # Something may have been forgotten while the model ran; its profile must not come back.
     if source_hash(db.get_soul(username, incarnation)) == digest:
-        db.save_profile(username, incarnation, profile, digest)
+        db.save_profile(username, incarnation, profile, digest, forgets)
     return profile
 
 

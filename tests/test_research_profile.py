@@ -242,7 +242,7 @@ def test_remember_turn_rebuilds_the_profile(souls, monkeypatch):
     monkeypatch.setattr(turn_runner, "create_chat_completion", lambda client, **kw: _reply(
         replies["profile"] if kw["messages"][0]["content"] == profile_mod._PROFILE_PROMPT else replies["extract"]))
     blocks = [{"type": "search_results", "query": "graph cold start"}]
-    asyncio.run(turn_runner.remember_turn(ALICE, "c1", "콜드스타트 논문", blocks))
+    asyncio.run(turn_runner.remember_turn(ALICE, "c1", "콜드스타트 논문", blocks, learning=souls.learning_token("alice", "inc-a")))
     saved = souls.get_profile("alice", "inc-a")
     assert saved["profile"]["summary"] == MODEL_PROFILE["summary"]
     assert saved["source_hash"] == profile_mod.source_hash(souls.get_soul("alice", "inc-a"))

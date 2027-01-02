@@ -14,7 +14,7 @@ from routers import bookmarks, documents
 from routers.deps.auth import AuthenticatedPrincipal, get_authenticated_principal
 from routers.deps.middleware import limiter
 from src.storage.conversation_db import ConversationDB
-from tests.test_conversations_api import _CurrentUsers, _events, env  # noqa: F401  (fixture)
+from tests.test_conversations_api import _CurrentUsers, _events, _until_learned, env  # noqa: F401  (fixture)
 
 SECRET = "비공개표식 SECRETMETHOD"
 PAGES = [f"제목 {SECRET} " + "본문 " * 100, "방법 " * 60, "결과 정확도 91.2% " * 20]
@@ -193,6 +193,32 @@ def test_other_turns_never_see_or_learn_from_the_document(docs, monkeypatch):
     assert PRIVATE_ANSWER in sent or PRIVATE_QUESTION in sent
     assert "extract_inputs" not in docs.calls  # no memory extraction in this conversation
     assert docs.souls.get_soul("alice", "inc-a")["memories"] == []
+
+
+def test_a_conversation_stops_teaching_once_a_document_is_used(docs, monkeypatch):
+    _speak_as(monkeypatch, docs, "요약 [1]", "답 [P1]", "요약 [1]")
+    doc = _add(docs).json()["id"]
+
+    def learned():
+        return len(docs.calls.get("extract_inputs", [])), sorted(
+            (m["text"], m["hits"], m["last_used_at"] if m["kind"] == "interest" else "")
+            for m in docs.souls.get_soul("alice", "inc-a")["memories"])
+
+    with TestClient(docs.client.app) as client:  # keep the loop alive for the post-`done` memory write
+        docs.calls["route"] = '{"tool": "search_papers", "query": "graph retrieval"}'
+        conv = client.post("/api/conversations", json={"message": "그래프 검색 논문 찾아줘"}).json()["id"]
+        _events(client, conv)
+        _until_learned(client, conv)
+        before = learned()  # the control: the same kind of turn does teach without a document
+        assert before[0] == 1 and [m[0] for m in before[1]] == ["graph retrieval"]
+
+        _events(client, conv, {"message": "정확도는?", "research_ref": {"kind": "document", "id": doc}})
+        _until_learned(client, conv)
+        assert learned() == before
+        docs.calls["route"] = '{"tool": "search_papers", "query": "dense retrieval"}'
+        assert _events(client, conv, "밀집 검색 논문 찾아줘")[-1]["done"]["intent"] == "search"
+        _until_learned(client, conv)
+        assert learned() == before
 
 
 def test_failed_document_turn_still_keeps_the_conversation_private(docs, monkeypatch):
