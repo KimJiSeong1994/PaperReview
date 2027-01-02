@@ -333,7 +333,7 @@ console.log(`Created static SPA entry: ${koreanDestinationPath}`);
 
 // Existing nginx installations also serve directory indexes. Preserve query
 // parameters on a direct visit before any server config rollout.
-for (const [route, title] of [['curriculum', '커리큘럼'], ['trends', '연구 동향']]) {
+for (const [route, title] of [['curriculum', '커리큘럼'], ['trends', '연구 동향'], ['mypage/memory', '내 기억']]) {
   const destination = resolve(webUiDirectory, `dist/${route}/index.html`);
   const page = shell
     .replace(/<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/, '<meta name="robots" content="noindex, follow" />')
