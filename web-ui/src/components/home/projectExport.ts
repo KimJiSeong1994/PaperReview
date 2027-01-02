@@ -39,12 +39,12 @@ export function projectMarkdown(
   return lines.join('\n') + '\n';
 }
 
-export function saveProjectMarkdown(markdown: string) {
-  const url = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }));
+export function saveProjectMarkdown(markdown: string, filename = '집현전-프로젝트.md') {
+  const url = URL.createObjectURL(new Blob([markdown], { type: `text/${filename.endsWith('.txt') ? 'plain' : 'markdown'};charset=utf-8` }));
   try {
     const link = document.createElement('a');
     link.href = url;
-    link.download = '집현전-프로젝트.md';
+    link.download = filename;
     link.click();
   } finally {
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);

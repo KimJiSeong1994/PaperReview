@@ -66,6 +66,15 @@ it('tells a failed history from an empty one and retries', async () => {
   await waitFor(() => expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull());
 });
 
+it('puts 내 기억 directly above the agent connection in the account menu', () => {
+  open('/mypage/memory');
+  fireEvent.click(screen.getByRole('button', { name: /계정 메뉴/ }));
+  const link = screen.getByRole('link', { name: '내 기억' });
+  expect(link).toHaveAttribute('href', '/mypage/memory');
+  expect(link).toHaveAttribute('aria-current', 'page');
+  expect(link.nextElementSibling).toHaveTextContent('에이전트 연결');
+});
+
 it('stays folded on the next page', () => {
   const first = open();
   fireEvent.click(screen.getByRole('button', { name: '사이드바 접기' }));

@@ -331,7 +331,8 @@ class ArxivSearcher:
                                 all_results.append(self._extract_paper_info(result))
 
                     except Exception as e:
-                        logger.error(f"[arXiv] Strategy '{strategy}' failed for query '{q[:30]}...': {e}")
+                        # Not the message either: it carries the request URL, and with it the query.
+                        logger.error(f"[arXiv] Strategy '{strategy}' failed: {type(e).__name__}")
                         continue
 
                 if len(all_results) >= max_results:

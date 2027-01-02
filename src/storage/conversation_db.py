@@ -367,6 +367,15 @@ class ConversationDB:
                 conn.close()
         return result
 
+    def titles(self, ids: List[str], username: str, incarnation: str) -> Dict[str, str]:
+        """``{id: title}`` of this account's conversations among *ids*, archived ones included."""
+        rows = self._read(
+            f"SELECT id, title FROM conversations WHERE username = ? AND account_incarnation = ?"
+            f" AND id IN ({','.join('?' * len(ids))})",
+            (username, incarnation, *ids),
+        )
+        return {row["id"]: row["title"] for row in rows}
+
     def owns_active(self, conversation_id: str, username: str, incarnation: str) -> bool:
         """Whether *conversation_id* is an active conversation of this account."""
         with self._lock:

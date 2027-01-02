@@ -7,6 +7,7 @@ exact (username, account_incarnation) pair, like conversations.
 import json
 import sqlite3
 import threading
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -19,6 +20,7 @@ MAX_USER_MD = 2000
 MAX_MEMORY_TEXT = 200
 MEMORY_KINDS = ("preference", "topic", "paper", "fact", "research", "interest")
 SCHEMA_VERSION = 2  # 1: research/interest kinds + hits; 2: research_profiles
+UNCHECKED = -1  # a write that no turn or profile build started (seeding); never a real forget count
 
 _SOULS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS souls (
@@ -48,6 +50,15 @@ CREATE TABLE IF NOT EXISTS research_profiles (
     account_incarnation TEXT NOT NULL,
     profile_json        TEXT NOT NULL,
     source_hash         TEXT NOT NULL,
+    updated_at          TEXT NOT NULL,
+    PRIMARY KEY (username, account_incarnation)
+);
+"""
+_SETTINGS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS memory_settings (
+    username            TEXT NOT NULL,
+    account_incarnation TEXT NOT NULL,
+    auto_learn          INTEGER NOT NULL DEFAULT 1 CHECK (auto_learn IN (0, 1)),
     updated_at          TEXT NOT NULL,
     PRIMARY KEY (username, account_incarnation)
 );
@@ -113,7 +124,12 @@ class SoulDB:
     def __init__(self, db_path: Path) -> None:
         self._db_path = Path(db_path)
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
+        # Times each username forgot something (or replaced USER.md). A turn or profile build
+        # that began before the latest one must not write back what was just deleted.
+        # ponytail: in memory, so it only protects a single server process; move the
+        # count into souls.db if the server ever runs more than one.
+        self._forgets: Counter[str] = Counter()
         with self._lock:
             conn = self._connect()
             try:
@@ -143,7 +159,7 @@ class SoulDB:
                 + _MEMORIES_INDEX
                 + "COMMIT;"
             )
-        conn.executescript(_PROFILES_SCHEMA)  # v2; IF NOT EXISTS keeps it idempotent
+        conn.executescript(_PROFILES_SCHEMA + _SETTINGS_SCHEMA)  # IF NOT EXISTS keeps it idempotent
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
 
@@ -153,8 +169,48 @@ class SoulDB:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA busy_timeout = 10000")
+        conn.execute("PRAGMA secure_delete = ON")  # forgotten text must not linger in free pages
         conn.row_factory = sqlite3.Row
         return conn
+
+    def get_settings(self, username: str, incarnation: str) -> Dict[str, Any]:
+        """``{auto_learn, updated_at}``; learning is on, with no change time, until the user sets it."""
+        rows = self._read(
+            "SELECT auto_learn, updated_at FROM memory_settings WHERE username = ? AND account_incarnation = ?",
+            (username, incarnation),
+        )
+        if not rows:
+            return {"auto_learn": True, "updated_at": None}
+        return {"auto_learn": bool(rows[0]["auto_learn"]), "updated_at": rows[0]["updated_at"]}
+
+    def update_settings(self, username: str, incarnation: str, auto_learn: bool) -> Dict[str, Any]:
+        """Turn automatic learning on or off; returns the new settings. Not a forget, so nothing is counted."""
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute(
+                    "INSERT INTO memory_settings (username, account_incarnation, auto_learn, updated_at)"
+                    " VALUES (?, ?, ?, ?) ON CONFLICT(username, account_incarnation)"
+                    " DO UPDATE SET auto_learn = excluded.auto_learn, updated_at = excluded.updated_at",
+                    (username, incarnation, int(auto_learn), _now()),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+            return self.get_settings(username, incarnation)
+
+    def forget_count(self, username: str) -> int:
+        """How often *username* forgot something; read it before the soul a profile is built from."""
+        with self._lock:
+            return self._forgets[username]
+
+    def learning_token(self, username: str, incarnation: str) -> Optional[int]:
+        """None while automatic learning is off, else the forget count.
+
+        Every automatic memory write compares the value from the start of its turn with the current one.
+        """
+        with self._lock:
+            return self._forgets[username] if self.get_settings(username, incarnation)["auto_learn"] else None
 
     def get_soul(self, username: str, incarnation: str) -> Dict[str, Any]:
         """Return ``{user_md, memories}`` (memories most recently used first)."""
@@ -175,9 +231,13 @@ class SoulDB:
         return {"user_md": row["user_md"] if row else "", "memories": [dict(m) for m in memories]}
 
     def set_user_md(self, username: str, incarnation: str, text: str) -> str:
-        """Replace the USER.md profile (cut to 2000 chars); returns the stored text."""
+        """Replace the USER.md profile (cut to 2000 chars); returns the stored text.
+
+        The research profile derived from the old text goes with it; the caller schedules its rebuild.
+        """
         text = sanitize(text)[:MAX_USER_MD]
         with self._lock:
+            self._forgets[username] += 1
             conn = self._connect()
             try:
                 conn.execute(
@@ -185,23 +245,33 @@ class SoulDB:
                     " DO UPDATE SET user_md = excluded.user_md, updated_at = excluded.updated_at",
                     (username, incarnation, text, _now()),
                 )
+                conn.execute(
+                    "DELETE FROM research_profiles WHERE username = ? AND account_incarnation = ?",
+                    (username, incarnation),
+                )
                 conn.commit()
             finally:
                 conn.close()
         return text
 
     def add_memories(
-        self, username: str, incarnation: str, items: Iterable[Dict[str, str]], source_conversation_id: Optional[str]
+        self, username: str, incarnation: str, items: Iterable[Dict[str, str]], source_conversation_id: Optional[str],
+        learning: Optional[int] = UNCHECKED,
     ) -> int:
         """Add new ``{kind, text}`` items; a duplicate (normalised text) is refreshed instead,
         and a repeated interest also gains a hit.
 
         Caps per account: 3 research (oldest dropped), 20 interests (fewest hits,
         then least recent, dropped), 60 of the other kinds (least recently used dropped).
-        Returns how many new memories were stored.
+        Returns how many new memories were stored. *learning* is the ``learning_token``
+        from the start of the turn; nothing is written when it was None or has changed.
         """
         added = 0
         with self._lock:
+            if learning != UNCHECKED and (
+                learning is None or learning != self.learning_token(username, incarnation)
+            ):
+                return 0
             conn = self._connect()
             try:
                 existing = {
@@ -252,6 +322,7 @@ class SoulDB:
         """
         owner = (username, incarnation)
         with self._lock:
+            self._forgets[username] += 1  # even with no match: an extraction may be about to add one
             conn = self._connect()
             try:
                 deleted = conn.execute(
@@ -290,19 +361,32 @@ class SoulDB:
         return self._forget("id", memory_id, username, incarnation) > 0
 
     def clear(self, username: str, incarnation: str) -> int:
-        """Forget everything for this account (USER.md and research profile too); returns deleted memory count."""
+        """Forget everything for this account (USER.md and research profile too), all or nothing.
+
+        The settings stay: forgetting must not turn learning back on. Returns deleted memory count.
+        """
         owner = (username, incarnation)
-        deleted = self._delete("DELETE FROM memories WHERE username = ? AND account_incarnation = ?", owner)
-        self._delete("DELETE FROM souls WHERE username = ? AND account_incarnation = ?", owner)
-        self._delete("DELETE FROM research_profiles WHERE username = ? AND account_incarnation = ?", owner)
+        with self._lock:
+            self._forgets[username] += 1
+            conn = self._connect()
+            try:
+                deleted, *_ = [
+                    conn.execute(f"DELETE FROM {table} WHERE username = ? AND account_incarnation = ?", owner).rowcount
+                    for table in ("memories", "souls", "research_profiles")
+                ]
+                conn.commit()
+            finally:
+                conn.close()
         return deleted
 
     def delete_by_username(self, username: str) -> int:
-        """Delete USER.md, memories and research profiles of every incarnation of *username*; returns rows deleted."""
-        return sum(
-            self._delete(f"DELETE FROM {table} WHERE username = ?", (username,))
-            for table in ("memories", "souls", "research_profiles")
-        )
+        """Delete everything stored for every incarnation of *username*; returns rows deleted."""
+        with self._lock:
+            self._forgets[username] += 1
+            return sum(
+                self._delete(f"DELETE FROM {table} WHERE username = ?", (username,))
+                for table in ("memories", "souls", "research_profiles", "memory_settings")
+            )
 
     def get_profile(self, username: str, incarnation: str) -> Optional[Dict[str, Any]]:
         """Cached research profile row ``{profile, source_hash, updated_at}``, or None."""
@@ -321,9 +405,17 @@ class SoulDB:
         return {"profile": json.loads(row["profile_json"]), "source_hash": row["source_hash"],
                 "updated_at": row["updated_at"]}
 
-    def save_profile(self, username: str, incarnation: str, profile: Dict[str, Any], source_hash: str) -> None:
-        """Store the derived research profile for this account."""
+    def save_profile(
+        self, username: str, incarnation: str, profile: Dict[str, Any], source_hash: str, forgets: int = UNCHECKED
+    ) -> None:
+        """Store the derived research profile, unless something was forgotten since *forgets* was read.
+
+        Compares ``forget_count`` only: ``learning_token`` is None before and after when
+        learning is off, which would let a profile of deleted memories through.
+        """
         with self._lock:
+            if forgets != UNCHECKED and forgets != self._forgets[username]:
+                return
             conn = self._connect()
             try:
                 conn.execute(
