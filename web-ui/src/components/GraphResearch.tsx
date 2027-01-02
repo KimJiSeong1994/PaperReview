@@ -83,6 +83,82 @@ export function GraphResearchProvider({ active, children }: { active: boolean; c
   </Available.Provider>;
 }
 
+/** Two ways to search and two dialogs. A native select would be drawn by the system, outside our design. */
+function ModeMenu({ fast, change, deep, settings }: {
+  fast: boolean; change: (fast: boolean) => void; deep: () => void; settings?: () => void;
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const panel = menu.current;
+    if (!open || !panel || !trigger.current) return;
+    // The top layer keeps the menu clear of the composer's edges and of scrolling panes.
+    panel.showPopover?.();
+    const at = trigger.current.getBoundingClientRect();
+    const { offsetWidth: width, offsetHeight: height } = panel;
+    const below = at.bottom + 6;
+    panel.style.top = `${below + height <= innerHeight - 8 ? below : Math.max(8, at.top - 6 - height)}px`;
+    panel.style.left = `${Math.max(8, Math.min(at.left, innerWidth - width - 8))}px`;
+    panel.querySelector<HTMLElement>('[aria-checked=true]')?.focus({ preventScroll: true });
+    const outside = (event: Event) => {
+      const target = event.target as Node;
+      if (!panel.contains(target) && !trigger.current?.contains(target)) setOpen(false);
+    };
+    const close = () => setOpen(false);
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('scroll', outside, true);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('scroll', outside, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [open]);
+
+  const choose = (action: () => void) => {
+    // Focus first: a dialog gives it back to whatever had it when it opened.
+    trigger.current?.focus();
+    setOpen(false);
+    action();
+  };
+  const option = (name: string, note: string, action: () => void, checked?: boolean) => {
+    const noteId = `${id}-${name.slice(0, 2)}`; // No space: aria-describedby would split it.
+    return <button type="button" tabIndex={-1} role={checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={checked}
+      aria-label={name} aria-describedby={noteId} onClick={() => choose(action)}>
+      <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
+        {checked && <path d="m3 8.5 3.2 3.2L13 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />}
+      </svg>
+      <span><strong>{name}</strong><small id={noteId}>{note}</small></span>
+    </button>;
+  };
+
+  return <>
+    <button ref={trigger} type="button" className="ag-mode" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
+      aria-label={`논문 검색 방식: ${fast ? '빠른 검색' : '자동 탐색'}`} onClick={() => setOpen(!open)}
+      onKeyDown={event => { if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setOpen(true); } }}>
+      {fast ? '빠른 검색' : '자동 탐색'}<Icon name="arrow" size={14} />
+    </button>
+    {open && <div ref={menu} id={id} className="ag-menu" popover="manual" role="menu" aria-label="논문 검색 방식"
+      onKeyDown={event => {
+        const items = [...event.currentTarget.querySelectorAll<HTMLElement>('button')];
+        const at = items.indexOf(document.activeElement as HTMLElement);
+        const next = { ArrowDown: (at + 1) % items.length, ArrowUp: (at - 1 + items.length) % items.length, Home: 0, End: items.length - 1 }[event.key];
+        if (next !== undefined) { event.preventDefault(); items[next].focus(); }
+        else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); choose(() => {}); }
+        else if (event.key === 'Tab') { trigger.current?.focus(); setOpen(false); }
+      }}>
+      {option('자동 탐색', '첫 결과를 집현전 색인과 대조해 논문을 더 찾아요', () => change(false), !fast)}
+      {option('빠른 검색', '첫 검색 결과만 보여 드려요', () => change(true), fast)}
+      <hr />
+      {option('심층 탐색…', '외부로 보낼 질문을 확인한 뒤 시작해요', deep)}
+      {settings && option('맞춤 설정…', '검색 평가를 순위에 반영할지 정해요', settings)}
+    </div>}
+  </>;
+}
+
 export function SearchMode({ query = '' }: { query?: string }) {
   const mode = useSearchMode();
   const [open, setOpen] = useState(false);
@@ -93,18 +169,8 @@ export function SearchMode({ query = '' }: { query?: string }) {
     {settings && mode.learning && <LearningSettings value={mode.learning} update={mode.update} dismiss={() => setSettings(false)} />}
   </>;
   return <>
-    <select className="ag-mode" aria-label="논문 검색 방식" value={mode.fast ? 'fast' : 'auto'}
-      title="자동 탐색은 첫 결과를 집현전 색인과 대조합니다. 외부 심층 탐색은 전송 전에 확인합니다."
-      onChange={event => {
-        if (event.target.value === 'settings') setSettings(true);
-        else if (event.target.value === 'deep') setOpen(true);
-        else mode.change(event.target.value === 'fast');
-      }}>
-      <option value="auto">자동 탐색</option>
-      <option value="fast">빠른 검색</option>
-      <option value="deep">심층 탐색…</option>
-      {(mode.learning?.available || mode.learning?.grant) && <option value="settings">맞춤 설정…</option>}
-    </select>
+    <ModeMenu fast={mode.fast} change={mode.change} deep={() => setOpen(true)}
+      settings={mode.learning?.available || mode.learning?.grant ? () => setSettings(true) : undefined} />
     {settings && mode.learning && <LearningSettings value={mode.learning} update={mode.update} dismiss={() => setSettings(false)} />}
     {open && <QuestionDialog query={query} dismiss={() => setOpen(false)} />}
   </>;

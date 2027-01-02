@@ -28,6 +28,13 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+// jsdom hides [popover] but has no way to show it.
+HTMLElement.prototype.showPopover = function () { this.style.display = 'block'; };
+function pickMode(name: string) {
+  fireEvent.click(screen.getByRole('button', { name: /논문 검색 방식/ }));
+  fireEvent.click(screen.getByRole(/…/.test(name) ? 'menuitem' : 'menuitemradio', { name }));
+}
+
 it('uses the first ten public records and retains the original evidence number and caution', async () => {
   expect(publicSeeds(Array(18).fill(papers[0]))).toHaveLength(10);
   render(view());
@@ -60,10 +67,10 @@ it('aborts an active check when the reader switches to quick search', async () =
   render(view());
   await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
   const signal = vi.mocked(api.post).mock.calls[0][2]!.signal!;
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'fast' } });
+  pickMode('빠른 검색');
   expect(signal.aborted).toBe(true);
   expect(screen.getByText(/첫 검색 결과만/)).toBeVisible();
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'auto' } });
+  pickMode('자동 탐색');
   await screen.findByText(/새 후보 1편/);
   expect(api.post).toHaveBeenCalledTimes(2);
 });
@@ -73,7 +80,8 @@ it('does not submit the underlying private composer through a portalled deep-sea
   render(<GraphResearchProvider active>
     <form onSubmit={submit}><SearchMode /></form>
   </GraphResearchProvider>);
-  fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'deep' } });
+  await screen.findByRole('button', { name: /논문 검색 방식/ });
+  pickMode('심층 탐색…');
   const field = screen.getByLabelText('외부에 보낼 공개 질문');
   expect(field).toHaveValue('');
   expect(api.post).not.toHaveBeenCalled();
@@ -130,14 +138,13 @@ it('enrolls only subsequent searches, and distinguishes retained, expanded and r
   withLearning(false);
   const page = render(view());
   await screen.findByText(/새 후보 1편/);
-  const select = screen.getByRole('combobox');
-  fireEvent.change(select, { target: { value: 'settings' } });
+  pickMode('맞춤 설정…');
   fireEvent.click(screen.getByText('기록에 동의하고 평가 반영'));
   await screen.findByText('다음 검색부터 평가할 수 있습니다.');
   expect(api.put).toHaveBeenCalledWith(learning, { enabled: true, edit: 'e'.repeat(32) }, expect.anything());
   fireEvent.click(screen.getByText('닫기'));
-  fireEvent.change(select, { target: { value: 'fast' } });
-  fireEvent.change(select, { target: { value: 'auto' } });
+  pickMode('빠른 검색');
+  pickMode('자동 탐색');
   await screen.findByText(/새 후보 1편/);
   const checks = () => vi.mocked(api.post).mock.calls.filter(([path]) => path === followup);
   expect(checks().map(([, body]) => posted(body).learning)).toEqual([undefined, undefined]);
@@ -158,8 +165,8 @@ it('enrolls only subsequent searches, and distinguishes retained, expanded and r
   expect(JSON.stringify(events())).not.toMatch(/next|private|doi.org/i);
   const firstId = posted(checks()[2][1]).learning?.search_id;
   expect(firstId).toMatch(/^[a-f0-9]{32}$/);
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'fast' } });
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'auto' } });
+  pickMode('빠른 검색');
+  pickMode('자동 탐색');
   await screen.findByText(/새 후보/);
   expect(posted(checks()[3][1]).learning?.search_id).toBe(firstId);
 });
@@ -175,7 +182,7 @@ it('does not restore a revoked grant when an old rating request finishes late', 
   fireEvent.click(await screen.findByRole('button', { name: /새 후보/ }));
   fireEvent.click(screen.getByText('도움 됨'));
   await waitFor(() => expect(finish).toBeDefined());
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'settings' } });
+  pickMode('맞춤 설정…');
   fireEvent.click(screen.getByText('동의 철회 및 기록 삭제'));
   await screen.findByText('검색 평가 기록과 선호를 삭제했습니다.');
   await act(async () => finish());
@@ -206,7 +213,7 @@ it('allows withdrawal while server-side learning is paused and sends no learning
   render(view());
   await screen.findByText(/새 후보/);
   expect(posted(vi.mocked(api.post).mock.calls[0][1]).learning).toBeUndefined();
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'settings' } });
+  pickMode('맞춤 설정…');
   expect(screen.getByText('평가 반영 일시 중지')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: '동의 철회 및 기록 삭제' }));
   await screen.findByText('검색 평가 기록과 선호를 삭제했습니다.');
@@ -220,9 +227,31 @@ it.each([{ caps: [] }, { caps: ['graph_agentic'] }])('keeps withdrawal reachable
   }));
   render(view());
   fireEvent.click(await screen.findByRole('button', { name: '검색 맞춤 설정' }));
-  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(screen.queryByRole('button', { name: /논문 검색 방식/ })).toBeNull();
   expect(api.post).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '동의 철회 및 기록 삭제' }));
   await screen.findByText('검색 평가 기록과 선호를 삭제했습니다.');
   expect(api.put).toHaveBeenCalledTimes(1);
+});
+
+it('runs the search mode menu from the keyboard and gives focus back', async () => {
+  const submit = vi.fn();
+  render(<GraphResearchProvider active><form onSubmit={submit}><SearchMode /></form></GraphResearchProvider>);
+  const trigger = await screen.findByRole('button', { name: '논문 검색 방식: 자동 탐색' });
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+  const menu = screen.getByRole('menu');
+  expect(screen.getByRole('menuitemradio', { name: '자동 탐색' })).toHaveFocus();
+  fireEvent.keyDown(menu, { key: 'ArrowDown' });
+  const fast = screen.getByRole('menuitemradio', { name: '빠른 검색' });
+  expect(fast).toHaveFocus();
+  expect(fast).toHaveAccessibleDescription('첫 검색 결과만 보여 드려요');
+  fireEvent.keyDown(menu, { key: 'Escape' });
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(trigger).toHaveFocus();
+  fireEvent.click(trigger);
+  fireEvent.pointerDown(document.body);
+  expect(screen.queryByRole('menu')).toBeNull();
+  pickMode('빠른 검색');
+  expect(trigger).toHaveAccessibleName('논문 검색 방식: 빠른 검색');
+  expect(submit).not.toHaveBeenCalled();
 });
