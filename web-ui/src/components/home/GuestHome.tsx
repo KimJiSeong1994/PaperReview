@@ -4,6 +4,7 @@ import { trackSampleView } from '../../analytics/events';
 import type { SampleSummary } from '../../types';
 import { Icon } from './HomeRow';
 import MascotFace from './MascotFace';
+import TrendsBlock from './TrendsBlock';
 
 interface GuestHomeProps {
   /** The guest composer, built by the home so it shares the login gate and draft state. */
@@ -53,6 +54,7 @@ function GuestHome({ composer, samples, draftSuggestion }: GuestHomeProps) {
               </ul>
             </section>
           )}
+          <TrendsBlock />
         </section>
 
         <p className="home-disclaimer">AI 리뷰도 틀릴 수 있어요. 중요한 주장은 원문 근거를 한 번 더 확인해 주세요.</p>

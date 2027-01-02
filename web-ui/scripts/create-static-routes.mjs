@@ -331,17 +331,19 @@ await mkdir(dirname(koreanDestinationPath), { recursive: true });
 await writeFile(koreanDestinationPath, koreanDocument, 'utf8');
 console.log(`Created static SPA entry: ${koreanDestinationPath}`);
 
-// Existing nginx installations also serve directory indexes. Preserve course and
-// paper query parameters on a direct visit before any server config rollout.
-const curriculumPath = resolve(webUiDirectory, 'dist/curriculum/index.html');
-const curriculum = shell
-  .replace(/<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/, '<meta name="robots" content="noindex, follow" />')
-  .replace(/<link\s+rel="canonical"[^>]*>/, '')
-  .replace(/<title>[^<]*<\/title>/, '<title>커리큘럼 | 집현전</title>')
-  .replace(homeGraphPattern, '')
-  .replace(rootPattern, '<div id="root"></div>');
-if (!curriculum.includes('content="noindex, follow"') || curriculum.includes('rel="canonical"')) {
-  throw new Error('Curriculum shell must be private and noncanonical');
+// Existing nginx installations also serve directory indexes. Preserve query
+// parameters on a direct visit before any server config rollout.
+for (const [route, title] of [['curriculum', '커리큘럼'], ['trends', '연구 동향']]) {
+  const destination = resolve(webUiDirectory, `dist/${route}/index.html`);
+  const page = shell
+    .replace(/<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/, '<meta name="robots" content="noindex, follow" />')
+    .replace(/<link\s+rel="canonical"[^>]*>/, '')
+    .replace(/<title>[^<]*<\/title>/, `<title>${title} | 집현전</title>`)
+    .replace(homeGraphPattern, '')
+    .replace(rootPattern, '<div id="root"></div>');
+  if (!page.includes('content="noindex, follow"') || page.includes('rel="canonical"')) {
+    throw new Error(`${route} shell must be noindex and noncanonical`);
+  }
+  await mkdir(dirname(destination), { recursive: true });
+  await writeFile(destination, page, 'utf8');
 }
-await mkdir(dirname(curriculumPath), { recursive: true });
-await writeFile(curriculumPath, curriculum, 'utf8');

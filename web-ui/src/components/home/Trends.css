@@ -1,0 +1,47 @@
+/* ── /trends ───────────────────────────────────────────────────────── */
+.trends { flex: 1; min-height: 0; overflow-y: auto; padding: 22px 24px 40px 72px; color: var(--ws-body); }
+.trends > * { max-width: 780px; }
+.trends p { margin: 0; }
+.trends-note { font-size: 13px; line-height: 1.6; color: var(--ws-muted); }
+.trends .trends-stale { margin-top: 10px; padding: 10px 14px; border-radius: 10px; background: var(--ws-soft); font-size: 14px; }
+.trends .trends-message { padding: 32px 0; font-size: 15px; }
+.trends button { font: inherit; border: 0; background: none; color: var(--ws-body); border-radius: 9px; cursor: pointer; }
+.trends-message button { min-height: 44px; padding: 0 8px; color: var(--ws-accent); font-weight: 600; }
+.trends-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 12px 0; border-bottom: var(--home-line); }
+.trends-fields button { min-height: 38px; padding: 0 13px; font-size: 14px; }
+.trends-fields button:hover, .trends .ws-save-paper:hover { background: var(--ws-soft); }
+.trends-fields button[aria-pressed=true] { background: var(--ws-wash); color: var(--ws-accent); font-weight: 635; }
+.trends-fields span { margin-left: auto; font-size: 13px; color: var(--ws-muted); }
+.trends-list { margin: 0 0 18px; padding: 0; list-style: none; }
+.trends-list li { padding: 13px 0 7px; border-bottom: var(--home-line); }
+.trends-list h2 { margin: 0 0 3px; font-size: 16px; line-height: 1.45; font-weight: 650; overflow-wrap: anywhere; }
+.trends-list a, .trends-block li a { color: var(--ws-ink); text-decoration: none; }
+.trends-list h2 a:hover, .trends-block a:hover { color: var(--ws-accent); text-decoration: underline; text-underline-offset: 3px; }
+.trends-list p { font-size: 14.5px; line-height: 1.6; }
+.trends-list .trends-abstract, .trends-block li a {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.trends-list .trends-abstract { color: var(--ws-muted); }
+.trends-list li > div { display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--ws-muted); }
+.trends-list li > div > span { margin-right: auto; min-width: 0; }
+.trends .trends-ask { flex: none; min-height: 38px; padding: 0 10px; font-size: 13px; font-weight: 635; color: var(--ws-accent); }
+.trends-ask:hover { text-decoration: underline; text-underline-offset: 3px; }
+.trends .ws-save-paper { display: grid; place-items: center; flex: none; width: 38px; height: 38px; padding: 0; border-radius: 9px; color: var(--ws-muted); }
+.trends .ws-save-paper.is-saved { color: var(--ws-accent); }
+@media (max-width: 860px) {
+  .trends { padding: 16px 17px 32px; }
+  .trends-fields button, .trends .trends-ask { min-height: 44px; }
+  .trends .ws-save-paper { width: 44px; height: 44px; }
+}
+
+/* ── Three papers on the home ──────────────────────────────────────── */
+.trends-block > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.home-shell .trends-block .home-label { margin: 0; }
+.trends-block > div a { display: inline-flex; align-items: center; min-height: 40px; font-size: 13px; font-weight: 600; color: var(--ws-accent); text-decoration: none; }
+.trends-block ul { margin: 0; padding: 0; list-style: none; }
+.trends-block li { padding: 11px 0; border-top: var(--home-line); }
+.trends-block li a { font-size: 14px; line-height: 1.5; font-weight: 600; }
+.trends-block p { margin: 3px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--ws-body); }
+.trends-block small { font-size: 12.5px; color: var(--ws-muted); }
+.research-home-main .trends-block { margin-top: 28px; }
+@media (max-width: 860px) { .trends-block > div a { min-height: 44px; } }
