@@ -665,10 +665,56 @@ def test_a_missed_delete_still_rebuilds_the_profile_it_interrupted(souls, model)
     assert model.profile == 2 and souls.get_profile("alice", "inc-a")
 
 
-def test_the_settings_are_not_exposed_before_the_switch_ships(souls):
+def _switch(client, **body):
+    response = client.put("/api/me/memory/settings", json=body)
+    assert response.headers["cache-control"] == "private, no-store"
+    return response
+
+
+def test_the_learning_switch_reports_its_last_change_and_survives_forgetting(souls):
     from api_server import app
 
-    assert "settings" not in _client().get("/api/me/soul").json()
-    live = TestClient(app)
-    assert live.put("/api/me/memory/settings", json={"auto_learn": False}).status_code == 404
-    assert live.delete("/api/me/memory/sources/c1").status_code == 401  # registered
+    client = _client()
+    assert client.get("/api/me/soul").json()["settings"] == {"auto_learn": True, "updated_at": None}
+    off = _switch(client, auto_learn=False).json()
+    assert set(off) == {"auto_learn", "updated_at"} and off["auto_learn"] is False and off["updated_at"]
+    assert client.get("/api/me/soul").json()["settings"] == off
+    assert client.delete("/api/me/soul").status_code == 200
+    assert client.get("/api/me/soul").json()["settings"] == off
+    count = souls.forget_count("alice")
+    on = _switch(client, auto_learn=True).json()
+    assert on["auto_learn"] is True and on["updated_at"] > off["updated_at"]
+    assert souls.forget_count("alice") == count  # not a forget: a rebuild in progress is kept
+    assert _switch(TestClient(app), auto_learn=False).status_code == 401  # registered in the real app
+
+
+@pytest.mark.parametrize("body", [{}, {"auto_learn": "false"}, {"auto_learn": 0}, {"auto_learn": None},
+                                  {"auto_learn": False, "비밀표식": 1}])
+def test_the_learning_switch_accepts_exactly_one_boolean(souls, body):
+    rejected = _switch(_client(), **body)
+    assert rejected.status_code == 422 and "비밀표식" not in rejected.text and "false" not in rejected.text
+    assert souls.get_settings("alice", "inc-a")["updated_at"] is None
+
+
+def test_the_learning_switch_belongs_to_one_current_account(souls, monkeypatch):
+    import sqlite3
+
+    monkeypatch.setattr(bookmarks, "_get_user_db", lambda: FakeUsers(("alice", "inc-a"), ("bob", "inc-b")))
+    assert _switch(_client(None), auto_learn=False).status_code == 401
+    assert _switch(_client(AuthenticatedPrincipal("gone", "inc-x")), auto_learn=False).status_code == 401
+    assert souls._read("SELECT COUNT(*) FROM memory_settings")[0][0] == 0
+
+    bob = _client(AuthenticatedPrincipal("bob", "inc-b"))
+    bobs = _switch(bob, auto_learn=True).json()
+    assert _switch(_client(), auto_learn=False).status_code == 200
+    assert _client().get("/api/me/soul").json()["settings"]["auto_learn"] is False
+    assert bob.get("/api/me/soul").json()["settings"] == bobs
+    reborn = _client(AuthenticatedPrincipal("alice", "inc-new"))  # signed up again under the same name
+    assert reborn.get("/api/me/soul").json()["settings"] == {"auto_learn": True, "updated_at": None}
+
+    def unavailable():
+        raise sqlite3.OperationalError("locked")
+
+    monkeypatch.setattr(bookmarks, "_get_user_db", unavailable)
+    assert _switch(_client(), auto_learn=True).status_code == 503
+    assert souls.get_settings("alice", "inc-a")["auto_learn"] is False

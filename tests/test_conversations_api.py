@@ -921,6 +921,47 @@ def test_a_turn_teaches_only_while_learning_is_on(env, auto_learn):
     assert bool(env.souls.get_soul("alice", "inc-a")["memories"]) is auto_learn
 
 
+def test_the_learning_switch_decides_what_the_next_turns_teach(env, monkeypatch):
+    from routers import bookmarks, soul
+
+    monkeypatch.setattr(soul, "_get_soul_db", lambda: env.souls)
+    monkeypatch.setattr(bookmarks, "_get_user_db", lambda: _CurrentUsers({("alice", "inc-a")}))
+    alice, app = AuthenticatedPrincipal("alice", "inc-a"), FastAPI()
+    app.include_router(soul.memory_router)
+    app.dependency_overrides[get_authenticated_principal] = lambda: alice
+    settings = TestClient(app)
+
+    def switch(on):
+        assert settings.put("/api/me/memory/settings", json={"auto_learn": on}).json()["auto_learn"] is on
+
+    answer, during = turn_runner.stream_llm, []
+
+    async def meanwhile(messages, emit):
+        if during:
+            switch(during.pop())
+        return await answer(messages, emit)
+
+    monkeypatch.setattr(turn_runner, "stream_llm", meanwhile)
+    with TestClient(env.client.app) as client:
+        conv_id = client.post("/api/conversations", json={"message": "첫 주제 논문 찾아줘"}).json()["id"]
+
+        def turn(query, message=None):
+            """Run one search turn; returns (extraction calls so far, what is remembered)."""
+            env.calls["route"] = json.dumps({"action": "search", "query": query, "lead": "찾아볼게요."})
+            assert _events(client, conv_id, message)[-1]["done"]["intent"] == "search"
+            _until_learned(client, conv_id)
+            return (len(env.calls.get("extract_inputs", [])),
+                    {m["text"] for m in env.souls.get_soul("alice", "inc-a")["memories"]})
+
+        assert turn("첫 주제") == (1, {"첫 주제"})  # the control: on by default
+        switch(False)
+        assert turn("둘째 주제", "둘째 주제 논문 찾아줘") == (1, {"첫 주제"})
+        assert "첫 주제" in turn_runner.build_memory_block(alice, "질문")  # what is stored is still used
+        during.append(True)  # switched on while the answer is written: the question came while off
+        assert turn("셋째 주제", "셋째 주제 논문 찾아줘") == (1, {"첫 주제"}) and not during
+        assert turn("넷째 주제", "넷째 주제 논문 찾아줘") == (2, {"첫 주제", "넷째 주제"})
+
+
 @pytest.mark.parametrize("forget", [True, False])
 def test_forgetting_everything_during_extraction_stays_forgotten(env, monkeypatch, forget):
     complete = turn_runner.create_chat_completion
