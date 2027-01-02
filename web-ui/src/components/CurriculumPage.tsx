@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams, type NavigateOptions } from 'react-router-dom';
 import { useCurriculum } from '../hooks/useCurriculum';
-import CourseCatalogue, { CourseActions } from './curriculum/CourseCatalogue';
+import CourseCatalogue, { CourseActions, SkeletonRows } from './curriculum/CourseCatalogue';
 import CourseOutline from './curriculum/CourseOutline';
 import CurriculumDetailPanel from './curriculum/CurriculumDetailPanel';
 import GenerateDialog, { type GenerateOptions } from './curriculum/GenerateDialog';
@@ -168,10 +168,14 @@ export default function CurriculumPage() {
             <button type="button" onClick={() => handleSelectCourse(wantedCourse)}>다시 시도</button>
           </div>
         ) : !course ? (
-          <p className="curriculum-message" role="status">코스 불러오는 중…</p>
+          <div className="curriculum-course">
+            <p className="curriculum-sr-only" role="status">코스 불러오는 중…</p>
+            <div className="curriculum-outline"><SkeletonRows count={6} /></div>
+            <div className="curriculum-main"><SkeletonRows count={4} /></div>
+          </div>
         ) : (
           <div className="curriculum-course" ref={scroller} data-paper={cur.selectedPaper ? 'open' : undefined}>
-            <CourseOutline course={course} selectedModuleId={selectedModuleId} progress={cur.progressStats}
+            <CourseOutline course={course} summary={summary} selectedModuleId={selectedModuleId} progress={cur.progressStats}
               getModuleProgress={cur.getModuleProgress} onSelectModule={onSelectModule} />
             <ModuleView
               module={cur.selectedModule}

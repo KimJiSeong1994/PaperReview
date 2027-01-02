@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Link, MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import CurriculumPage from '../components/CurriculumPage';
 import GenerateDialog from '../components/curriculum/GenerateDialog';
@@ -20,6 +20,8 @@ const cur = {
 };
 const useCurriculum = vi.hoisted(() => vi.fn());
 vi.mock('../hooks/useCurriculum', () => ({ useCurriculum }));
+const api = vi.hoisted(() => ({ fetchCurriculumDetail: vi.fn(), fetchCurriculumProgress: vi.fn() }));
+vi.mock('../api/client', async () => ({ ...await vi.importActual<typeof import('../api/client')>('../api/client'), ...api }));
 vi.mock('../components/home/HomeSidebar', () => ({ default: () => null }));
 vi.mock('../components/curriculum/ModuleView', () => ({
   default: ({ onSelectPaper, onReadPaper }: { onSelectPaper: (id: string) => void; onReadPaper: (paper: { id: string; title: string; authors: string[] }) => void }) => (
@@ -54,6 +56,8 @@ function Back() {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  api.fetchCurriculumDetail.mockRejectedValue(new Error('offline'));
+  api.fetchCurriculumProgress.mockRejectedValue(new Error('offline'));
   const stored = new Map<string, string>();
   vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) });
   // Like the hook: the address decides, and without a module the first one is open.
@@ -234,15 +238,109 @@ describe('CurriculumPage', () => {
     open.mockRestore();
   });
 
-  it('shows how far the reader got on the cards', () => {
+  it('shows how far the reader got on the rows', () => {
     localStorage.setItem('username', 'reader');
     localStorage.setItem('curriculum.location.reader', 'new');
     cur.myCourses = [summary('half', { read_count: 2 }), summary('done', { read_count: 9 }), summary('new', { read_count: 0 })];
     render(tree('/curriculum'));
-    expect(screen.getByRole('link', { name: /^half/ })).toHaveTextContent('2/3편 읽음');
-    expect(screen.getByRole('link', { name: /^done/ })).toHaveTextContent('모두 읽음');
-    expect(screen.getByRole('link', { name: /^new/ })).not.toHaveTextContent('읽음');
+    const row = (name: string) => screen.getByRole('link', { name }).closest('li');
+    expect(row('half')).toHaveTextContent('2/3편 읽음');
+    expect(row('done')).toHaveTextContent('모두 읽음');
+    expect(row('new')).not.toHaveTextContent('읽음');
     expect(screen.getByRole('link', { name: '이어서 학습 · new' })).toBeInTheDocument();
+  });
+
+  it('says where a course comes from and what its weeks cover', () => {
+    cur.presetCourses = [summary('pre', { is_preset: true, university: 'Stanford', instructor: 'Ng', module_titles: ['Basics', 'Kernels'] })];
+    cur.myCourses = [summary('copy', { forked_from: 'pre', has_share: true }), summary('own')];
+    render(tree('/curriculum'));
+    const row = (name: string) => screen.getByRole('link', { name }).closest('li')!;
+    expect(row('pre')).toHaveTextContent('Stanford · Ng');
+    const weeks = within(within(row('pre')).getByRole('list', { name: '주차 구성' })).getAllByRole('listitem');
+    expect(weeks.map(week => week.textContent)).toEqual(['1 Basics', ' → 2 Kernels']);
+    expect(row('copy')).toHaveTextContent('복사한 코스공유 중');
+    expect(row('own')).toHaveTextContent('직접 만든 코스');
+    expect(row('own')).not.toHaveTextContent('공유 중');
+    expect(within(row('own')).queryByRole('list')).toBeNull(); // an older server sends no weeks
+  });
+
+  it('filters both lists by state and by words, and can show all again', () => {
+    cur.myCourses = [summary('half', { read_count: 2 })];
+    cur.presetCourses = [summary('fresh', { is_preset: true, description: 'Graph networks', read_count: 0 }), summary('other', { is_preset: true, read_count: 0 })];
+    render(tree('/curriculum'));
+    const rows = () => screen.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent);
+    const states = within(screen.getByRole('group', { name: '학습 상태' }));
+    expect(states.getAllByRole('button').map(chip => chip.textContent)).toEqual(['전체 3', '학습 중 1', '시작 전 2']);
+    expect(states.getByRole('button', { name: '전체 3' })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(states.getByRole('button', { name: '시작 전 2' }));
+    expect(states.getByRole('button', { name: '시작 전 2' })).toHaveAttribute('aria-pressed', 'true');
+    expect(rows()).toEqual(['fresh', 'other']);
+    expect(screen.queryByRole('region', { name: '내 커리큘럼' })).toBeNull();
+    fireEvent.change(screen.getByRole('searchbox', { name: '코스에서 찾기' }), { target: { value: 'graph' } });
+    expect(rows()).toEqual(['fresh']);
+
+    fireEvent.click(states.getByRole('button', { name: '학습 중 1' }));
+    expect(screen.queryByRole('heading', { level: 3 })).toBeNull();
+    expect(screen.getAllByRole('status').map(status => status.textContent)).toContain('맞는 코스가 없습니다.');
+    fireEvent.click(screen.getByRole('button', { name: '전체 보기' }));
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+    expect(rows()).toEqual(['half', 'fresh', 'other']);
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+    expect(screen.getByTestId('probe').textContent).toBe('/curriculum');
+  });
+
+  it('names the next unread paper in the resume panel and links straight to it', async () => {
+    localStorage.setItem('username', 'reader');
+    localStorage.setItem('curriculum.location.reader', 'half');
+    cur.myCourses = [summary('half', { read_count: 1 })];
+    const week = (id: string, number: number, papers: string[]) => ({ id, week: number, topics: [{ papers: papers.map(paper => ({ id: paper, title: `Title ${paper}` })) }] });
+    api.fetchCurriculumDetail.mockResolvedValue({ modules: [week('m1', 1, ['p1']), week('m2', 2, ['p2', 'p3'])] });
+    api.fetchCurriculumProgress.mockResolvedValue({ read_papers: ['p1'] });
+    const first = render(tree('/curriculum'));
+    const resume = screen.getByRole('link', { name: '이어서 학습 · half' });
+    expect(resume).toHaveAttribute('href', '/curriculum?course=half');
+    expect(await screen.findByText('다음 논문 · 2주차 · Title p2')).toBeInTheDocument();
+    expect(resume).toHaveAttribute('href', '/curriculum?course=half&module=m2&paper=p2');
+    const signal: AbortSignal = api.fetchCurriculumDetail.mock.calls[0][1];
+    first.unmount();
+    expect(signal.aborted).toBe(true);
+
+    // The list can lag behind: once every paper turns out read, there is nothing to resume.
+    api.fetchCurriculumProgress.mockResolvedValue({ read_papers: ['p1', 'p2', 'p3'] });
+    render(tree('/curriculum'));
+    await waitFor(() => expect(screen.queryByRole('link', { name: /이어서 학습/ })).toBeNull());
+  });
+
+  it('does not call a course unstarted when the server sent no count', () => {
+    cur.myCourses = [summary('mine')];
+    render(tree('/curriculum'));
+    const row = screen.getByRole('link', { name: 'mine' }).closest('li')!;
+    expect(row).toHaveTextContent('열기');
+    expect(row).not.toHaveTextContent(/시작 전|시작하기/);
+    expect(screen.queryByRole('group', { name: '학습 상태' })).toBeNull();
+    expect(screen.getByRole('searchbox', { name: '코스에서 찾기' })).toBeInTheDocument();
+  });
+
+  it('still leads to the course when the next step cannot be loaded', async () => {
+    localStorage.setItem('username', 'reader');
+    localStorage.setItem('curriculum.location.reader', 'half');
+    cur.myCourses = [summary('half', { read_count: 1 })];
+    render(tree('/curriculum'));
+    await act(async () => {});
+    expect(api.fetchCurriculumDetail).toHaveBeenCalled();
+    expect(screen.getByRole('link', { name: '이어서 학습 · half' })).toHaveAttribute('href', '/curriculum?course=half');
+    expect(screen.queryByText(/다음 논문/)).toBeNull();
+  });
+
+  it('does not offer to resume a finished course', () => {
+    localStorage.setItem('username', 'reader');
+    localStorage.setItem('curriculum.location.reader', 'done');
+    cur.myCourses = [summary('done', { read_count: 3 })];
+    render(tree('/curriculum'));
+    expect(screen.getByRole('link', { name: 'done' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /이어서 학습/ })).toBeNull();
+    expect(api.fetchCurriculumDetail).not.toHaveBeenCalled();
   });
 
   it('offers to resume only a course where a paper was opened', () => {

@@ -1,5 +1,6 @@
-"""GET /api/curricula reports the signed-in reader's per-course ``read_count``."""
+"""GET /api/curricula reports each course's weeks and the signed-in reader's ``read_count``."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -66,3 +67,49 @@ async def test_list_survives_a_progress_file_of_the_wrong_shape(
         courses = await _listing(client, auth_headers)
         assert {"cs224w", "cs224n"} <= courses.keys()
         assert all("read_count" not in c for c in courses.values())
+
+
+@pytest.mark.asyncio
+async def test_list_names_the_weeks_and_survives_unreadable_courses(client, tmp_path, monkeypatch):
+    titles = (await _listing(client))["cs224n"]["module_titles"]
+    assert len(titles) == 7
+    assert titles[0] == "Word Vectors and Word Senses"
+    assert titles[-1] == "Instruction Tuning and RLHF"
+
+    def write(name: str, data) -> None:
+        (tmp_path / f"{name}.json").write_text(json.dumps(data), encoding="utf-8")
+
+    monkeypatch.setattr(curriculum, "CURRICULA_DIR", tmp_path)
+    monkeypatch.setattr(curriculum, "USER_INDEX_FILE", tmp_path / "user_index.json")
+    ids = ("good", "missing", "broken", "shapeless")
+    write("index", {"curricula": [{"id": name, "is_preset": True} for name in ids]})
+    write("good", {"modules": [{"week": 1, "title": "first"}, {"week": 2, "title": "second"}]})
+    (tmp_path / "broken.json").write_text("{", encoding="utf-8")
+    write("shapeless", {"modules": None})
+
+    courses = await _listing(client)
+    assert courses["good"]["module_titles"] == ["first", "second"]
+    assert all("module_titles" not in courses[name] for name in ids[1:])
+
+
+@pytest.mark.asyncio
+async def test_list_keeps_other_users_weeks_private_and_names_untitled_weeks(
+    client, tmp_path, monkeypatch
+):
+    def write(name: str, data) -> None:
+        (tmp_path / f"{name}.json").write_text(json.dumps(data), encoding="utf-8")
+
+    monkeypatch.setattr(curriculum, "CURRICULA_DIR", tmp_path)
+    monkeypatch.setattr(curriculum, "USER_INDEX_FILE", tmp_path / "user_index.json")
+    write(
+        "index",
+        {"curricula": [{"id": "preset", "is_preset": True}, {"id": "theirs", "owner": "other"}]},
+    )
+    write("preset", {"modules": [{"title": "first"}, {}, {"title": ""}]})
+    write("theirs", {"modules": [{"title": "private"}]})
+
+    res = await client.get("/api/curricula", params={"owner": "other"})
+    assert res.status_code == 200
+    courses = {c["id"]: c for c in res.json()["curricula"]}
+    assert "module_titles" not in courses["theirs"]
+    assert courses["preset"]["module_titles"] == ["first", "2주차", "3주차"]

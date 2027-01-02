@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import CourseOutline from '../components/curriculum/CourseOutline';
 import CurriculumDetailPanel from '../components/curriculum/CurriculumDetailPanel';
 import ModuleView from '../components/curriculum/ModuleView';
-import type { CurriculumModule } from '../components/curriculum/types';
+import type { CurriculumCourse, CurriculumModule } from '../components/curriculum/types';
 
 const module: CurriculumModule = {
   id: 'm1', week: 1, title: 'Attention', description: 'Week one',
@@ -44,6 +45,25 @@ describe('ModuleView paper card', () => {
     expect(props.onReadPaper).toHaveBeenCalledExactlyOnceWith(second);
   });
 
+  it('numbers the unread papers and moves the next-paper cue along as they are read', () => {
+    const [topic] = module.topics;
+    const papers = ['p1', 'p2', 'p3'].map(id => ({ ...topic.papers[0], id, title: id }));
+    const reading = (...read: string[]) => (
+      <ModuleView {...props} module={{ ...module, topics: [{ ...topic, papers: papers.slice(0, 2) }, { ...topic, id: 't2', papers: papers.slice(2) }] }}
+        readPapers={new Set(read)} getModuleProgress={() => ({ read: read.length, total: 3 })} />
+    );
+    const next = () => screen.getByText('다음 읽을 논문').closest('[role="button"]');
+    const { rerender } = render(reading());
+    expect(screen.getAllByRole('checkbox').map(mark => mark.textContent)).toEqual(['1', '2', '3']);
+    expect(next()).toHaveAccessibleName('p1 열기');
+    expect(next()).toHaveAccessibleDescription(/다음 읽을 논문/);
+    rerender(reading('p1', 'p2'));
+    expect(screen.getAllByRole('checkbox').map(mark => mark.textContent)).toEqual(['', '', '3']);
+    expect(next()).toHaveAccessibleName('p3 열기');
+    rerender(reading('p1', 'p2', 'p3'));
+    expect(screen.queryByText('다음 읽을 논문')).toBeNull();
+  });
+
   it('asks before analysing a whole module', () => {
     const onDeepReviewModule = vi.fn();
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
@@ -58,7 +78,29 @@ describe('ModuleView paper card', () => {
 
   it('starts the meta line with the category', () => {
     render(<ModuleView {...props} />);
-    expect(screen.getByText('필수').closest('.curriculum-paper-meta')).toHaveTextContent('필수 · Vaswani · 2017 · NeurIPS');
+    expect(screen.getByText('필수').closest('.curriculum-paper-meta')).toHaveTextContent('필수 다음 읽을 논문 Vaswani · 2017 · NeurIPS');
+  });
+});
+
+describe('CourseOutline', () => {
+  it('draws finished, partly read and empty weeks, and names an own course as such', () => {
+    const modules = [1, 2, 3].map(week => ({ ...module, id: `m${week}`, week }));
+    const course: CurriculumCourse = {
+      id: 'c', name: 'Mine', university: 'Custom Curriculum', instructor: 'AI Generated', difficulty: 'beginner',
+      prerequisites: [], description: '', url: '', total_papers: 3, total_modules: 3, modules,
+    };
+    const weeks: Record<string, { read: number; total: number }> = {
+      m1: { read: 2, total: 2 }, m2: { read: 1, total: 2 }, m3: { read: 0, total: 0 },
+    };
+    const { container } = render(<CourseOutline course={course} summary={course} selectedModuleId="m1"
+      progress={{ read: 3, total: 4, percent: 75, required: { read: 3, total: 4 } }}
+      getModuleProgress={id => weeks[id]} onSelectModule={vi.fn()} />);
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    const styles = [...container.querySelectorAll('[style]')].map(element => element.getAttribute('style'));
+    expect(styles).toHaveLength(3);
+    expect(styles.join()).not.toContain('NaN');
+    expect(screen.getByText('직접 만든 코스')).toBeInTheDocument();
+    expect(screen.queryByText(/Custom Curriculum/)).toBeNull();
   });
 });
 

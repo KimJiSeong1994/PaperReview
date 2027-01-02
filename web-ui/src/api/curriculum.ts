@@ -18,14 +18,14 @@ export const fetchCurricula = async (): Promise<CurriculumListResponse> => {
   return response.data;
 };
 
-export const fetchCurriculumDetail = async (id: string): Promise<import('../components/curriculum/types').CurriculumCourse> => {
-  const response = await api.get(`/api/curricula/${id}`);
+export const fetchCurriculumDetail = async (id: string, signal?: AbortSignal): Promise<import('../components/curriculum/types').CurriculumCourse> => {
+  const response = await api.get(`/api/curricula/${id}`, { signal });
   return response.data;
 };
 
-export const fetchCurriculumProgress = async (id: string): Promise<CurriculumProgressResponse> => {
+export const fetchCurriculumProgress = async (id: string, signal?: AbortSignal): Promise<CurriculumProgressResponse> => {
   // The course waits for its read marks, so a stuck request must give up soon.
-  const response = await api.get<CurriculumProgressResponse>(`/api/curricula/${id}/progress`, { timeout: 5000 });
+  const response = await api.get<CurriculumProgressResponse>(`/api/curricula/${id}/progress`, { timeout: 5000, signal });
   return response.data;
 };
 

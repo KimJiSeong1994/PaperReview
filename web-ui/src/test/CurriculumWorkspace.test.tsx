@@ -82,10 +82,24 @@ describe('curriculum workspace', () => {
     expect(screen.getByRole('heading', { name: '연구 2' }).closest('.curriculum-course')).toHaveAttribute('data-paper', 'open');
     first.unmount();
     const again = workspace();
-    fireEvent.click(await screen.findByRole('link', { name: '이어서 학습 · 그래프 연구' }));
+    // The resume panel leads to the first unread paper; the course's own row to where the reader left it.
+    await waitFor(() => expect(screen.getByRole('link', { name: '이어서 학습 · 그래프 연구' }))
+      .toHaveAttribute('href', '/curriculum?course=course-ID&module=m1&paper=p1'));
+    fireEvent.click(screen.getByRole('link', { name: '그래프 연구' }));
     await screen.findByRole('heading', { name: '연구 2' });
     await waitFor(() => expect(screen.getByTestId('position')).toHaveTextContent('/curriculum?course=course-ID&module=m2&paper=p2'));
     again.unmount();
+    const resumed = workspace();
+    const resume = await screen.findByRole('link', { name: '이어서 학습 · 그래프 연구' });
+    await waitFor(() => expect(resume).toHaveAttribute('href', '/curriculum?course=course-ID&module=m1&paper=p1'));
+    fireEvent.click(resume);
+    await screen.findByRole('heading', { name: '연구 1' });
+    expect(screen.getByTestId('position').textContent).toBe('/curriculum?course=course-ID&module=m1&paper=p1');
+    fireEvent.click(screen.getByRole('button', { name: /닫기/ }));
+    await waitFor(() => expect(screen.getByTestId('position').textContent).toBe('/curriculum?course=course-ID&module=m1'));
+    expect(screen.getByRole('heading', { name: '수업 1' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '연구 1' })).toBeNull();
+    resumed.unmount();
     const explicit = workspace('/curriculum?course=course-ID&module=m1&paper=p2');
     await screen.findByRole('heading', { name: '수업 1' });
     expect(screen.queryByRole('heading', { name: '연구 2' })).toBeNull();
