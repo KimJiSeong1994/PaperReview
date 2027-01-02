@@ -1,10 +1,11 @@
 """Personal soul endpoints (USER.md profile + memories).
 
-  GET    /api/me/soul                  profile, memories and rendered markdown
+  GET    /api/me/soul                  profile, memories, rendered markdown and settings
   PUT    /api/me/soul                  replace the USER.md profile
   DELETE /api/me/soul/memories/{id}    forget one memory
   DELETE /api/me/soul                  forget everything
   DELETE /api/me/memory/sources/{id}   forget what one conversation taught; the conversation stays
+  PUT    /api/me/memory/settings       turn automatic learning on or off
   GET    /api/me/research-profile      derived research profile card (no UI; recommendations/newsletter)
 """
 
@@ -13,7 +14,7 @@ from typing import Any, Dict, List
 
 from fastapi import APIRouter, BackgroundTasks, Depends
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from src.storage.soul_db import MAX_USER_MD, render_markdown
 from .bookmarks import _account_guard
@@ -37,6 +38,11 @@ class UserMdRequest(BaseModel):
     user_md: str = Field(max_length=MAX_USER_MD)
 
 
+class MemorySettingsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    auto_learn: StrictBool
+
+
 def _source_titles(principal: AuthenticatedPrincipal, memories: List[Dict[str, Any]]) -> Dict[str, str]:
     """Titles of the caller's conversations the memories came from; {} when they cannot be read."""
     ids = list({m["source_conversation_id"] for m in memories if m["source_conversation_id"]})
@@ -49,8 +55,9 @@ def _source_titles(principal: AuthenticatedPrincipal, memories: List[Dict[str, A
 
 @router.get("")
 async def get_soul(principal: AuthenticatedPrincipal = Depends(get_authenticated_principal)):
-    """Return the caller's profile, memories and the rendered USER.md/MEMORY.md text."""
-    soul = _get_soul_db().get_soul(principal.username, principal.account_incarnation)
+    """Return the caller's profile, memories, the rendered USER.md/MEMORY.md text and the memory settings."""
+    db = _get_soul_db()
+    soul = db.get_soul(principal.username, principal.account_incarnation)
     titles = _source_titles(principal, soul["memories"])
     return {
         "user_md": soul["user_md"],
@@ -60,6 +67,7 @@ async def get_soul(principal: AuthenticatedPrincipal = Depends(get_authenticated
             for m in soul["memories"]
         ],
         "markdown": render_markdown(soul),
+        "settings": db.get_settings(principal.username, principal.account_incarnation),
     }
 
 
@@ -98,6 +106,15 @@ async def delete_memory(
 async def clear_soul(principal: AuthenticatedPrincipal = Depends(get_authenticated_principal)):
     """Forget the caller's profile and all memories."""
     return {"deleted": _get_soul_db().clear(principal.username, principal.account_incarnation)}
+
+
+@memory_router.put("/settings")
+async def put_memory_settings(
+    body: MemorySettingsRequest, principal: AuthenticatedPrincipal = Depends(get_authenticated_principal),
+):
+    """Turn automatic learning on or off; existing memories stay and are still used."""
+    with _account_guard(principal):
+        return _get_soul_db().update_settings(principal.username, principal.account_incarnation, body.auto_learn)
 
 
 @memory_router.delete("/sources/{source}")

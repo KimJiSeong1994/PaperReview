@@ -11,10 +11,17 @@ export interface Memory {
   source_title?: string | null;
 }
 
+export interface Settings {
+  auto_learn: boolean;
+  updated_at: string | null;
+}
+
 export interface Soul {
   user_md: string;
   memories: Memory[];
   markdown: string;
+  /** Absent from a server without the switch. */
+  settings?: Settings;
 }
 
 export const fetchSoul = async (): Promise<Soul> => (await api.get<Soul>('/api/me/soul')).data;
@@ -22,6 +29,9 @@ export const fetchSoul = async (): Promise<Soul> => (await api.get<Soul>('/api/m
 /** Returns the text as stored: the server strips `<` and `>`. */
 export const saveUserMd = async (user_md: string): Promise<string> =>
   (await api.put<{ user_md: string }>('/api/me/soul', { user_md })).data.user_md;
+
+export const saveSettings = async (auto_learn: boolean): Promise<Settings> =>
+  (await api.put<Settings>('/api/me/memory/settings', { auto_learn })).data;
 
 export const forgetMemory = async (id: string): Promise<void> => {
   await api.delete(`/api/me/soul/memories/${encodeURIComponent(id)}`);

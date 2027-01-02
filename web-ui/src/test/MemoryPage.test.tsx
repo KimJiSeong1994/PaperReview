@@ -3,14 +3,14 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import MemoryPage from '../components/MemoryPage';
 import {
-  fetchSoul, forgetAllMemories, forgetConversationMemories, forgetMemory, saveUserMd,
+  fetchSoul, forgetAllMemories, forgetConversationMemories, forgetMemory, saveSettings, saveUserMd,
   type Memory, type Soul,
 } from '../api/memory';
 
 vi.mock('../components/home/HomeSidebar', () => ({ default: () => null }));
 vi.mock('../api/memory', () => ({
   fetchSoul: vi.fn(), saveUserMd: vi.fn(), forgetMemory: vi.fn(),
-  forgetConversationMemories: vi.fn(), forgetAllMemories: vi.fn(),
+  forgetConversationMemories: vi.fn(), forgetAllMemories: vi.fn(), saveSettings: vi.fn(),
 }));
 
 const memory = (id: string, more: Partial<Memory> = {}): Memory => ({
@@ -40,6 +40,7 @@ const deleteRow = (text: string) => fireEvent.click(within(row(text)).getByRole(
 beforeEach(() => {
   vi.mocked(fetchSoul).mockReset().mockResolvedValue(soul);
   vi.mocked(saveUserMd).mockReset();
+  vi.mocked(saveSettings).mockReset();
   vi.mocked(forgetMemory).mockReset().mockResolvedValue();
   vi.mocked(forgetConversationMemories).mockReset().mockResolvedValue();
   vi.mocked(forgetAllMemories).mockReset().mockResolvedValue();
@@ -229,4 +230,99 @@ it('downloads the markdown of the response as a text file', async () => {
   });
   expect(content).toBe(soul.markdown);
   expect(blobs[0].type).toBe('text/plain;charset=utf-8');
+});
+
+const withSettings = (auto_learn: boolean, updated_at: string | null = null, more: Partial<Soul> = {}): Soul =>
+  ({ ...soul, settings: { auto_learn, updated_at }, ...more });
+const learning = () => screen.getByRole('checkbox', { name: '자동 학습' });
+
+it.each([true, false])('reflects the server value of the switch (%s)', async value => {
+  vi.mocked(fetchSoul).mockResolvedValue(withSettings(value));
+  open();
+  await loaded();
+  expect(learning()).toHaveProperty('checked', value);
+  expect(learning()).toHaveAccessibleDescription(/끄면 대화에서 새로 기억하지 않아요\./);
+  expect(screen.queryByText(/마지막 변경/)).toBeNull();
+});
+
+it('saves only auto_learn, locks the switch meanwhile, then shows when it changed', async () => {
+  vi.mocked(fetchSoul).mockResolvedValue(withSettings(true));
+  let finish!: (settings: { auto_learn: boolean; updated_at: string }) => void;
+  vi.mocked(saveSettings).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  open();
+  await loaded();
+  fireEvent.click(learning());
+  expect(saveSettings).toHaveBeenCalledExactlyOnceWith(false);
+  expect(learning()).toBeDisabled();
+  expect(learning()).not.toBeChecked();
+  const updated_at = '2026-12-03T09:00:00+00:00';
+  finish({ auto_learn: false, updated_at });
+  await waitFor(() => expect(learning()).toBeEnabled());
+  expect(learning()).not.toBeChecked();
+  expect(screen.getByText('저장했어요.')).toHaveAttribute('role', 'status');
+  expect(screen.getByText(/마지막 변경/).querySelector('time'))
+    .toHaveAttribute('title', new Date(updated_at).toLocaleString('ko-KR'));
+});
+
+const failToggle = async () => {
+  vi.mocked(saveSettings).mockRejectedValue(new Error('lost'));
+  open();
+  await loaded();
+  fireEvent.click(learning());
+  await waitFor(() => expect(learning()).toBeEnabled());
+  expect(screen.getByRole('alert')).toHaveTextContent('저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
+  expect(screen.queryByText('저장했어요.')).toBeNull();
+};
+
+it('shows what the server has after a failed save', async () => {
+  // The response was lost, but the server did apply the change.
+  vi.mocked(fetchSoul).mockResolvedValueOnce(withSettings(true)).mockResolvedValue(withSettings(false));
+  await failToggle();
+  expect(learning()).not.toBeChecked();
+});
+
+it('puts the switch back and keeps the page when the re-read fails too', async () => {
+  vi.mocked(fetchSoul).mockResolvedValueOnce(withSettings(true)).mockRejectedValue(new Error('offline'));
+  await failToggle();
+  expect(fetchSoul).toHaveBeenCalledTimes(2);
+  expect(learning()).toBeChecked();
+  expect(screen.getByText('기억 a')).toBeVisible();
+  expect(screen.queryByText('기억을 불러오지 못했어요.')).toBeNull();
+});
+
+it('locks the switch while USER.md saves', async () => {
+  vi.mocked(fetchSoul).mockResolvedValue(withSettings(true));
+  vi.mocked(saveUserMd).mockReturnValue(new Promise(() => {}));
+  open();
+  await loaded();
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '새 글' } });
+  fireEvent.click(screen.getByRole('button', { name: '저장' }));
+  expect(learning()).toBeDisabled();
+});
+
+it('locks saving and every delete while the switch saves', async () => {
+  vi.mocked(fetchSoul).mockResolvedValue(withSettings(true));
+  vi.mocked(saveSettings).mockReturnValue(new Promise(() => {}));
+  open();
+  await loaded();
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '새 글' } });
+  fireEvent.click(learning());
+  for (const name of ['저장', '지우기', '이 대화에서 기억한 것 지우기', '전부 잊기']) {
+    for (const button of screen.getAllByRole('button', { name })) expect(button).toBeDisabled();
+  }
+});
+
+it('says that learning is off when the list is empty', async () => {
+  vi.mocked(fetchSoul).mockResolvedValue(withSettings(false, null, { memories: [] }));
+  open();
+  expect(await screen.findByText('기억한 것이 없어요. 자동 학습이 꺼져 있어요.')).toBeVisible();
+  expect(screen.queryByText(/아직 기억한 것이 없어요/)).toBeNull();
+});
+
+it('says that settings stay when there are settings', async () => {
+  vi.mocked(fetchSoul).mockResolvedValue(withSettings(true));
+  open();
+  await loaded();
+  fireEvent.click(screen.getByRole('button', { name: '전부 잊기' }));
+  expect(within(dialog()).getByText('내 소개와 기억 6건을 모두 지울까요? 대화와 설정은 그대로 남아요.')).toBeInTheDocument();
 });

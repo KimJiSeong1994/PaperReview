@@ -11,6 +11,8 @@
 .memory-notice { color: var(--ws-jade); }
 .memory-notice:empty { margin: 0; }
 .memory-body [role=alert] { color: var(--ws-amber); }
+.memory-switch { display: flex; align-items: center; gap: 10px; width: fit-content; min-height: 44px; font-weight: 600; color: var(--ws-ink); cursor: pointer; }
+.memory-switch input { width: 20px; height: 20px; margin: 0; accent-color: var(--ws-brand); }
 .memory-body textarea {
   box-sizing: border-box;
   width: 100%;
