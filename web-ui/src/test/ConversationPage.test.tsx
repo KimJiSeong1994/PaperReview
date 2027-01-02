@@ -58,7 +58,6 @@ vi.mock('../components/mypage/PaperViewerPanel', () => ({
   ),
 }));
 vi.mock('../api/me', () => ({ fetchMyReviewSessions: vi.fn().mockResolvedValue({ sessions: [], total: 0 }) }));
-vi.mock('../api/curriculum', () => ({ fetchCurricula: vi.fn().mockResolvedValue({ curricula: [] }) }));
 
 const papers: Paper[] = [
   { doc_id: 'd1', result_key: 'k1', title: 'GraphRAG Survey', authors: [], year: 2025, source: 'arxiv' },

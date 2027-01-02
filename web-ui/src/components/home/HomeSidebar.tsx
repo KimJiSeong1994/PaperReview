@@ -5,10 +5,8 @@ import ThemeToggle from '../ThemeToggle';
 import { useTheme } from '../../theme';
 import { useAuth } from '../../contexts/AuthContext';
 import { fetchMyConversations } from '../../api/conversations';
-import { fetchCurricula } from '../../api/curriculum';
 import { fetchMyReviewSessions, type ReviewSessionSummary } from '../../api/me';
 import type { ConversationSummary } from '../../types';
-import type { CurriculumSummary } from '../curriculum/types';
 import { Icon, Row, type IconName } from './HomeRow';
 import { relativeLabel } from './homeTime';
 import { projectScope } from './useProjects';
@@ -36,8 +34,6 @@ interface HomeSidebarProps {
   historyStatus?: HistoryStatus;
   onRetryHistory?: () => void;
   sampleLinks?: ReactNode;
-  /** The curriculum page changes these itself; given here, the list follows a copy or a deletion. */
-  ownCourses?: CurriculumSummary[];
 }
 
 interface HistoryItem {
@@ -52,8 +48,7 @@ interface HistoryItem {
   onClick?: () => void;
 }
 
-const RECENT_LIMIT = 6;
-const COURSE_LIMIT = 4;
+const RECENT_LIMIT = 4;
 const FOLD_KEY = 'jh.sidebarFolded';
 const REVIEW_STATUS_LABEL: Record<string, string> = {
   analyzing: '진행 중',
@@ -78,9 +73,10 @@ function readFolded(): boolean {
 }
 
 /**
- * Navigation shared by every signed-in page: where to go stays put at the top,
- * the latest few conversations and reviews follow, the account closes it.
- * The full history lives in 내 연구. Below 860px it is a drawer behind 메뉴 열기.
+ * Navigation shared by every signed-in page. Only the three workplaces are listed:
+ * saved papers and the history (of the chosen project, if any) are tabs of 내 연구, own courses are on 커리큘럼,
+ * and everything occasional (blog, introduction, settings) is in the account menu.
+ * Below 860px it is a drawer behind 메뉴 열기.
  */
 function HomeSidebar({
   onNew,
@@ -93,7 +89,6 @@ function HomeSidebar({
   historyStatus,
   onRetryHistory,
   sampleLinks,
-  ownCourses,
 }: HomeSidebarProps) {
   const { isAuthenticated, userRole, setShowLoginModal, logout } = useAuth();
   const { theme, toggle: toggleTheme } = useTheme();
@@ -114,9 +109,6 @@ function HomeSidebar({
   const [attempt, setAttempt] = useState(0);
   const status = historyStatus ?? fetchStatus;
   const retryHistory = onRetryHistory ?? (() => { setFetchStatus('loading'); setAttempt(n => n + 1); });
-  const [fetchedCourses, setCourses] = useState<CurriculumSummary[] | 'error'>();
-  const courses = ownCourses ?? fetchedCourses;
-  const [coursesOpen, setCoursesOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [recentSearches] = useState(readRecentSearches);
@@ -144,17 +136,6 @@ function HomeSidebar({
     });
     return () => controller.abort();
   }, [isAuthenticated, fetchSessions, fetchThreads, attempt]);
-
-  const fetchCourses = coursesOpen && isAuthenticated && courses === undefined;
-  useEffect(() => {
-    if (!fetchCourses) return undefined;
-    let active = true;
-    // Preset courses belong to everyone; the sidebar lists only the user's own.
-    fetchCurricula()
-      .then(response => { if (active) setCourses((response.curricula ?? []).filter(course => !course.is_preset)); })
-      .catch(() => { if (active) setCourses('error'); });
-    return () => { active = false; };
-  }, [fetchCourses]);
 
   const toggleFold = () => {
     setFolded(!folded);
@@ -243,7 +224,6 @@ function HomeSidebar({
   }, [activeConversationId, activeConversationTitle, conversations, onAsk, recentSearches, reviewSessions, sampleLinks, status]);
 
   const leave = () => setDrawerOpen(false);
-  const courseList = Array.isArray(courses) ? courses : [];
 
   return (
     <>
@@ -287,39 +267,13 @@ function HomeSidebar({
           </Link>
           {isAuthenticated && <>
             <Link to="/mypage?library=history" state={scope}
-              aria-current={library && library !== 'saved' && library !== 'lab' ? 'page' : undefined} onClick={leave}>
+              aria-current={library && library !== 'lab' ? 'page' : undefined} onClick={leave}>
               <Icon name="library" />내 연구
               {running > 0 && <span className="home-row-status is-processing">리뷰 {running}건 진행 중</span>}
             </Link>
-            <Link to="/mypage?library=saved" state={scope} aria-current={library === 'saved' ? 'page' : undefined} onClick={leave}>
-              <Icon name="bookmark" />저장한 논문
+            <Link to="/curriculum" aria-current={pathname.startsWith('/curriculum') ? 'page' : undefined} onClick={leave}>
+              <Icon name="course" />커리큘럼
             </Link>
-            <div className="ws-link-pair">
-              <Link to="/curriculum" aria-current={pathname.startsWith('/curriculum') ? 'page' : undefined} onClick={leave}>
-                <Icon name="course" />커리큘럼
-              </Link>
-              <button type="button" aria-label="내 강좌" aria-expanded={coursesOpen} aria-controls="home-courses"
-                onClick={() => {
-                  setCoursesOpen(!coursesOpen);
-                  if (fetchedCourses === 'error') setCourses(undefined); // opening again retries
-                }}><Icon name="chevron" /></button>
-            </div>
-            <div id="home-courses" hidden={!coursesOpen}>
-              {courseList.length > 0 ? (
-                <ul className="home-list">
-                  {courseList.slice(0, COURSE_LIMIT).map(course => (
-                    <Row key={course.id} label={course.name} meta={`커리큘럼 · ${course.total_papers}편`}
-                      to={`/curriculum?course=${encodeURIComponent(course.id)}`} onClick={leave} arrow={false} />
-                  ))}
-                  {courseList.length > COURSE_LIMIT && (
-                    <Row label={`내 강좌 ${courseList.length}개 모두 보기`} to="/curriculum" onClick={leave} arrow={false} />
-                  )}
-                </ul>
-              ) : (
-                <p className="home-empty" role="status">{courses === 'error' ? '강좌를 불러오지 못했어요. 닫았다가 다시 열어 주세요.'
-                  : courses ? '아직 만든 강좌가 없어요.' : '강좌를 불러오는 중…'}</p>
-              )}
-            </div>
           </>}
         </div>
 
@@ -328,10 +282,7 @@ function HomeSidebar({
           {sampleLinks}
           {isAuthenticated && (
             <section aria-labelledby="home-recent">
-              <div className="ws-recent-head">
-                <h2 id="home-recent" className="home-label">최근 기록</h2>
-                <Link to="/mypage?library=history" aria-label="연구 기록 전체 보기" onClick={leave}>전체 보기</Link>
-              </div>
+              <h2 id="home-recent" className="home-label">최근 기록</h2>
               {status === 'error' && (
                 <p className="home-empty" role="status">일부 기록을 불러오지 못했어요.{' '}
                   <button type="button" onClick={retryHistory}>다시 시도</button>
@@ -361,11 +312,6 @@ function HomeSidebar({
           <img src="/research-landscape.svg" alt="" className="ws-landscape" />
         </div>
 
-        <div className="ws-more-links">
-          <Link to="/blog" onClick={leave}><Icon name="book" />블로그</Link>
-          <Link to="/ko/introduce/" onClick={leave}><Icon name="info" />서비스 소개</Link>
-        </div>
-
         {isAuthenticated ? (
           <div className="home-account" onKeyDown={event => {
             if (event.key !== 'Escape' || !accountOpen) return;
@@ -386,11 +332,17 @@ function HomeSidebar({
             <div id="home-account-actions" className="home-account-actions" hidden={!accountOpen}>
               {userRole === 'admin' && <Link to="/admin" onClick={leave}><Icon name="user" />관리자 페이지</Link>}
               <button type="button" onClick={() => setConnecting(true)}><Icon name="key" />에이전트 연결 (Agent Key)</button>
+              <Link to="/blog" onClick={leave}><Icon name="book" />블로그</Link>
+              <Link to="/ko/introduce/" onClick={leave}><Icon name="info" />서비스 소개</Link>
               <button type="button" onClick={toggleTheme}><Icon name="theme" />{theme === 'dark' ? '라이트' : '다크'} 모드로 전환</button>
               <button type="button" onClick={logout}><Icon name="logout" />로그아웃</button>
             </div>
           </div>
-        ) : (
+        ) : <>
+          <div className="ws-more-links">
+            <Link to="/blog" onClick={leave}><Icon name="book" />블로그</Link>
+            <Link to="/ko/introduce/" onClick={leave}><Icon name="info" />서비스 소개</Link>
+          </div>
           <div className="home-signin">
             <p>로그인하면 대화가 저장돼요</p>
             <div className="ws-signin-actions">
@@ -398,7 +350,7 @@ function HomeSidebar({
               <ThemeToggle />
             </div>
           </div>
-        )}
+        </>}
       </nav>
       {connecting && <AgentConnectDialog onClose={() => setConnecting(false)} />}
     </>

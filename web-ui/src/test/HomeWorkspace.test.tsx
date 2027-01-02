@@ -5,7 +5,6 @@ import HomeWorkspace from '../components/home/HomeWorkspace';
 import { fetchRecommendationNotifications, mutateRecommendation } from '../api/recommendations';
 import { fetchMyConversations } from '../api/conversations';
 import { fetchMyReviewSessions } from '../api/me';
-import { fetchCurricula } from '../api/curriculum';
 import { relativeLabel } from '../components/home/homeTime';
 import { userInitials } from '../components/home/userInitials';
 
@@ -49,9 +48,6 @@ vi.mock('../api/recommendations', () => ({
 vi.mock('../api/bookmarks', () => ({
   getBookmarks: vi.fn().mockResolvedValue({ bookmarks: [{ id: 'b1', title: 'GRAG', session_id: 's', query: 'q', num_papers: 2, created_at: '', tags: [], topic: 'graphrag' }] }),
 }));
-vi.mock('../api/curriculum', () => ({
-  fetchCurricula: vi.fn().mockResolvedValue({ curricula: [{ id: 'c1', name: 'GraphRAG 입문', university: '', instructor: '', difficulty: 'beginner', prerequisites: [], description: '', url: '', total_papers: 12, total_modules: 6 }] }),
-}));
 vi.mock('../api/me', () => ({
   fetchMyReviewSessions: vi.fn().mockResolvedValue({
     sessions: [{ session_id: 'review_1', status: 'processing', progress: '검증 2/3', num_papers: 2, created_at: new Date().toISOString(), title: 'GRAG' }],
@@ -92,7 +88,6 @@ describe('HomeWorkspace', () => {
     samplesApi.fetchSampleConversations.mockReset().mockResolvedValue([]);
     samplesApi.fetchSampleConversation.mockReset();
     vi.mocked(fetchMyReviewSessions).mockClear();
-    vi.mocked(fetchCurricula).mockClear();
     authState.isAuthenticated = true;
     authState.userRole = 'user';
     sessionStorage.clear();
@@ -109,10 +104,6 @@ describe('HomeWorkspace', () => {
     expect(await screen.findByRole('link', { name: /딥리뷰 · 진행 중\s*GRAG/ })).toBeTruthy();
     // The sidebar reuses the home's review list instead of requesting it again.
     expect(fetchMyReviewSessions).toHaveBeenCalledTimes(1);
-    // Courses are asked for only when the reader opens the list.
-    expect(fetchCurricula).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '내 강좌' }));
-    expect(await screen.findByRole('link', { name: /GraphRAG 입문/ })).toHaveAttribute('href', '/curriculum?course=c1');
     expect(screen.getByText('jiseong')).toBeTruthy();
 
     expect(screen.getByRole('heading', { name: '이어서 하기' })).toBeTruthy();
@@ -351,6 +342,7 @@ describe('HomeWorkspace', () => {
     expect(account.queryByRole('button', { name: '로그아웃' })).toBeNull();
     fireEvent.click(account.getByRole('button', { name: /계정 메뉴/ }));
     expect(account.queryByRole('link', { name: '관리자 페이지' })).toBeNull();
+    expect(account.getByRole('link', { name: '블로그' })).toHaveAttribute('href', '/blog');
     fireEvent.click(account.getByRole('button', { name: /에이전트 연결/ }));
     expect(writeText).not.toHaveBeenCalled();
     const dialog = within(screen.getByRole('dialog', { name: '에이전트 연결' }));

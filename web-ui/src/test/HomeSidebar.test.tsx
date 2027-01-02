@@ -14,7 +14,6 @@ vi.stubGlobal('localStorage', {
 vi.mock('../contexts/AuthContext', () => ({
   useAuth: () => ({ isAuthenticated: true, userRole: 'user', setShowLoginModal: vi.fn(), logout: vi.fn() }),
 }));
-vi.mock('../api/curriculum', () => ({ fetchCurricula: vi.fn().mockResolvedValue({ curricula: [] }) }));
 vi.mock('../api/conversations', () => ({ fetchMyConversations: vi.fn() }));
 vi.mock('../api/me', () => ({ fetchMyReviewSessions: vi.fn() }));
 
@@ -36,18 +35,20 @@ beforeEach(() => {
   vi.mocked(fetchMyReviewSessions).mockReset().mockResolvedValue({ sessions: [review], total: 1 });
 });
 
-it('lists the latest six and points to the rest, including a review still running', async () => {
+it('lists three places, the latest four records, and a review still running', async () => {
   open();
-  await waitFor(() => expect(rows()).toHaveLength(6));
+  await waitFor(() => expect(rows()).toHaveLength(4));
   expect(screen.queryByText('오래 걸리는 리뷰')).toBeNull();
   expect(await screen.findByRole('link', { name: /내 연구.*리뷰 1건 진행 중/ })).toBeVisible();
-  expect(screen.getByRole('link', { name: '연구 기록 전체 보기' })).toHaveAttribute('href', '/mypage?library=history');
+  const places = [...document.querySelectorAll('.ws-links a')].map(link => link.getAttribute('href'));
+  expect(places).toEqual(['/mypage?library=lab', '/mypage?library=history', '/curriculum']);
+  expect(screen.queryByRole('link', { name: '블로그' })).toBeNull();
 });
 
 it.each([['t19', '연구 19'], ['older-than-the-list', '예전 대화']])('always shows the open conversation (%s)', async (id, title) => {
   open('/c/' + id, { activeConversationId: id, activeConversationTitle: title });
   await screen.findByText('연구 0');
-  expect(rows()).toHaveLength(6);
+  expect(rows()).toHaveLength(4);
   const current = within(screen.getByRole('region', { name: '최근 기록' })).getByRole('link', { current: 'page' });
   expect(current).toHaveTextContent(title);
   expect(current).toHaveAttribute('href', '/c/' + id);

@@ -82,7 +82,7 @@
 .home-shell .home-sidebar > .home-btn:hover { background: #4642bb; }
 .home-shell .home-sidebar-scroll {
   margin: 0 -14px;
-  padding: 6px 14px 0;
+  padding: 14px 14px 0;
   gap: 20px;
   flex: 1 0 104px;
   height: 0;
@@ -91,23 +91,11 @@
 .home-sidebar-scroll > * { flex: none; }
 .ws-links, .ws-more-links, .home-shell .home-account, .home-shell .home-signin { flex: none; }
 .ws-links .home-row-status { margin-left: auto; white-space: nowrap; }
-.ws-link-pair { display: flex; }
-.ws-link-pair a { flex: 1; min-width: 0; }
-.ws-link-pair button {
-  display: grid; place-items: center; width: 40px; flex: none; border: 0; border-radius: 9px;
-  background: none; color: var(--ws-muted); cursor: pointer;
-}
-.ws-link-pair button:hover { background: var(--ws-line); }
-.ws-link-pair button[aria-expanded=true] svg { transform: rotate(90deg); }
-.home-shell #home-courses { padding-left: 28px; }
-.ws-recent-head { display: flex; align-items: center; justify-content: space-between; }
-.home-shell .home-sidebar .ws-recent-head .home-label { margin: 0 11px; }
-.ws-recent-head a, .home-sidebar .home-empty button {
-  display: inline-flex; align-items: center; min-height: 32px; padding: 0 11px; border: 0; background: none;
+.home-sidebar .home-empty button {
+  display: inline-flex; align-items: center; min-height: 32px; padding: 0 4px; border: 0; background: none;
   color: var(--ws-accent); font: inherit; font-size: 12.5px; font-weight: 600; text-decoration: none; cursor: pointer;
 }
-.home-sidebar .home-empty button { padding: 0 4px; }
-.ws-recent-head a:hover, .home-sidebar .home-empty button:hover { text-decoration: underline; text-underline-offset: 4px; }
+.home-sidebar .home-empty button:hover { text-decoration: underline; text-underline-offset: 4px; }
 .ws-more-links { display: flex; margin: -14px; padding: 3px 14px; border-top: var(--home-line); }
 .ws-more-links a {
   display: flex; flex: 1; align-items: center; justify-content: center; gap: 7px; min-height: 40px; border-radius: 9px;
@@ -182,14 +170,12 @@
   .home-shell .home-menu-btn { border: 0; color: var(--ws-body); padding: 0; justify-content: center; left: 6px; top: 7px; }
   .home-shell .home-menu-btn svg { width: 19px; height: 19px; }
   .home-shell .ws-links a, .home-shell .home-sidebar .home-row, .home-shell .theme-toggle,
-  .ws-more-links a, .ws-recent-head a, .home-sidebar .home-empty button { min-height: 44px; }
-  .ws-link-pair button { width: 44px; }
+  .ws-more-links a, .home-sidebar .home-empty button { min-height: 44px; }
 }
 /* On its side a phone is wide but low: two columns of destinations leave room for the recent list. */
 @media (max-width: 860px) and (max-height: 520px) and (orientation: landscape) {
   .home-shell .home-sidebar { width: min(420px, 84vw); gap: 8px; }
   .ws-links { display: grid; grid-template-columns: 1fr 1fr; }
-  #home-courses { grid-column: 1 / -1; }
 }
 /* Small phones and phones on their side: one scroll for the whole menu, with 메뉴 닫기 kept in view. */
 @media (max-height: 640px) {

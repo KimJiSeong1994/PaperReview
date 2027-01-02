@@ -92,9 +92,7 @@ export default function CurriculumPage() {
 
   return (
     <div className="home-shell">
-      <HomeSidebar onNew={() => navigate('/')} onAsk={researchDraft => navigate('/', { state: { researchDraft } })}
-        // Nothing at all means still loading or failed, not "no courses": the sidebar then asks itself.
-        ownCourses={cur.myCourses.length || cur.presetCourses.length ? cur.myCourses : undefined} />
+      <HomeSidebar onNew={() => navigate('/')} onAsk={researchDraft => navigate('/', { state: { researchDraft } })} />
       <main id="main" tabIndex={-1} className="ws-page curriculum-page" aria-label="커리큘럼">
         <div className="ws-page-top">
           {wantedCourse ? (

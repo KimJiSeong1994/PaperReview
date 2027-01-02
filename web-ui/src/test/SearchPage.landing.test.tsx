@@ -48,7 +48,6 @@ vi.mock('../api/recommendations', () => ({
   }),
 }));
 vi.mock('../api/bookmarks', () => ({ getBookmarks: vi.fn().mockResolvedValue([]) }));
-vi.mock('../api/curriculum', () => ({ fetchCurricula: vi.fn().mockResolvedValue({ curricula: [] }) }));
 vi.mock('../api/me', () => ({ fetchMyReviewSessions: vi.fn().mockResolvedValue({ sessions: [], total: 0 }) }));
 vi.mock('../api/conversations', () => ({ fetchMyConversations: vi.fn().mockResolvedValue([]) }));
 const samplesApi = vi.hoisted(() => ({
@@ -193,6 +192,7 @@ describe('homepage landing content', () => {
     const box = screen.getByRole('textbox', { name: '논문 검색' });
     fireEvent.change(box, { target: { value: '느린 응답' } });
     fireEvent.keyDown(box, { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: /계정 메뉴/ }));
     fireEvent.click(screen.getAllByRole('link', { name: '블로그' })[0]);
     expect(await screen.findByText('글 목록')).toBeVisible();
     await act(async () => finish({ id: 'late', title: '대화', turn_id: 'first' }));
