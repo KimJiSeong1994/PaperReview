@@ -323,7 +323,7 @@
     .home-shell main select:not([multiple]), .home-shell main select::picker(select) { appearance: base-select; }
     .home-shell main select:not([multiple]) {
       align-content: center;
-      overflow: hidden;
+      overflow: clip; /* hidden would drop the baseline its label lines up with */
       white-space: nowrap;
       text-overflow: ellipsis;
     }
